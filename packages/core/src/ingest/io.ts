@@ -149,18 +149,37 @@ function cutSides(img: RgbaImage, rect: Rect): Side[] {
   const colsRight: Array<[number, number]> = [];
   for (let y = rect.top; y < rect.top + rect.height; y += 1) colsRight.push([rect.left + rect.width - 1, y]);
 
-  const check = (points: Array<[number, number]>, offset: (d: number) => Array<[number, number]>) => {
+  // 两侧都要查：线被切断时墨迹压在裁剪线上；边框线也可能整条落在裁剪线外 1–2px，
+  // 这时只有往外看才能发现（真机第 10 题②的价格表左框就是这么丢的）。
+  const checkBoth = (
+    points: Array<[number, number]>,
+    inward: (d: number) => Array<[number, number]>,
+    outward: (d: number) => Array<[number, number]>,
+  ): boolean => {
     for (let d = 0; d < band; d += 1) {
-      if (longestRun(offset(d)) >= EDGE_RUN_PX) return true;
+      if (longestRun(inward(d)) >= EDGE_RUN_PX) return true;
+      if (longestRun(outward(d)) >= EDGE_RUN_PX) return true;
     }
     return false;
   };
 
   const sides: Side[] = [];
-  if (check(rows, (d) => rows.map(([x, y]) => [x, y + d]))) sides.push("top");
-  if (check(rowsBottom, (d) => rowsBottom.map(([x, y]) => [x, y - d]))) sides.push("bottom");
-  if (check(colsLeft, (d) => colsLeft.map(([x, y]) => [x + d, y]))) sides.push("left");
-  if (check(colsRight, (d) => colsRight.map(([x, y]) => [x - d, y]))) sides.push("right");
+  if (checkBoth(rows, (d) => rows.map(([x, y]) => [x, y + d]), (d) => rows.map(([x, y]) => [x, y - 1 - d]))) {
+    sides.push("top");
+  }
+  if (
+    checkBoth(rowsBottom, (d) => rowsBottom.map(([x, y]) => [x, y - d]), (d) => rowsBottom.map(([x, y]) => [x, y + 1 + d]))
+  ) {
+    sides.push("bottom");
+  }
+  if (checkBoth(colsLeft, (d) => colsLeft.map(([x, y]) => [x + d, y]), (d) => colsLeft.map(([x, y]) => [x - 1 - d, y]))) {
+    sides.push("left");
+  }
+  if (
+    checkBoth(colsRight, (d) => colsRight.map(([x, y]) => [x - d, y]), (d) => colsRight.map(([x, y]) => [x + 1 + d, y]))
+  ) {
+    sides.push("right");
+  }
   return sides;
 }
 
