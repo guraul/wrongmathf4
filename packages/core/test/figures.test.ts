@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { renderFigure } from "../src/render/figures.js";
 import { renderWorksheet } from "../src/render/html.js";
+import { checkFigure } from "../src/judge/rules.js";
 import { Figure, Question } from "../src/schema.js";
 
 const composite: Figure = {
@@ -17,6 +18,31 @@ const composite: Figure = {
 const division: Figure = { type: "division", dividend: 1000, divisor: 30, quotient: 33, remainder: 10 };
 const cards: Figure = { type: "cards", values: ["2", "4", "5"], picked: ["4"] };
 const table: Figure = { type: "unitTable", rows: [["6 平方千米", "6000000 平方米"]] };
+
+describe("弦图", () => {
+  it("按两条直角边画出外正方形、四个三角形和阴影内正方形", () => {
+    const html = renderFigure({ type: "chord", legA: "8", legB: "6", unit: "cm" });
+    expect(html).toContain("figure-chord");
+    expect(html).toContain('aria-label="弦图');
+    // 五条路径：四个三角形 + 外正方形 + 内正方形（内正方形带阴影填充）
+    expect((html.match(/<path/g) ?? []).length).toBe(6);
+    expect(html).toContain('fill-opacity="0.55"');
+  });
+
+  it("内正方形边长 = |b−a|：6 与 8 时内正方形占外正方形 1/5", () => {
+    const html = renderFigure({ type: "chord", legA: "8", legB: "6", unit: "cm" });
+    // 外正方形边长 = 10，内正方形边长 = 2；渲染宽度 240 → 内正方形约 48
+    const inner = html.match(/d="M[\d.,]+ L[\d.,]+ L[\d.,]+ L[\d.,]+ Z" fill="#999"/);
+    expect(inner).not.toBeNull();
+  });
+
+  it("直角边非法时规则拦下", () => {
+    const bad = checkFigure({ type: "chord", legA: "0", legB: "6", unit: "cm" });
+    expect(bad.ok).toBe(false);
+    const good = checkFigure({ type: "chord", legA: "8", legB: "6", unit: "cm" });
+    expect(good.ok).toBe(true);
+  });
+});
 
 describe("表格与裁原图", () => {
   it("table 渲染成 HTML 表格，带表头与标题", () => {

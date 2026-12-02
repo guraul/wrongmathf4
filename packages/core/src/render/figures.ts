@@ -222,6 +222,58 @@ function renderUnitTable(fig: Extract<Figure, { type: "unitTable" }>): string {
 </svg>`;
 }
 
+/**
+ * 弦图：外正方形边长 = 斜边，四个全等直角三角形，中间小正方形填阴影。
+ *
+ * 坐标全部由两条直角边算出来，模型只给 a、b 两个数——不存在「框裁歪」的问题。
+ */
+function renderChord(fig: Extract<Figure, { type: "chord" }>): string {
+  const a = Number(fig.legA);
+  const b = Number(fig.legB);
+  const c = Math.hypot(a, b);
+  const scale = 240 / c;
+  const pad = 34;
+  const px = (x: number, y: number): [number, number] => [x * scale + pad, y * scale + pad];
+
+  // 外正方形 A(0,0) D(c,0) C(c,c) B(0,c)；每边的直角三角形直角顶点在内侧
+  const A: [number, number] = [0, 0];
+  const D: [number, number] = [c, 0];
+  const C: [number, number] = [c, c];
+  const B: [number, number] = [0, c];
+  const V1: [number, number] = [(a * a) / c, (a * b) / c];
+  const rotate = ([x, y]: [number, number]): [number, number] => [c - y, x];
+  const V2 = rotate(V1);
+  const V3 = rotate(V2);
+  const V4 = rotate(V3);
+
+  const poly = (points: Array<[number, number]>) =>
+    points
+      .map(([x, y], i) => {
+        const [sx, sy] = px(x, y);
+        return `${i === 0 ? "M" : "L"}${sx.toFixed(2)},${sy.toFixed(2)}`;
+      })
+      .join(" ") + " Z";
+
+  const size = c * scale + pad * 2;
+  const label = ([x, y]: [number, number], text: string, dx: number, dy: number) => {
+    const [sx, sy] = px(x, y);
+    return `<text x="${(sx + dx).toFixed(1)}" y="${(sy + dy).toFixed(1)}" font-size="13" font-family="Helvetica, Arial" fill="#222">${text}</text>`;
+  };
+
+  return `<svg class="figure figure-chord" xmlns="http://www.w3.org/2000/svg" width="${size.toFixed(0)}" height="${size.toFixed(0)}" viewBox="0 0 ${size.toFixed(0)} ${size.toFixed(0)}" role="img" aria-label="弦图（直角边 ${fig.legA} 与 ${fig.legB} ${escapeHtml(fig.unit)}）">
+    <path d="${poly([A, D, V1])}" fill="none" stroke="#222" stroke-width="1.2"/>
+    <path d="${poly([D, C, V2])}" fill="none" stroke="#222" stroke-width="1.2"/>
+    <path d="${poly([C, B, V3])}" fill="none" stroke="#222" stroke-width="1.2"/>
+    <path d="${poly([B, A, V4])}" fill="none" stroke="#222" stroke-width="1.2"/>
+    <path d="${poly([A, D, C, B])}" fill="none" stroke="#222" stroke-width="1.6"/>
+    <path d="${poly([V1, V2, V3, V4])}" fill="#999" fill-opacity="0.55" stroke="#222" stroke-width="1.2"/>
+    ${label(A, "A", -20, -9)}
+    ${label(D, "D", 10, -9)}
+    ${label(C, "C", 10, 20)}
+    ${label(B, "B", -20, 20)}
+</svg>`;
+}
+
 /** 普通表格：直接出 HTML 表格，多列多行、中文长文本都能排好 */
 function renderTable(fig: Extract<Figure, { type: "table" }>): string {
   const cols = Math.max(...fig.rows.map((row) => row.length));
@@ -270,5 +322,7 @@ export function renderFigure(fig: Figure): string {
       return renderTable(fig);
     case "image":
       return renderImage(fig);
+    case "chord":
+      return renderChord(fig);
   }
 }
