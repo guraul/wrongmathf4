@@ -25,35 +25,118 @@ export function encodePng(img: RgbaImage): Promise<Buffer> {
     .toBuffer();
 }
 
+export interface CropResult {
+  dataUrl: string;
+  width: number;
+  height: number;
+  /** 实际用的外扩比例（0 表示没扩） */
+  padding: number;
+}
+
+/** 边检阈值：裁剪边上深色像素比例超过它，就认为图被切断了 */
+const EDGE_INK_RATIO = 0.004;
+
 /**
  * 按归一化框从整页图里裁一块，输出 data URL。
  *
- * 复刻卷里画不出来的图（弦图、带花纹的表）就走这条路：直接把照片上那一块贴回去，
- * 比参数化重画保真，也不怕模型编错坐标。框越界时夹到图片范围内，裁不出来返回 null。
+ * 复刻卷里画不出来的图（几何证明图、带花纹的表）就走这条路：直接把照片上那一块贴回去，
+ * 比参数化重画保真，也不怕模型编错坐标。
+ *
+ * 模型给的框通常贴得很紧，外框线经常正好压在裁剪边上，一裁就断。所以：
+ * 先统一留 2% 边距；再检查裁剪框四周 2px 的深色像素，超过阈值就按 4%/8%/12% 逐级外扩重裁。
  */
 export async function cropToDataUrl(
   img: RgbaImage,
   box: readonly [number, number, number, number],
-): Promise<string | null> {
+  opts: { padding?: number } = {},
+): Promise<CropResult | null> {
+  const base = opts.padding ?? 0.02;
+  const attempts = [base, base * 2, base * 4, base * 6];
+  let last: { left: number; top: number; width: number; height: number; padding: number } | null = null;
+
+  for (const padding of attempts) {
+    const rect = clampRect(img, box, padding);
+    if (rect === null) return last === null ? null : encodeCrop(img, last);
+    last = { ...rect, padding };
+    if (!borderHasInk(img, rect)) break;
+  }
+
+  if (last === null) return null;
+  return encodeCrop(img, last);
+}
+
+function clampRect(
+  img: RgbaImage,
+  box: readonly [number, number, number, number],
+  padding: number,
+): { left: number; top: number; width: number; height: number } | null {
   const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
-  const left = Math.round(clamp(box[0], 0, 1) * img.width);
-  const top = Math.round(clamp(box[1], 0, 1) * img.height);
-  const width = Math.round(clamp(box[2], 0, 1) * img.width);
-  const height = Math.round(clamp(box[3], 0, 1) * img.height);
+  const x = clamp(box[0], 0, 1);
+  const y = clamp(box[1], 0, 1);
+  const w = clamp(box[2], 0, 1);
+  const h = clamp(box[3], 0, 1);
+
+  const left = Math.round(clamp(x - padding, 0, 1) * img.width);
+  const top = Math.round(clamp(y - padding, 0, 1) * img.height);
+  const right = Math.round(clamp(x + w + padding, 0, 1) * img.width);
+  const bottom = Math.round(clamp(y + h + padding, 0, 1) * img.height);
+
+  const width = right - left;
+  const height = bottom - top;
   if (width < 8 || height < 8) return null;
+  return { left, top, width, height };
+}
 
-  const safeWidth = Math.min(width, img.width - left);
-  const safeHeight = Math.min(height, img.height - top);
-  if (safeWidth < 8 || safeHeight < 8) return null;
+/** 裁剪框四周 2px 上的深色像素比例 */
+function borderHasInk(
+  img: RgbaImage,
+  rect: { left: number; top: number; width: number; height: number },
+): boolean {
+  const dark = (x: number, y: number): boolean => {
+    if (x < 0 || y < 0 || x >= img.width || y >= img.height) return false;
+    const i = (y * img.width + x) * 4;
+    const luma = 0.299 * (img.data[i] ?? 0) + 0.587 * (img.data[i + 1] ?? 0) + 0.114 * (img.data[i + 2] ?? 0);
+    return luma < 150;
+  };
 
+  let ink = 0;
+  let total = 0;
+  const band = 2;
+  for (let d = 0; d < band; d += 1) {
+    for (let x = rect.left; x < rect.left + rect.width; x += 1) {
+      for (const y of [rect.top + d, rect.top + rect.height - 1 - d]) {
+        total += 1;
+        if (dark(x, y)) ink += 1;
+      }
+    }
+    for (let y = rect.top; y < rect.top + rect.height; y += 1) {
+      for (const x of [rect.left + d, rect.left + rect.width - 1 - d]) {
+        total += 1;
+        if (dark(x, y)) ink += 1;
+      }
+    }
+  }
+
+  return total > 0 && ink / total > EDGE_INK_RATIO;
+}
+
+async function encodeCrop(
+  img: RgbaImage,
+  rect: { left: number; top: number; width: number; height: number; padding: number },
+): Promise<CropResult> {
   const buffer = await sharp(Buffer.from(img.data), {
     raw: { width: img.width, height: img.height, channels: 4 },
   })
-    .extract({ left, top, width: safeWidth, height: safeHeight })
+    .extract({ left: rect.left, top: rect.top, width: rect.width, height: rect.height })
     .png()
     .toBuffer();
 
-  return `data:image/png;base64,${buffer.toString("base64")}`;
+  return {
+    dataUrl: `data:image/png;base64,${buffer.toString("base64")}`,
+    width: rect.width,
+    height: rect.height,
+    padding: rect.padding,
+  };
 }
 
 export interface PreparedImage {

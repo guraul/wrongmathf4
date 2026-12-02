@@ -2,6 +2,8 @@ import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
 
+import { cropToDataUrl } from "../src/ingest/io.js";
+
 import { loadImage, prepareForModel } from "../src/ingest/io.js";
 import { redMask } from "../src/ingest/pixels.js";
 
@@ -42,4 +44,62 @@ describe("送模型前的预处理", () => {
     // PNG magic
     expect(prepared.buffer.subarray(1, 4).toString("ascii")).toBe("PNG");
   });
+});
+
+/** 造一张白底图，可选在指定矩形上画黑线（模拟图的外框） */
+function blank(width: number, height: number): { width: number; height: number; data: Uint8ClampedArray } {
+  const data = new Uint8ClampedArray(width * height * 4);
+  for (let i = 0; i < data.length; i += 4) {
+    data[i] = 255;
+    data[i + 1] = 255;
+    data[i + 2] = 255;
+    data[i + 3] = 255;
+  }
+  return { width, height, data };
+}
+
+function drawRect(
+  img: { width: number; height: number; data: Uint8ClampedArray },
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+): void {
+  for (let y = y0; y < y1; y += 1) {
+    for (let x = x0; x < x1; x += 1) {
+      if (x !== x0 && x !== x1 - 1 && y !== y0 && y !== y1 - 1) continue;
+      const i = (y * img.width + x) * 4;
+      img.data[i] = 0;
+      img.data[i + 1] = 0;
+      img.data[i + 2] = 0;
+    }
+  }
+}
+
+describe("裁图留边距与边检外扩", () => {
+  it("纯白区域裁图不会多扩（只留默认 2%）", async () => {
+    const img = blank(200, 200);
+    const crop = await cropToDataUrl(img, [0.4, 0.4, 0.2, 0.2]);
+    expect(crop).not.toBeNull();
+    // 0.2 页宽 = 40px，加 2% 边距 ≈ 48px 上下
+    expect(crop?.width).toBeGreaterThanOrEqual(44);
+    expect(crop?.width).toBeLessThanOrEqual(52);
+  });
+
+  it("裁剪边正好压到黑线时自动外扩", async () => {
+    const img = blank(200, 200);
+    // 一条横贯全图的黑线正好落在默认 2% 边距的裁剪上沿（y=36）
+    drawRect(img, 0, 36, 200, 38);
+    const crop = await cropToDataUrl(img, [0.2, 0.2, 0.5, 0.3]);
+    expect(crop).not.toBeNull();
+    expect(crop?.padding ?? 0).toBeGreaterThan(0.02);
+    // 外扩后上沿越过黑线，裁剪更高
+    expect(crop?.height ?? 0).toBeGreaterThan(70);
+  });
+
+  it("框太小（不足 8px）返回 null", async () => {
+    const img = blank(200, 200);
+    expect(await cropToDataUrl(img, [0.5, 0.5, 0.005, 0.005], { padding: 0 })).toBeNull();
+  });
+
 });
