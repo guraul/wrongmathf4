@@ -71,8 +71,10 @@ export async function runPage(
       const figures = await Promise.all(
         q.figures.map(async (f) => {
           if (f.type !== "image") return f;
-          const src = await cropToDataUrl(img, f.box);
-          return src === null ? f : { ...f, src };
+          const crop = await cropToDataUrl(img, f.box);
+          if (crop === null) return f;
+          opts.onProgress?.(`一处裁图外扩 ${(crop.padding * 100).toFixed(0)}%：${crop.width}×${crop.height}`);
+          return { ...f, src: crop.dataUrl };
         }),
       );
       return { ...q, figures };

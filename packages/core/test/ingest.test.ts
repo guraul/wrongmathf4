@@ -2,6 +2,8 @@ import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
 
+import { cropToDataUrl } from "../src/ingest/io.js";
+
 import { loadImage, prepareForModel } from "../src/ingest/io.js";
 import { redMask } from "../src/ingest/pixels.js";
 
@@ -42,4 +44,73 @@ describe("送模型前的预处理", () => {
     // PNG magic
     expect(prepared.buffer.subarray(1, 4).toString("ascii")).toBe("PNG");
   });
+});
+
+/** 造一张白底图，可选在指定矩形上画黑线（模拟图的外框） */
+function blank(width: number, height: number): { width: number; height: number; data: Uint8ClampedArray } {
+  const data = new Uint8ClampedArray(width * height * 4);
+  for (let i = 0; i < data.length; i += 4) {
+    data[i] = 255;
+    data[i + 1] = 255;
+    data[i + 2] = 255;
+    data[i + 3] = 255;
+  }
+  return { width, height, data };
+}
+
+function drawRect(
+  img: { width: number; height: number; data: Uint8ClampedArray },
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+): void {
+  for (let y = y0; y < y1; y += 1) {
+    for (let x = x0; x < x1; x += 1) {
+      if (x !== x0 && x !== x1 - 1 && y !== y0 && y !== y1 - 1) continue;
+      const i = (y * img.width + x) * 4;
+      img.data[i] = 0;
+      img.data[i + 1] = 0;
+      img.data[i + 2] = 0;
+    }
+  }
+}
+
+describe("裁图留边距与边检外扩", () => {
+  it("纯白区域裁图不会多扩（只留默认 2%）", async () => {
+    const img = blank(200, 200);
+    const crop = await cropToDataUrl(img, [0.4, 0.4, 0.2, 0.2]);
+    expect(crop).not.toBeNull();
+    // 0.2 页宽 = 40px，加 2% 边距 ≈ 48px 上下
+    expect(crop?.width).toBeGreaterThanOrEqual(44);
+    expect(crop?.width).toBeLessThanOrEqual(52);
+  });
+
+  it("裁剪边压到连续黑线时，只扩被切断的那条边", async () => {
+    const img = blank(200, 200);
+    // 一条横贯全图的黑线正好落在默认 2% 边距的裁剪上沿（y=36）
+    drawRect(img, 0, 36, 200, 38);
+    const crop = await cropToDataUrl(img, [0.2, 0.2, 0.5, 0.3]);
+    expect(crop).not.toBeNull();
+    // 上沿外扩后越过黑线：高度变大
+    expect(crop?.height ?? 0).toBeGreaterThan(70);
+    // 左右两侧没有黑线，宽度不跟着涨（只有 2% 边距）
+    expect(crop?.width ?? 0).toBeLessThan(120);
+  });
+
+  it("边缘只有散落文字笔画时不外扩（避免把邻题文字拉进来）", async () => {
+    const img = blank(200, 200);
+    // 裁剪左沿在 x=66（0.35×200 − 2% 边距）；把 3px 短笔画点进边界带内（x=66–68），
+    // 模拟贴着边散落的文字：每一段都短于 40px，按连续段判据不算"线"
+    for (let y = 50; y < 150; y += 8) drawRect(img, 66, y, 69, y + 3);
+    const crop = await cropToDataUrl(img, [0.35, 0.3, 0.4, 0.4]);
+    expect(crop).not.toBeNull();
+    expect(crop?.padding ?? 0).toBeLessThanOrEqual(0.021);
+  });
+
+  it("框太小（不足 8px）返回 null", async () => {
+    const img = blank(200, 200);
+    expect(await cropToDataUrl(img, [0.5, 0.5, 0.005, 0.005], { padding: 0 })).toBeNull();
+  });
+
 });
