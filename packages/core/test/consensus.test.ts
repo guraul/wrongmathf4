@@ -6,6 +6,7 @@ import {
   hasDisagreement,
   markKey,
   mergeRuns,
+  mergeSplitBlanks,
   transcribeWithConsensus,
   voteMarks,
 } from "../src/judge/consensus.js";
@@ -167,6 +168,53 @@ describe("红色批改痕迹投票", () => {
     b.questions[0]!.annotationError = false;
     const merged = mergeRuns([a, b]);
     expect(merged.page.questions[0]?.annotationError).toBe(null);
+  });
+});
+
+describe("一题多空合并", () => {
+  const stem9a = "如右图所示，正方形ABCD由四个形状相同的直角三角形和一个小正方形拼成。已知直角三角形的两条直角边为6cm和8cm。则小正方形（阴影部分）的面积为____cm²";
+  const stem9b = "如右图所示，正方形ABCD由四个形状相同的直角三角形和一个小正方形拼成。已知直角三角形的两条直角边为6cm和8cm。正方形ABCD的周长为____cm。";
+
+  it("同题号、共享题干前缀的两条 → 合成一条，题干不重复", () => {
+    const run = page([
+      ["(9)", "right", stem9a],
+      ["(9)", "wrong", stem9b],
+    ]);
+    const merged = mergeRuns([run]);
+    expect(merged.page.questions).toHaveLength(1);
+    const q = merged.page.questions[0];
+    expect(q?.stem).toContain("面积为");
+    expect(q?.stem).toContain("周长为");
+    // 公共开头只出现一次
+    expect(q?.stem.split("正方形ABCD由四个形状相同的直角三角形").length).toBe(2);
+  });
+
+  it("标记取最强：一个空打勾、一个空打叉 → 整题判错", () => {
+    const run = page([
+      ["(9)", "right", stem9a],
+      ["(9)", "wrong", stem9b],
+    ]);
+    const merged = mergeRuns([run]);
+    expect(merged.page.questions[0]?.teacherMark).toBe("wrong");
+  });
+
+  it("两个空都打勾 → 整题打勾，不会被凑成错", () => {
+    const run = page([
+      ["(9)", "right", stem9a],
+      ["(9)", "right", stem9b],
+    ]);
+    const merged = mergeRuns([run]);
+    expect(merged.page.questions).toHaveLength(1);
+    expect(merged.page.questions[0]?.teacherMark).toBe("right");
+  });
+
+  it("同号但题干不共享前缀 → 不合并", () => {
+    const run = page([
+      ["(9)", "right", "求下列组合图形的面积。（单位：cm）"],
+      ["(9)", "wrong", "求下面图形的面积。（单位：dm）"],
+    ]);
+    const merged = mergeRuns([run]);
+    expect(merged.page.questions).toHaveLength(2);
   });
 });
 

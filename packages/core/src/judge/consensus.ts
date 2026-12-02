@@ -365,6 +365,93 @@ export function dedupeResolved(
   return { questions: deduped, votes: dedupedVotes };
 }
 
+/** 标记强弱：判错最强，其次圈注，再次打勾，最后没批。合并多空题时取最强。 */
+function strongerMark(a: TeacherMark, b: TeacherMark): TeacherMark {
+  const rank: Record<TeacherMark, number> = { wrong: 3, annotated: 2, right: 1, none: 0 };
+  return rank[a] >= rank[b] ? a : b;
+}
+
+/**
+ * 把「一道题被拆成多条」的情况合回一条。
+ *
+ * 真机样例（2026-12-02 期中卷第 9 题）：卷面一道题两个空
+ * （小正方形面积 __，正方形 ABCD 周长 __），老师两个空分别批改，模型拆成两条 `(9)`，
+ * 每条都抄了一遍整段题干。后果是渲染出两道几乎一样的题，而且同一个叉被套到两条上，
+ * 把「面积」那个正确的空也判成错。
+ *
+ * 判据：题号归一化后相等，且两条题干共享足够长的前缀（同一题的几个空）。
+ * 题干取长长的那个，把另一条多出来的尾巴接上去；标记取最强。
+ */
+export function mergeSplitBlanks(
+  questions: ResolvedQuestion[],
+  votes: Verdict3[],
+): { questions: ResolvedQuestion[]; votes: Verdict3[] } {
+  const merged: ResolvedQuestion[] = [];
+  const mergedVotes: Verdict3[] = [];
+
+  for (const [index, q] of questions.entries()) {
+    const key = markKey(q.originalNo);
+    const twinIndex = merged.findIndex((existing) => {
+      if (markKey(existing.originalNo) !== key) return false;
+      // 同一道题的几个空：题干从头到尾逐字相同，只在后面的空处岔开。
+      // 除了前缀够长，还要求岔开的两段各自带填空线——否则「共享长开头但其实是两道题」
+      // 会被误并（例：同一句引导语后面跟「甲」「乙」两小问）。
+      const common = commonPrefixLength(existing.stem, q.stem);
+      const shorter = Math.min(existing.stem.length, q.stem.length);
+      if (shorter === 0 || common < shorter * 0.6) return false;
+      const tailA = existing.stem.slice(common);
+      const tailB = q.stem.slice(common);
+      const hasBlank = (text: string) => /_{2,}/.test(text) || /（\s*）/.test(text);
+      return hasBlank(tailA) && hasBlank(tailB);
+    });
+
+    if (twinIndex < 0) {
+      merged.push(q);
+      mergedVotes.push(votes[index] ?? { mark: q.teacherMark, votes: [] });
+      continue;
+    }
+
+    const existing = merged[twinIndex] as ResolvedQuestion;
+    const common = commonPrefixLength(existing.stem, q.stem);
+    const longer = existing.stem.length >= q.stem.length ? existing.stem : q.stem;
+    const shorterStem = existing.stem.length >= q.stem.length ? q.stem : existing.stem;
+    const tail = shorterStem.slice(common).trim();
+
+    merged[twinIndex] = {
+      ...existing,
+      stem: tail === "" ? longer : `${longer}${tail}`,
+      studentAnswer:
+        [existing.studentAnswer, q.studentAnswer]
+          .filter((a): a is string => a !== null && a.trim() !== "")
+          .join("；") || null,
+      teacherMark: strongerMark(existing.teacherMark, q.teacherMark),
+      annotationError:
+        existing.annotationError === true || q.annotationError === true
+          ? true
+          : existing.annotationError === false && q.annotationError === false
+            ? false
+            : null,
+      markNote: [existing.markNote, q.markNote].filter((n) => n !== "").join("；"),
+    };
+    // 合并后的一票取「老师标了问题」那一类，避免票把合并结果再拉回没批
+    const previous = mergedVotes[twinIndex];
+    mergedVotes[twinIndex] = {
+      mark: strongerMark(previous?.mark ?? "none", q.teacherMark),
+      votes: [...(previous?.votes ?? []), ...(votes[index]?.votes ?? [])],
+    };
+  }
+
+  return { questions: merged, votes: mergedVotes };
+}
+
+/** 两个字符串从头开始逐字相同的长度 */
+function commonPrefixLength(a: string, b: string): number {
+  const limit = Math.min(a.length, b.length);
+  let i = 0;
+  while (i < limit && a[i] === b[i]) i += 1;
+  return i;
+}
+
 export function mergeRuns(runs: RawPage[]): ConsensusResult {
   if (runs.length === 0) throw new Error("至少要有一轮转写结果");
 
@@ -484,7 +571,10 @@ export function mergeRuns(runs: RawPage[]): ConsensusResult {
   // 否则它们会被当成"另一轮独有的题"追加，题数虚增（2026-11-21 第 2 页 10→14 就是这么来的）。
   const { questions: deduped, votes: dedupedVotes } = dedupeResolved(questions, votes);
 
-  return { page: { questions: deduped }, votes: dedupedVotes, spineIndex };
+  // 最后把「一题多空被拆成多条」合回一道题（模型没按提示词合并时的兜底）
+  const split = mergeSplitBlanks(deduped, dedupedVotes);
+
+  return { page: { questions: split.questions }, votes: split.votes, spineIndex };
 }
 
 /**
