@@ -250,7 +250,7 @@ function renderTable(fig: Extract<Figure, { type: "table" }>): string {
  */
 function renderImage(fig: ImageFigure): string {
   if (fig.src !== undefined && fig.src !== "") {
-    return `<img class="figure figure-image" src="${fig.src}" alt="${escapeHtml(fig.alt)}">`;
+    return `<img class="figure figure-image" src="${escapeHtml(fig.src)}" alt="${escapeHtml(fig.alt)}">`;
   }
   const label = fig.alt === "" ? "图略" : `图略：${fig.alt}`;
   return `<div class="figure figure-image-missing">${escapeHtml(label)}</div>`;

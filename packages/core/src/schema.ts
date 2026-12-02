@@ -117,6 +117,12 @@ export const ImageFigure = z.object({
   box: z.tuple([z.number(), z.number(), z.number(), z.number()]),
   /** 说明这是哪张图，渲染占位时显示 */
   alt: z.string().default(""),
+  /**
+   * 裁好的图（data URL），渲染前由 pipeline 填。
+   * 放在 schema 里而不是临时挂属性：否则 JSON 往返（存库 → 读库 → 渲染）时会被剥掉，
+   * 图全退化成「图略」。
+   */
+  src: z.string().optional(),
 });
 
 export const Figure = z.discriminatedUnion("type", [
@@ -172,8 +178,7 @@ export type Dimension = z.infer<typeof Dimension>;
 export type QuestionKind = z.infer<typeof QuestionKind>;
 export type TeacherMark = z.infer<typeof TeacherMark>;
 export type Verdict = z.infer<typeof Verdict>;
-/** 渲染用的图片图形：`src` 是裁好的 data URL，由调用方在渲染前填 */
-export type ImageFigure = z.infer<typeof ImageFigure> & { src?: string };
+export type ImageFigure = z.infer<typeof ImageFigure>;
 /** 图形联合：image 那支带上渲染期才填的 `src` */
 export type Figure = Exclude<z.infer<typeof Figure>, { type: "image" }> | ImageFigure;
 export type CompositeFigure = z.infer<typeof CompositeFigure>;
