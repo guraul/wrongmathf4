@@ -228,6 +228,27 @@ describe("去重合并", () => {
     expect(new Set(votes[0]?.votes).size).toBe(1);
   });
 
+  it("两份重复抄法都标了圈注 → 合并后仍是 annotated，不被拍平成没批", () => {
+    const q1 = q("一（1）", "none", "求组合图形的面积。（单位：cm）") as ResolvedQuestion;
+    q1.teacherMark = "annotated";
+    q1.annotationError = true;
+    const q2 = q("第3天一（1）", "none", "二、求组合图形的面积。（单位：cm）") as ResolvedQuestion;
+    q2.teacherMark = "annotated";
+    q2.annotationError = true;
+
+    const { questions: out, votes } = dedupeResolved(
+      [q1, q2],
+      [
+        { mark: "annotated", votes: ["annotated"] },
+        { mark: "annotated", votes: ["annotated"] },
+      ],
+    );
+    expect(out).toHaveLength(1);
+    expect(out[0]?.teacherMark).toBe("annotated");
+    expect(out[0]?.annotationError).toBe(true);
+    expect(votes).toHaveLength(1);
+  });
+
   it("题号不兼容的同题干不合并", () => {
     const questions = [
       q("一（1）", "wrong", "求组合图形的面积。（单位：cm）"),

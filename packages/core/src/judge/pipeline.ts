@@ -61,8 +61,9 @@ function toQuestion(
  * 但结论不因此翻转——宁可在报告里显示低置信，也不猜。
  */
 export function buildQuestions(input: BuildInput): BuildResult {
+  // annotated 也算"老师做了标记"：它同样对应一处红笔痕迹，用于簇数对账时不能漏。
   const claimedMarks = input.page.questions.filter(
-    (q) => q.teacherMark === "right" || q.teacherMark === "wrong",
+    (q) => q.teacherMark === "right" || q.teacherMark === "wrong" || q.teacherMark === "annotated",
   ).length;
 
   const questions = input.page.questions.map((q, i) => {

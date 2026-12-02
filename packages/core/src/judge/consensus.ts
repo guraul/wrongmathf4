@@ -282,6 +282,8 @@ export function dedupeResolved(
   // 结果与抄写顺序无关（原先先到先得，✗ 和 ✓ 谁在前谁赢）。
   interface Group {
     question: ResolvedQuestion;
+    /** 归组时的全部成员（去重后取一致结论用） */
+    questions: ResolvedQuestion[];
     /** 归组时各成员自己的判定 */
     marks: TeacherMark[];
     /** 单成员组沿用原票；只有真合并过才重建，避免抹掉跨轮分歧信息 */
@@ -295,12 +297,14 @@ export function dedupeResolved(
     const twin = groups.find((group) => isDuplicateStem(group.question, q));
     if (twin !== undefined) {
       twin.merged = true;
+      twin.questions.push(q);
       twin.marks.push(q.teacherMark);
       if (vote !== undefined) twin.votes.push(vote);
       continue;
     }
     groups.push({
       question: q,
+      questions: [q],
       marks: [q.teacherMark],
       votes: vote === undefined ? [] : [vote],
       merged: false,
@@ -317,15 +321,39 @@ export function dedupeResolved(
       continue;
     }
 
+    // annotated 也算"老师标了东西"：漏掉它会在去重这条路径上把红圈题拍平成没批，
+    // 正好复活本 issue 要修的漏判。
     const marked = new Set(
-      group.marks.filter((mark): mark is TeacherMark => mark === "wrong" || mark === "right"),
+      group.marks.filter(
+        (mark): mark is TeacherMark => mark === "wrong" || mark === "right" || mark === "annotated",
+      ),
     );
     const unread = group.votes.some((vote) => vote.votes.includes("unread"));
 
     // 两种不同标记同时出现 → 读不准，按"没批"处理，不猜
     const resolved: TeacherMark = marked.size === 1 ? ([...marked][0] as TeacherMark) : "none";
 
-    deduped.push({ ...group.question, teacherMark: resolved });
+    // 语义复核结论跟着标记走：只有 resolved 是 annotated 时才保留，否则清掉避免误导判定层
+    const annotationError = group.questions
+      .filter((q) => q.teacherMark === "annotated")
+      .map((q) => q.annotationError)
+      .filter((v): v is boolean => v !== null);
+    const yes = annotationError.filter(Boolean).length;
+    const resolvedError =
+      resolved !== "annotated" || annotationError.length === 0
+        ? null
+        : yes * 2 > annotationError.length
+          ? true
+          : yes * 2 < annotationError.length
+            ? false
+            : null;
+
+    deduped.push({
+      ...group.question,
+      teacherMark: resolved,
+      annotationError: resolvedError,
+      markNote: group.questions.find((q) => q.markNote !== "")?.markNote ?? group.question.markNote,
+    });
     // 合并后的票记成干净的一票，避免制造"假分歧"白跑第三轮；
     // 真有 unread 才保留它，让第三轮照常补。
     dedupedVotes.push({
@@ -436,7 +464,9 @@ export function mergeRuns(runs: RawPage[]): ConsensusResult {
   for (const [index, q] of questions.entries()) {
     const errors: Array<boolean | null> = [];
     const notes: string[] = [];
-    for (const run of runs) {
+    // 用去重后的 cleaned 而不是原始 runs：同一轮里同题抄两条会重复计票，
+    // 而 mark 投票用的是清洗后的页面，两边口径要一致。
+    for (const run of cleaned) {
       for (const candidate of run.questions) {
         if (questionScore(candidate, q) < MATCH_THRESHOLD) continue;
         errors.push(candidate.annotationError);
