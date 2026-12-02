@@ -82,11 +82,32 @@ export default function BatchPage({ params }: { params: { id: string } }) {
       </p>
 
       {batch.status === "done" && (
-        <p>
-          <a href={`/api/batches/${batch.id}/download`} style={styles.button}>
-            下载复刻卷（HTML）
-          </a>
-        </p>
+        <>
+          <p style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+            <a
+              href={`/api/batches/${batch.id}/download?inline=1`}
+              target="_blank"
+              rel="noreferrer"
+              style={styles.button}
+            >
+              预览复刻卷
+            </a>
+            <a href={`/api/batches/${batch.id}/download`} style={styles.ghost}>
+              下载（HTML）
+            </a>
+          </p>
+
+          {/* 浏览器里直接看卷子，手机上也不用先下载再找文件 */}
+          <div style={styles.previewFrame}>
+            <iframe
+              title="复刻卷预览"
+              // 卷子没有脚本，纯展示：加 sandbox 做纵深防御，避免同源 iframe 被意外利用
+              sandbox=""
+              src={`/api/batches/${batch.id}/download?inline=1`}
+              style={{ width: "100%", height: "60vh", border: "none", background: "#fff" }}
+            />
+          </div>
+        </>
       )}
 
       {batch.error !== undefined && (

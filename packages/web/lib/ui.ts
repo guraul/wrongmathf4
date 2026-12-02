@@ -28,6 +28,14 @@ export const styles = {
     display: "inline-block",
   } as const,
   muted: { color: "#888", fontSize: 13 } as const,
+  /** 内嵌预览框：白底 + 浅边框，跟卡片一套视觉 */
+  previewFrame: {
+    border: "1px solid #e6e6e3",
+    borderRadius: 10,
+    overflow: "hidden",
+    marginBottom: 16,
+    background: "#fff",
+  } as const,
   log: {
     background: "#fafaf8",
     border: "1px solid #eee",

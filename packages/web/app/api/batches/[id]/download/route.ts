@@ -7,17 +7,22 @@ import { worksheetPath } from "../../../../../lib/store";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-export async function GET(_request: Request, { params }: { params: { id: string } }) {
+export async function GET(request: Request, { params }: { params: { id: string } }) {
   if (!/^[\w-]{1,64}$/.test(params.id)) {
     return NextResponse.json({ error: "非法批次 id" }, { status: 400 });
   }
+
+  // ?inline=1 时浏览器直接渲染（预览/打印用）；不带参数仍是下载，方便存档
+  const inline = new URL(request.url).searchParams.get("inline") === "1";
 
   try {
     const html = await readFile(worksheetPath(params.id), "utf8");
     return new NextResponse(html, {
       headers: {
         "Content-Type": "text/html; charset=utf-8",
-        "Content-Disposition": `attachment; filename="wrongmath-${params.id}.html"`,
+        "Content-Disposition": inline
+          ? `inline; filename="wrongmath-${params.id}.html"`
+          : `attachment; filename="wrongmath-${params.id}.html"`,
       },
     });
   } catch {
