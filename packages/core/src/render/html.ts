@@ -60,6 +60,12 @@ const STYLE = `
   .no { margin-right: 6px; }
   .figures { margin: 6px 0 10px; text-align: center; }
   .answer-space { border-bottom: 1px dotted #e2e2e2; }
+  .figure-table { border-collapse: collapse; margin: 6px auto; font-size: 11pt; }
+  .figure-table th, .figure-table td { border: 1px solid #bbb; padding: 4px 10px; text-align: center; }
+  .figure-table th { background: #f4f4f4; font-weight: 600; }
+  .figure-table caption { caption-side: top; font-size: 11pt; padding-bottom: 4px; }
+  .figure-image { max-width: 70%; }
+  .figure-image-missing { border: 1px dashed #bbb; color: #888; padding: 10px 16px; display: inline-block; }
   @media print { body { padding: 0; } .answer-space { border-bottom: none; } }
 `;
 

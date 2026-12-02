@@ -57,6 +57,11 @@ export function checkFigure(fig: Figure): RuleCheck {
       return fig.values.length > 0 ? { ok: true } : { ok: false, reason: "数卡为空" };
     case "unitTable":
       return fig.rows.length > 0 ? { ok: true } : { ok: false, reason: "表格为空" };
+    case "table":
+      return fig.rows.length > 0 ? { ok: true } : { ok: false, reason: "表格为空" };
+    case "image":
+      // 裁原图的图没法做参数校验，交给渲染层（裁不出来会出「图略」占位）
+      return { ok: true };
   }
 }
 

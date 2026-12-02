@@ -25,6 +25,37 @@ export function encodePng(img: RgbaImage): Promise<Buffer> {
     .toBuffer();
 }
 
+/**
+ * 按归一化框从整页图里裁一块，输出 data URL。
+ *
+ * 复刻卷里画不出来的图（弦图、带花纹的表）就走这条路：直接把照片上那一块贴回去，
+ * 比参数化重画保真，也不怕模型编错坐标。框越界时夹到图片范围内，裁不出来返回 null。
+ */
+export async function cropToDataUrl(
+  img: RgbaImage,
+  box: readonly [number, number, number, number],
+): Promise<string | null> {
+  const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
+  const left = Math.round(clamp(box[0], 0, 1) * img.width);
+  const top = Math.round(clamp(box[1], 0, 1) * img.height);
+  const width = Math.round(clamp(box[2], 0, 1) * img.width);
+  const height = Math.round(clamp(box[3], 0, 1) * img.height);
+  if (width < 8 || height < 8) return null;
+
+  const safeWidth = Math.min(width, img.width - left);
+  const safeHeight = Math.min(height, img.height - top);
+  if (safeWidth < 8 || safeHeight < 8) return null;
+
+  const buffer = await sharp(Buffer.from(img.data), {
+    raw: { width: img.width, height: img.height, channels: 4 },
+  })
+    .extract({ left, top, width: safeWidth, height: safeHeight })
+    .png()
+    .toBuffer();
+
+  return `data:image/png;base64,${buffer.toString("base64")}`;
+}
+
 export interface PreparedImage {
   buffer: Buffer;
   width: number;
