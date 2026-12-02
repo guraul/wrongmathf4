@@ -101,6 +101,8 @@ export default function BatchPage({ params }: { params: { id: string } }) {
           <div style={styles.previewFrame}>
             <iframe
               title="复刻卷预览"
+              // 卷子没有脚本，纯展示：加 sandbox 做纵深防御，避免同源 iframe 被意外利用
+              sandbox=""
               src={`/api/batches/${batch.id}/download?inline=1`}
               style={{ width: "100%", height: "60vh", border: "none", background: "#fff" }}
             />
