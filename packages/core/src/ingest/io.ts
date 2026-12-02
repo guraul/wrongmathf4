@@ -33,8 +33,25 @@ export interface CropResult {
   padding: number;
 }
 
-/** 边检阈值：裁剪边上深色像素比例超过它，就认为图被切断了 */
-const EDGE_INK_RATIO = 0.004;
+/**
+ * 一条边被判为「图被切断」的条件：裁剪边内侧的深色像素里有**连续成段的线**。
+ *
+ * 不能用「深色像素比例」一刀切：作业照片里图旁边常贴着文字（第 9 题左侧就是），
+ * 那样每一级都会触发外扩，反而把邻题文字越拉越多。外框线被切的特征是沿边缘有连续的
+ * 黑色长条（≥ 40px），而文字是散落的短笔画，用最长连续段区分。
+ */
+const EDGE_RUN_PX = 40;
+/** 单侧最多外扩到 12% 页宽 */
+const MAX_SIDE_PADDING = 0.12;
+
+interface Rect {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+type Side = "left" | "top" | "right" | "bottom";
 
 /**
  * 按归一化框从整页图里裁一块，输出 data URL。
@@ -42,8 +59,9 @@ const EDGE_INK_RATIO = 0.004;
  * 复刻卷里画不出来的图（几何证明图、带花纹的表）就走这条路：直接把照片上那一块贴回去，
  * 比参数化重画保真，也不怕模型编错坐标。
  *
- * 模型给的框通常贴得很紧，外框线经常正好压在裁剪边上，一裁就断。所以：
- * 先统一留 2% 边距；再检查裁剪框四周 2px 的深色像素，超过阈值就按 4%/8%/12% 逐级外扩重裁。
+ * 模型给的框通常贴得很紧，外框线容易正好压在裁剪边上被切断。所以按**边**判断：
+ * 哪条边检出了被切断的线，就只把那条边往外扩（2% → 4% → 8% → 12%），其它边不动——
+ * 避免为了补一条边把旁边题目的文字一起拉进来。
  */
 export async function cropToDataUrl(
   img: RgbaImage,
@@ -51,35 +69,44 @@ export async function cropToDataUrl(
   opts: { padding?: number } = {},
 ): Promise<CropResult | null> {
   const base = opts.padding ?? 0.02;
-  const attempts = [base, base * 2, base * 4, base * 6];
-  let last: { left: number; top: number; width: number; height: number; padding: number } | null = null;
+  const pad: Record<Side, number> = { left: base, top: base, right: base, bottom: base };
 
-  for (const padding of attempts) {
-    const rect = clampRect(img, box, padding);
-    if (rect === null) return last === null ? null : encodeCrop(img, last);
-    last = { ...rect, padding };
-    if (!borderHasInk(img, rect)) break;
+  for (let round = 0; round < 3; round += 1) {
+    const rect = rectFor(img, box, pad);
+    if (rect === null) return null;
+    const cut = cutSides(img, rect);
+    if (cut.length === 0) break;
+    let grew = false;
+    for (const side of cut) {
+      const next = Math.min(MAX_SIDE_PADDING, pad[side] * 2);
+      if (next > pad[side]) {
+        pad[side] = next;
+        grew = true;
+      }
+    }
+    if (!grew) break;
   }
 
-  if (last === null) return null;
-  return encodeCrop(img, last);
+  const rect = rectFor(img, box, pad);
+  if (rect === null) return null;
+  return encodeCrop(img, { ...rect, padding: Math.max(...Object.values(pad)) });
 }
 
-function clampRect(
+function rectFor(
   img: RgbaImage,
   box: readonly [number, number, number, number],
-  padding: number,
-): { left: number; top: number; width: number; height: number } | null {
+  pad: Record<Side, number>,
+): Rect | null {
   const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
   const x = clamp(box[0], 0, 1);
   const y = clamp(box[1], 0, 1);
   const w = clamp(box[2], 0, 1);
   const h = clamp(box[3], 0, 1);
 
-  const left = Math.round(clamp(x - padding, 0, 1) * img.width);
-  const top = Math.round(clamp(y - padding, 0, 1) * img.height);
-  const right = Math.round(clamp(x + w + padding, 0, 1) * img.width);
-  const bottom = Math.round(clamp(y + h + padding, 0, 1) * img.height);
+  const left = Math.round(clamp(x - pad.left, 0, 1) * img.width);
+  const top = Math.round(clamp(y - pad.top, 0, 1) * img.height);
+  const right = Math.round(clamp(x + w + pad.right, 0, 1) * img.width);
+  const bottom = Math.round(clamp(y + h + pad.bottom, 0, 1) * img.height);
 
   const width = right - left;
   const height = bottom - top;
@@ -87,37 +114,54 @@ function clampRect(
   return { left, top, width, height };
 }
 
-/** 裁剪框四周 2px 上的深色像素比例 */
-function borderHasInk(
-  img: RgbaImage,
-  rect: { left: number; top: number; width: number; height: number },
-): boolean {
+/** 哪几条边的内侧有「被切断的连续黑线」 */
+function cutSides(img: RgbaImage, rect: Rect): Side[] {
   const dark = (x: number, y: number): boolean => {
     if (x < 0 || y < 0 || x >= img.width || y >= img.height) return false;
     const i = (y * img.width + x) * 4;
-    const luma = 0.299 * (img.data[i] ?? 0) + 0.587 * (img.data[i + 1] ?? 0) + 0.114 * (img.data[i + 2] ?? 0);
+    const luma =
+      0.299 * (img.data[i] ?? 0) + 0.587 * (img.data[i + 1] ?? 0) + 0.114 * (img.data[i + 2] ?? 0);
     return luma < 150;
   };
 
-  let ink = 0;
-  let total = 0;
-  const band = 2;
-  for (let d = 0; d < band; d += 1) {
-    for (let x = rect.left; x < rect.left + rect.width; x += 1) {
-      for (const y of [rect.top + d, rect.top + rect.height - 1 - d]) {
-        total += 1;
-        if (dark(x, y)) ink += 1;
+  const longestRun = (points: Array<[number, number]>): number => {
+    let best = 0;
+    let run = 0;
+    for (const [x, y] of points) {
+      if (dark(x, y)) {
+        run += 1;
+        best = Math.max(best, run);
+      } else {
+        run = 0;
       }
     }
-    for (let y = rect.top; y < rect.top + rect.height; y += 1) {
-      for (const x of [rect.left + d, rect.left + rect.width - 1 - d]) {
-        total += 1;
-        if (dark(x, y)) ink += 1;
-      }
-    }
-  }
+    return best;
+  };
 
-  return total > 0 && ink / total > EDGE_INK_RATIO;
+  // 每条边取内侧 2px，沿边走一圈；任一像素列的连续段够长就算被切断
+  const band = 2;
+  const rows: Array<[number, number]> = [];
+  for (let x = rect.left; x < rect.left + rect.width; x += 1) rows.push([x, rect.top]);
+  const rowsBottom: Array<[number, number]> = [];
+  for (let x = rect.left; x < rect.left + rect.width; x += 1) rowsBottom.push([x, rect.top + rect.height - 1]);
+  const colsLeft: Array<[number, number]> = [];
+  for (let y = rect.top; y < rect.top + rect.height; y += 1) colsLeft.push([rect.left, y]);
+  const colsRight: Array<[number, number]> = [];
+  for (let y = rect.top; y < rect.top + rect.height; y += 1) colsRight.push([rect.left + rect.width - 1, y]);
+
+  const check = (points: Array<[number, number]>, offset: (d: number) => Array<[number, number]>) => {
+    for (let d = 0; d < band; d += 1) {
+      if (longestRun(offset(d)) >= EDGE_RUN_PX) return true;
+    }
+    return false;
+  };
+
+  const sides: Side[] = [];
+  if (check(rows, (d) => rows.map(([x, y]) => [x, y + d]))) sides.push("top");
+  if (check(rowsBottom, (d) => rowsBottom.map(([x, y]) => [x, y - d]))) sides.push("bottom");
+  if (check(colsLeft, (d) => colsLeft.map(([x, y]) => [x + d, y]))) sides.push("left");
+  if (check(colsRight, (d) => colsRight.map(([x, y]) => [x - d, y]))) sides.push("right");
+  return sides;
 }
 
 async function encodeCrop(

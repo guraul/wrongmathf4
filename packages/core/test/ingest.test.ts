@@ -86,15 +86,25 @@ describe("裁图留边距与边检外扩", () => {
     expect(crop?.width).toBeLessThanOrEqual(52);
   });
 
-  it("裁剪边正好压到黑线时自动外扩", async () => {
+  it("裁剪边压到连续黑线时，只扩被切断的那条边", async () => {
     const img = blank(200, 200);
     // 一条横贯全图的黑线正好落在默认 2% 边距的裁剪上沿（y=36）
     drawRect(img, 0, 36, 200, 38);
     const crop = await cropToDataUrl(img, [0.2, 0.2, 0.5, 0.3]);
     expect(crop).not.toBeNull();
-    expect(crop?.padding ?? 0).toBeGreaterThan(0.02);
-    // 外扩后上沿越过黑线，裁剪更高
+    // 上沿外扩后越过黑线：高度变大
     expect(crop?.height ?? 0).toBeGreaterThan(70);
+    // 左右两侧没有黑线，宽度不跟着涨（只有 2% 边距）
+    expect(crop?.width ?? 0).toBeLessThan(120);
+  });
+
+  it("边缘只有散落文字笔画时不外扩（避免把邻题文字拉进来）", async () => {
+    const img = blank(200, 200);
+    // 左边缘每隔 8px 点一个 3px 的黑点，模拟散落文字
+    for (let y = 50; y < 150; y += 8) drawRect(img, 60, y, 63, y + 3);
+    const crop = await cropToDataUrl(img, [0.35, 0.3, 0.4, 0.4]);
+    expect(crop).not.toBeNull();
+    expect(crop?.padding ?? 0).toBeLessThanOrEqual(0.021);
   });
 
   it("框太小（不足 8px）返回 null", async () => {
