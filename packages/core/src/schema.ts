@@ -125,6 +125,21 @@ export const ImageFigure = z.object({
   src: z.string().optional(),
 });
 
+/**
+ * 弦图：大正方形由四个全等的直角三角形 + 中间一个小正方形拼成。
+ *
+ * 结构完全确定，只要两条直角边：外正方形边长 = 斜边 √(a²+b²)，
+ * 中间小正方形边长 = |b−a|。属于「能画出来就别裁图」那一档。
+ */
+export const ChordFigure = z.object({
+  type: z.literal("chord"),
+  /** 直角边 a（与 b 可互换，形状不变） */
+  legA: Dimension,
+  /** 直角边 b */
+  legB: Dimension,
+  unit: z.string().default("cm"),
+});
+
 export const Figure = z.discriminatedUnion("type", [
   CompositeFigure,
   DivisionFigure,
@@ -132,6 +147,7 @@ export const Figure = z.discriminatedUnion("type", [
   UnitTableFigure,
   TableFigure,
   ImageFigure,
+  ChordFigure,
 ]);
 
 // ---------- 题目 / 页面 / 批次 ----------

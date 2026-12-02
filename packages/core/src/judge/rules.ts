@@ -62,6 +62,12 @@ export function checkFigure(fig: Figure): RuleCheck {
     case "image":
       // 裁原图的图没法做参数校验，交给渲染层（裁不出来会出「图略」占位）
       return { ok: true };
+    case "chord": {
+      const a = Number(fig.legA);
+      const b = Number(fig.legB);
+      if (!(a > 0) || !(b > 0)) return { ok: false, reason: "弦图的直角边必须是正数" };
+      return { ok: true };
+    }
   }
 }
 
