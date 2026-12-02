@@ -100,8 +100,9 @@ describe("裁图留边距与边检外扩", () => {
 
   it("边缘只有散落文字笔画时不外扩（避免把邻题文字拉进来）", async () => {
     const img = blank(200, 200);
-    // 左边缘每隔 8px 点一个 3px 的黑点，模拟散落文字
-    for (let y = 50; y < 150; y += 8) drawRect(img, 60, y, 63, y + 3);
+    // 裁剪左沿在 x=66（0.35×200 − 2% 边距）；把 3px 短笔画点进边界带内（x=66–68），
+    // 模拟贴着边散落的文字：每一段都短于 40px，按连续段判据不算"线"
+    for (let y = 50; y < 150; y += 8) drawRect(img, 66, y, 69, y + 3);
     const crop = await cropToDataUrl(img, [0.35, 0.3, 0.4, 0.4]);
     expect(crop).not.toBeNull();
     expect(crop?.padding ?? 0).toBeLessThanOrEqual(0.021);

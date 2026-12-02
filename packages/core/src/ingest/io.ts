@@ -29,7 +29,7 @@ export interface CropResult {
   dataUrl: string;
   width: number;
   height: number;
-  /** 实际用的外扩比例（0 表示没扩） */
+  /** 实际用的外扩比例（默认 2%，被切断的边会更大） */
   padding: number;
 }
 
