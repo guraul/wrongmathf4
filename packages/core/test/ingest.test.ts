@@ -108,6 +108,16 @@ describe("裁图留边距与边检外扩", () => {
     expect(crop?.padding ?? 0).toBeLessThanOrEqual(0.021);
   });
 
+  it("边框线落在裁剪线外侧时也会外扩", async () => {
+    const img = blank(200, 200);
+    // 裁剪框 [0.2,0.2,0.5,0.3] 加 2% 边距后左沿在 x=36；把竖线画在 x=34–35（恰好在外侧）
+    for (let y = 30; y < 130; y += 1) drawRect(img, 34, y, 36, y + 1);
+    const crop = await cropToDataUrl(img, [0.2, 0.2, 0.5, 0.3]);
+    expect(crop).not.toBeNull();
+    // 左沿外扩后越过 x=34，宽度变大
+    expect(crop?.width ?? 0).toBeGreaterThan(108);
+  });
+
   it("框太小（不足 8px）返回 null", async () => {
     const img = blank(200, 200);
     expect(await cropToDataUrl(img, [0.5, 0.5, 0.005, 0.005], { padding: 0 })).toBeNull();
