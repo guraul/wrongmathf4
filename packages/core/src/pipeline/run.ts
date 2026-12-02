@@ -1,5 +1,4 @@
-import { prepareForModel } from "../ingest/io.js";
-import { loadImage } from "../ingest/io.js";
+import { cropToDataUrl, loadImage, prepareForModel } from "../ingest/io.js";
 import { redMask } from "../ingest/pixels.js";
 import { clusterMask } from "../judge/cluster.js";
 import { transcribeWithConsensus } from "../judge/consensus.js";
@@ -58,12 +57,27 @@ export async function runPage(
     );
   }
 
-  const { questions } = buildQuestions({
+  const { questions: judged } = buildQuestions({
     page: inspected.page,
     solver,
     foundClusters,
     redVerifiedMarks,
   });
+
+  // 画不出来的图（image 图型）在这里裁成 data URL；裁不出来就留空，渲染层会出「图略」占位
+  const questions: Question[] = await Promise.all(
+    judged.map(async (q) => {
+      if (!q.figures.some((f) => f.type === "image")) return q;
+      const figures = await Promise.all(
+        q.figures.map(async (f) => {
+          if (f.type !== "image") return f;
+          const src = await cropToDataUrl(img, f.box);
+          return src === null ? f : { ...f, src };
+        }),
+      );
+      return { ...q, figures };
+    }),
+  );
 
   // 把投票与补题的来龙去脉记进 evidence，排查「为什么这题被判 none」时有据可查
   return questions.map((q, index) => {

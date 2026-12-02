@@ -1,4 +1,4 @@
-import type { Figure } from "../schema.js";
+import type { Figure, ImageFigure } from "../schema.js";
 import { escapeHtml } from "./escape.js";
 
 /**
@@ -222,6 +222,40 @@ function renderUnitTable(fig: Extract<Figure, { type: "unitTable" }>): string {
 </svg>`;
 }
 
+/** 普通表格：直接出 HTML 表格，多列多行、中文长文本都能排好 */
+function renderTable(fig: Extract<Figure, { type: "table" }>): string {
+  const cols = Math.max(...fig.rows.map((row) => row.length));
+  const rows = fig.rows
+    .map((row, r) => {
+      const cells = Array.from({ length: cols }, (_, c) => {
+        const value = row[c] ?? "";
+        const tag = r === 0 && fig.header ? "th" : "td";
+        return `<${tag}>${escapeHtml(value)}</${tag}>`;
+      });
+      return `<tr>${cells.join("")}</tr>`;
+    })
+    .join("");
+
+  const caption =
+    fig.caption === "" ? "" : `<caption>${escapeHtml(fig.caption)}</caption>`;
+
+  return `<table class="figure figure-table">${caption}<tbody>${rows}</tbody></table>`;
+}
+
+/**
+ * 裁原图：`src` 是渲染前填好的 data URL。
+ *
+ * 填不进来（没给图、裁切失败）时出占位框并写明「图略」，不静默丢图——
+ * 复刻卷上少一张图，孩子就没法做题，必须肉眼可见。
+ */
+function renderImage(fig: ImageFigure): string {
+  if (fig.src !== undefined && fig.src !== "") {
+    return `<img class="figure figure-image" src="${fig.src}" alt="${escapeHtml(fig.alt)}">`;
+  }
+  const label = fig.alt === "" ? "图略" : `图略：${fig.alt}`;
+  return `<div class="figure figure-image-missing">${escapeHtml(label)}</div>`;
+}
+
 export function renderFigure(fig: Figure): string {
   switch (fig.type) {
     case "composite":
@@ -232,5 +266,9 @@ export function renderFigure(fig: Figure): string {
       return renderCards(fig);
     case "unitTable":
       return renderUnitTable(fig);
+    case "table":
+      return renderTable(fig);
+    case "image":
+      return renderImage(fig);
   }
 }

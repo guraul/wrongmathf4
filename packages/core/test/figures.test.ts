@@ -18,6 +18,52 @@ const division: Figure = { type: "division", dividend: 1000, divisor: 30, quotie
 const cards: Figure = { type: "cards", values: ["2", "4", "5"], picked: ["4"] };
 const table: Figure = { type: "unitTable", rows: [["6 平方千米", "6000000 平方米"]] };
 
+describe("表格与裁原图", () => {
+  it("table 渲染成 HTML 表格，带表头与标题", () => {
+    const html = renderFigure({
+      type: "table",
+      rows: [
+        ["项目", "A网站", "B网站"],
+        ["机票", "1000元", "1100元"],
+      ],
+      header: true,
+      caption: "两站价格",
+    });
+    expect(html).toContain("<table");
+    expect(html).toContain("<th>项目</th>");
+    expect(html).toContain("<td>1000元</td>");
+    expect(html).toContain("两站价格");
+  });
+
+  it("table 列数不齐时按最宽行补齐", () => {
+    const html = renderFigure({
+      type: "table",
+      rows: [["a", "b", "c"], ["d"]],
+      header: true,
+      caption: "",
+    });
+    expect((html.match(/<td>/g) ?? []).length).toBe(3);
+  });
+
+  it("image 有 src 时出 img，data URL 原样保留", () => {
+    const html = renderFigure({
+      type: "image",
+      box: [0.1, 0.2, 0.3, 0.4],
+      alt: "弦图",
+      src: "data:image/png;base64,AAAA",
+    });
+    expect(html).toContain("<img");
+    expect(html).toContain("data:image/png;base64,AAAA");
+    expect(html).toContain('alt="弦图"');
+  });
+
+  it("image 没有 src 时出图略占位，不静默丢图", () => {
+    const html = renderFigure({ type: "image", box: [0.1, 0.2, 0.3, 0.4], alt: "弦图" });
+    expect(html).toContain("图略");
+    expect(html).not.toContain("<img");
+  });
+});
+
 describe("组合图形", () => {
   const svg = renderFigure(composite);
 

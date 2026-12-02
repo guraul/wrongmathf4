@@ -90,11 +90,42 @@ export const UnitTableFigure = z.object({
   rows: z.array(z.array(z.string())).min(1),
 });
 
+/**
+ * 普通表格：任意行列，直接渲染成 HTML 表格。
+ *
+ * 和 `unitTable` 的区别：unitTable 是"两列单位换算"的窄语义，这里能放价格对比表、
+ * 统计表这类多列多行的简单表——画出来比截图清楚，也不用担心原图糊。
+ */
+export const TableFigure = z.object({
+  type: z.literal("table"),
+  /** 每行一个字符串数组；列数可以不一致，渲染时按最宽行补齐 */
+  rows: z.array(z.array(z.string())).min(1),
+  /** 第一行当表头渲染（加粗 + 底色） */
+  header: z.boolean().default(true),
+  /** 表格标题，如"人民币与港币兑换价格" */
+  caption: z.string().default(""),
+});
+
+/**
+ * 裁原图：画不出来的图（弦图、带花纹的照片、手绘图形）直接从照片上裁这一块贴进复刻卷。
+ *
+ * `box` 是相对整页的归一化位置 [x, y, w, h]（0–1，原点左上），与 markBox 同一坐标系。
+ * 渲染前由调用方把 `src`（data URL）填进来；填不进来时渲染占位提示，不静默丢图。
+ */
+export const ImageFigure = z.object({
+  type: z.literal("image"),
+  box: z.tuple([z.number(), z.number(), z.number(), z.number()]),
+  /** 说明这是哪张图，渲染占位时显示 */
+  alt: z.string().default(""),
+});
+
 export const Figure = z.discriminatedUnion("type", [
   CompositeFigure,
   DivisionFigure,
   CardsFigure,
   UnitTableFigure,
+  TableFigure,
+  ImageFigure,
 ]);
 
 // ---------- 题目 / 页面 / 批次 ----------
@@ -141,7 +172,10 @@ export type Dimension = z.infer<typeof Dimension>;
 export type QuestionKind = z.infer<typeof QuestionKind>;
 export type TeacherMark = z.infer<typeof TeacherMark>;
 export type Verdict = z.infer<typeof Verdict>;
-export type Figure = z.infer<typeof Figure>;
+/** 渲染用的图片图形：`src` 是裁好的 data URL，由调用方在渲染前填 */
+export type ImageFigure = z.infer<typeof ImageFigure> & { src?: string };
+/** 图形联合：image 那支带上渲染期才填的 `src` */
+export type Figure = Exclude<z.infer<typeof Figure>, { type: "image" }> | ImageFigure;
 export type CompositeFigure = z.infer<typeof CompositeFigure>;
 export type DivisionFigure = z.infer<typeof DivisionFigure>;
 export type Question = z.infer<typeof Question>;
