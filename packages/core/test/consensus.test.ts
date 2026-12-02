@@ -22,6 +22,8 @@ function page(entries: Array<[string, "right" | "wrong" | "none", string?]>): Ra
       markBox: null,
       teacherMark,
       studentAnswer: null,
+      annotationError: null,
+      markNote: "",
       subjective: false,
     })),
   };
@@ -130,6 +132,44 @@ describe("多轮合并", () => {
   });
 });
 
+describe("红色批改痕迹投票", () => {
+  it("两轮都看到圈注 → 保留 annotated", () => {
+    expect(voteMarks(["annotated", "annotated"]).mark).toBe("annotated");
+  });
+
+  it("一轮打叉一轮圈注 → 取叉（叉更明确）", () => {
+    expect(voteMarks(["wrong", "annotated"]).mark).toBe("wrong");
+  });
+
+  it("勾 vs 圈注 → 平票，判 none", () => {
+    expect(voteMarks(["right", "annotated"]).mark).toBe("none");
+  });
+
+  it("语义复核按多轮过半：两轮都说错 → 判错", () => {
+    const a = page([["一（1）", "none"]]);
+    a.questions[0]!.teacherMark = "annotated";
+    a.questions[0]!.annotationError = true;
+    a.questions[0]!.markNote = "余数 8 米";
+    const b = page([["一（1）", "none"]]);
+    b.questions[0]!.teacherMark = "annotated";
+    b.questions[0]!.annotationError = true;
+    const merged = mergeRuns([a, b]);
+    expect(merged.page.questions[0]?.teacherMark).toBe("annotated");
+    expect(merged.page.questions[0]?.annotationError).toBe(true);
+  });
+
+  it("语义复核一真一假 → 不下结论（null）", () => {
+    const a = page([["一（1）", "none"]]);
+    a.questions[0]!.teacherMark = "annotated";
+    a.questions[0]!.annotationError = true;
+    const b = page([["一（1）", "none"]]);
+    b.questions[0]!.teacherMark = "annotated";
+    b.questions[0]!.annotationError = false;
+    const merged = mergeRuns([a, b]);
+    expect(merged.page.questions[0]?.annotationError).toBe(null);
+  });
+});
+
 describe("去重合并", () => {
   const q = (no: string, mark: "right" | "wrong" | "none", stem: string) =>
     page([[no, mark, stem]]).questions[0] as ResolvedQuestion;
@@ -186,6 +226,27 @@ describe("去重合并", () => {
     ]);
     expect(votes).toHaveLength(1);
     expect(new Set(votes[0]?.votes).size).toBe(1);
+  });
+
+  it("两份重复抄法都标了圈注 → 合并后仍是 annotated，不被拍平成没批", () => {
+    const q1 = q("一（1）", "none", "求组合图形的面积。（单位：cm）") as ResolvedQuestion;
+    q1.teacherMark = "annotated";
+    q1.annotationError = true;
+    const q2 = q("第3天一（1）", "none", "二、求组合图形的面积。（单位：cm）") as ResolvedQuestion;
+    q2.teacherMark = "annotated";
+    q2.annotationError = true;
+
+    const { questions: out, votes } = dedupeResolved(
+      [q1, q2],
+      [
+        { mark: "annotated", votes: ["annotated"] },
+        { mark: "annotated", votes: ["annotated"] },
+      ],
+    );
+    expect(out).toHaveLength(1);
+    expect(out[0]?.teacherMark).toBe("annotated");
+    expect(out[0]?.annotationError).toBe(true);
+    expect(votes).toHaveLength(1);
   });
 
   it("题号不兼容的同题干不合并", () => {
@@ -296,6 +357,8 @@ describe("同号多题（填空行）", () => {
       markBox: null,
       teacherMark,
       studentAnswer: null,
+      annotationError: null,
+      markNote: "",
       subjective: false,
     })),
   });

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { applyClusterAgreement, decide } from "../src/judge/verdict.js";
+import type { RuleCheck } from "../src/judge/rules.js";
 
 const base = {
   teacherMark: "none" as const,
@@ -9,6 +10,36 @@ const base = {
   solverAnswer: null as string | null,
   rules: [] as Array<{ ok: boolean; reason?: string }>,
 };
+
+describe("红色批改痕迹（annotated）", () => {
+  const base = {
+    subjective: false,
+    studentAnswer: "16件",
+    solverAnswer: "16件",
+    rules: [] as RuleCheck[],
+  };
+
+  it("老师圈出的地方确实写错 → 判错", () => {
+    const r = decide({
+      ...base,
+      teacherMark: "annotated",
+      annotationError: true,
+      markNote: "余数 8 米",
+    });
+    expect(r.verdict).toBe("wrong");
+    expect(String(r.evidence.reason)).toContain("余数 8 米");
+  });
+
+  it("老师只是圈重点/写批注 → 不判错", () => {
+    const r = decide({ ...base, teacherMark: "annotated", annotationError: false });
+    expect(r.verdict).toBe("right");
+  });
+
+  it("看不清标的是什么 → unknown，不猜", () => {
+    const r = decide({ ...base, teacherMark: "annotated", annotationError: null });
+    expect(r.verdict).toBe("unknown");
+  });
+});
 
 describe("三票收敛", () => {
   it("老师打叉就是错，不管算得对不对", () => {

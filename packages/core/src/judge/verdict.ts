@@ -21,6 +21,10 @@ export interface JudgeInput {
   rules: RuleCheck[];
   /** 是否允许用求解比对补判错题；缺省 true（单测直调时） */
   canPromoteBySolver?: boolean;
+  /** 仅 teacherMark === "annotated" 时有意义：老师标出的那处是否真的写错了 */
+  annotationError?: boolean | null;
+  /** 老师标出位置的原文（余数 8 米、周长 10），进 evidence 供人核对 */
+  markNote?: string;
 }
 
 export interface JudgeResult {
@@ -54,6 +58,39 @@ export function decide(input: JudgeInput): JudgeResult {
       verdict: "wrong",
       confidence: BASE_CONFIDENCE.marked,
       evidence: { reason: "老师标记 ✗", rulesFailed },
+    };
+  }
+
+  // 红圈、划线、问号这类痕迹是"线索"不是"判决"：老师也圈过对的地方、写过批注。
+  // 只有语义复核确认被标处真的写错（annotationError = true）才判错。
+  if (teacherMark === "annotated") {
+    const note = input.markNote ? `：${input.markNote}` : "";
+    if (input.annotationError === true) {
+      return {
+        verdict: "wrong",
+        confidence: 0.8,
+        evidence: {
+          reason: `老师用红色标记指出此处写错${note}`,
+          rulesFailed,
+        },
+      };
+    }
+
+    if (input.annotationError === false) {
+      return {
+        verdict: "right",
+        confidence: 0.75,
+        evidence: {
+          reason: `老师做了红色标记${note}，但复核未发现错误`,
+          rulesFailed,
+        },
+      };
+    }
+
+    return {
+      verdict: "unknown",
+      confidence: 0.4,
+      evidence: { reason: `老师做了红色标记${note}，但无法确认是否写错`, rulesFailed },
     };
   }
 
