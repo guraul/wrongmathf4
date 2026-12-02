@@ -48,6 +48,8 @@ function question(
     teacherMark,
     markBox,
     studentAnswer: null,
+    annotationError: null,
+    markNote: "",
     subjective: false,
   };
 }

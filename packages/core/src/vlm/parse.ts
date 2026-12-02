@@ -13,7 +13,7 @@ import { Figure, QuestionKind } from "../schema.js";
 const text = (fallback = "") => z.string().nullish().transform((v) => v ?? fallback);
 
 /** 老师的标记，外加一种"模型没给出这个字段"的读数 */
-export const RawMark = z.enum(["right", "wrong", "none", "unread"]);
+export const RawMark = z.enum(["right", "wrong", "annotated", "none", "unread"]);
 export type RawMark = z.infer<typeof RawMark>;
 
 export const RawQuestion = z.object({
@@ -38,6 +38,19 @@ export const RawQuestion = z.object({
     .transform((v) => v ?? null),
   /** 学生写在这道题的答案；没作答留 null */
   studentAnswer: z.string().nullable().default(null),
+  /**
+   * 仅当 `teacherMark` 是 `annotated` 时有意义：老师标出的那处，学生写的内容
+   * 按题意算是不是真的错了。
+   *
+   * 红圈本身不是判决——老师也圈过对的地方、写过批注和分数。这里让模型带着题目
+   * 语义复核一次，判定层只认 `true`（有错）与 `false`（没发现错）。
+   */
+  annotationError: z
+    .boolean()
+    .nullish()
+    .transform((v) => v ?? null),
+  /** 老师标出的位置的原文（如「余数 8 米」「周长 10」），写进 evidence 供人核对 */
+  markNote: text(),
   /** 说理、比较类题目 */
   subjective: z.boolean().nullish().transform((v) => v ?? false),
 });

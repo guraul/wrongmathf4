@@ -13,6 +13,8 @@ function page(entries: Array<[string, string]>): RawPage {
       teacherMark: "right" as const,
       markBox: null,
       studentAnswer: null,
+      annotationError: null,
+      markNote: "",
       subjective: false,
     })),
   };

@@ -17,8 +17,16 @@ export const QuestionKind = z.enum([
   "short", // 简答/说理，不参与自动判定
 ]);
 
-/** 老师在卷面上留下的符号。none 表示没批到这题。 */
-export const TeacherMark = z.enum(["right", "wrong", "none"]);
+/**
+ * 老师在卷面上留下的符号。
+ *
+ * - right：打勾（单道斜线带钩）
+ * - wrong：打叉（两条交叉线）
+ * - annotated：其他红色批改痕迹（圈、划线、问号、波浪线、批注）——
+ *   这是「线索」不是「判决」，是否判错由判定层结合语义复核决定
+ * - none：没批到这题
+ */
+export const TeacherMark = z.enum(["right", "wrong", "annotated", "none"]);
 
 /** unknown 按 wrong 处理（宁可多报），由判定层保证。 */
 export const Verdict = z.enum(["wrong", "right", "unknown"]);

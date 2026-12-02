@@ -35,6 +35,8 @@ function toQuestion(
     solverAnswer,
     rules: checkFigures(q.figures),
     canPromoteBySolver,
+    annotationError: q.annotationError,
+    markNote: q.markNote,
   });
 
   return {

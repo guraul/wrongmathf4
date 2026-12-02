@@ -22,6 +22,8 @@ function page(entries: Array<[string, "right" | "wrong" | "none", string?]>): Ra
       markBox: null,
       teacherMark,
       studentAnswer: null,
+      annotationError: null,
+      markNote: "",
       subjective: false,
     })),
   };
@@ -127,6 +129,44 @@ describe("多轮合并", () => {
 
   it("空输入直接报错", () => {
     expect(() => mergeRuns([])).toThrow();
+  });
+});
+
+describe("红色批改痕迹投票", () => {
+  it("两轮都看到圈注 → 保留 annotated", () => {
+    expect(voteMarks(["annotated", "annotated"]).mark).toBe("annotated");
+  });
+
+  it("一轮打叉一轮圈注 → 取叉（叉更明确）", () => {
+    expect(voteMarks(["wrong", "annotated"]).mark).toBe("wrong");
+  });
+
+  it("勾 vs 圈注 → 平票，判 none", () => {
+    expect(voteMarks(["right", "annotated"]).mark).toBe("none");
+  });
+
+  it("语义复核按多轮过半：两轮都说错 → 判错", () => {
+    const a = page([["一（1）", "none"]]);
+    a.questions[0]!.teacherMark = "annotated";
+    a.questions[0]!.annotationError = true;
+    a.questions[0]!.markNote = "余数 8 米";
+    const b = page([["一（1）", "none"]]);
+    b.questions[0]!.teacherMark = "annotated";
+    b.questions[0]!.annotationError = true;
+    const merged = mergeRuns([a, b]);
+    expect(merged.page.questions[0]?.teacherMark).toBe("annotated");
+    expect(merged.page.questions[0]?.annotationError).toBe(true);
+  });
+
+  it("语义复核一真一假 → 不下结论（null）", () => {
+    const a = page([["一（1）", "none"]]);
+    a.questions[0]!.teacherMark = "annotated";
+    a.questions[0]!.annotationError = true;
+    const b = page([["一（1）", "none"]]);
+    b.questions[0]!.teacherMark = "annotated";
+    b.questions[0]!.annotationError = false;
+    const merged = mergeRuns([a, b]);
+    expect(merged.page.questions[0]?.annotationError).toBe(null);
   });
 });
 
@@ -296,6 +336,8 @@ describe("同号多题（填空行）", () => {
       markBox: null,
       teacherMark,
       studentAnswer: null,
+      annotationError: null,
+      markNote: "",
       subjective: false,
     })),
   });

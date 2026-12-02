@@ -20,6 +20,8 @@ function page(mark: "wrong" | "right"): RawPage {
         teacherMark: mark,
         markBox: null,
         studentAnswer: "7.92 cm²",
+        annotationError: null,
+        markNote: "",
         subjective: false,
       },
     ],

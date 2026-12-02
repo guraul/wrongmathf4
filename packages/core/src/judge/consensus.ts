@@ -81,10 +81,16 @@ export function voteMarks(marks: RawMark[]): Verdict3 {
   const counted = marks.filter((m): m is TeacherMark => m !== "unread");
   if (counted.length === 0) return { mark: "none", votes: marks };
 
-  const counts = new Map<TeacherMark, number>();
-  for (const m of counted) counts.set(m, (counts.get(m) ?? 0) + 1);
+  // 老师打叉和"画了别的红色痕迹"都属于"老师标出了问题"这一类，投票时合并成一类，
+  // 否则两票拆成 1:1 会平票判 none，把老师明确做的标记丢掉。
+  type Category = "right" | "flag" | "none";
+  const categoryOf = (m: TeacherMark): Category =>
+    m === "wrong" || m === "annotated" ? "flag" : m;
 
-  let best: TeacherMark = "none";
+  const counts = new Map<Category, number>();
+  for (const m of counted) counts.set(categoryOf(m), (counts.get(categoryOf(m)) ?? 0) + 1);
+
+  let best: Category = "none";
   let bestCount = 0;
   for (const [mark, count] of counts) {
     if (count > bestCount) {
@@ -94,8 +100,27 @@ export function voteMarks(marks: RawMark[]): Verdict3 {
   }
 
   // 必须严格过半（按有效票算），平票就是没结论
-  const decided = bestCount * 2 > counted.length ? best : "none";
-  return { mark: decided, votes: marks };
+  if (bestCount * 2 <= counted.length) return { mark: "none", votes: marks };
+
+  // flag 类里只要有真正的叉就用叉，否则保留 annotated（语义复核要看出处）
+  if (best === "flag") {
+    return { mark: counted.includes("wrong") ? "wrong" : "annotated", votes: marks };
+  }
+  return { mark: best, votes: marks };
+}
+
+/**
+ * 汇总多轮里对「老师标记处是否真错」的判断。
+ *
+ * 只收非 null 的票（null = 那轮没看清），严格过半才算结论；没有票就是 null。
+ */
+function voteAnnotationErrors(errors: Array<boolean | null>): boolean | null {
+  const counted = errors.filter((e): e is boolean => e !== null);
+  if (counted.length === 0) return null;
+  const yes = counted.filter(Boolean).length;
+  if (yes * 2 > counted.length) return true;
+  if (yes * 2 < counted.length) return false;
+  return null;
 }
 
 export interface ConsensusResult {
@@ -404,6 +429,25 @@ export function mergeRuns(runs: RawPage[]): ConsensusResult {
       votes.push(result);
       questions.push({ ...q, teacherMark: result.mark });
     }
+  }
+
+  // 汇总「老师标记处是否真错」的多轮票：按题面把各轮同一道题的 annotationError 收上来，
+  // 严格过半才算数（红圈是线索，语义复核才是判决）。
+  for (const [index, q] of questions.entries()) {
+    const errors: Array<boolean | null> = [];
+    const notes: string[] = [];
+    for (const run of runs) {
+      for (const candidate of run.questions) {
+        if (questionScore(candidate, q) < MATCH_THRESHOLD) continue;
+        errors.push(candidate.annotationError);
+        if (candidate.markNote) notes.push(candidate.markNote);
+      }
+    }
+    questions[index] = {
+      ...q,
+      annotationError: voteAnnotationErrors(errors),
+      markNote: q.markNote || notes[0] || "",
+    };
   }
 
   // 收尾去重：对齐没配上的重复题（同一题换个前缀抄）在这里并掉，
