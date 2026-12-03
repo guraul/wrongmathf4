@@ -1,7 +1,7 @@
 # ARCHITECTURE.md — 管线与判定
 
-> 最后更新: 2026-11-22 | commit: `412479d`
-> 覆盖路径: `packages/core/src/schema.ts`, `packages/core/src/index.ts`, `packages/core/src/ingest/pixels.ts`, `packages/core/src/ingest/io.ts`, `packages/core/src/judge/verdict.ts`, `packages/core/src/judge/answer.ts`, `packages/core/src/judge/consensus.ts`, `packages/core/src/render/html.ts`, `packages/core/src/render/figures.ts`, `packages/core/src/vlm/client.ts`
+> 最后更新: 2026-12-03 | commit: `51646e6`
+> 覆盖路径: `packages/core/src/schema.ts`, `packages/core/src/ingest/pixels.ts`, `packages/core/src/ingest/io.ts`, `packages/core/src/judge/verdict.ts`, `packages/core/src/judge/answer.ts`, `packages/core/src/judge/consensus.ts`, `packages/core/src/pipeline/run.ts`, `packages/core/src/render/html.ts`, `packages/core/src/render/figures.ts`, `packages/core/src/vlm/client.ts`
 
 ## 五段管线
 
@@ -72,7 +72,8 @@
 ### 图形的口径
 
 **模型只报尺寸，坐标一律自己算。** 让模型给坐标，梯形十次里有三次是歪的；尺寸是它能读准的东西。
-换算固定为 1 单位（cm）= 26px，四周留白 52px——留白必须算进 `viewBox`，否则内容会被裁掉（M4 第一次实现就栽在这）。
+换算固定为 1 单位（cm）= 26px，四周留白算进 `viewBox`（`composite` 是左右 52px、上 40px、下 34px），
+否则内容会被裁掉（M4 第一次实现就栽在这）。`chord` 不走 26px 换算：按斜边整体缩放到 240px。
 
 | 类型 | 参数 | 标注 |
 |---|---|---|
@@ -80,6 +81,9 @@
 | `division` | 被除数/除数/商/余 | 除数在左，商在横线上方，余数在下方 |
 | `cards` | 数字卡 + 选中项 | 一排圆角卡片，选中项高亮 |
 | `unitTable` | 两列数值对 | 表格，行数即数据行数 |
+| `chord` | 两条直角边 `legA` / `legB` | 外正方形顶点 A/D/C/B，中间小正方形填阴影 |
+
+`table`（给单元格内容）与 `image`（给裁图框）不走「只报尺寸」这条路，见下文「图表分级」。
 
 叠放时部件之间留 48px 空隙专门放尺寸线；**梯形上底一定要标**，少一个数学生就算不出面积。
 
@@ -90,7 +94,7 @@
 
 - 纯函数：不读盘、不取时间，同一输入两次渲染字节相同（`test/render.test.ts` 有断言）
 - 题干来自模型转写，必须 `escapeHtml` 后再拼进文档
-- 图形由 `render/figures.ts` 按参数画 SVG（见下节）
+- 图形由 `render/figures.ts` 按参数出 SVG（`table` 出 HTML 表格、`image` 出内联 `<img>`，见下节）
 - 打印样式：`break-inside: avoid` 保证一道题不被切成两页
 
 ### ingest 的具体口径
@@ -210,15 +214,22 @@
 `image` 的 `box` 与 `markBox` 同一坐标系（归一化 0–1，原点左上）；裁不出来时渲染「图略」占位，
 不静默丢图——复刻卷少一张图，孩子就没法做题，必须肉眼可见。
 
-裁图留边距 + 边检：模型给的框往往贴着图走，外框线正好压在裁剪边上就会被切断
-（2026-12-02 第 9 题就这样丢了一条边）。所以统一外扩 2%，再检查裁剪框四周 2px 的深色像素，
-超过阈值就按 4% / 8% / 12% 逐级外扩重裁；提示词也要求模型「宁大勿小」。
+裁图留边距 + 按边外扩（`ingest/io.ts` 的 `cropToDataUrl`）：模型给的框往往贴着图走，外框线正好压在裁剪边上就会被切断
+（2026-12-02 第 9 题丢了一条边）。先统一外扩 2% 页宽；再沿每条裁剪边看 2px 带内的**最长连续深色段**，
+内侧、外侧都查（边框线可能整条落在裁剪线外 1–2px，第 10 题②的价格表左框就这么丢的），
+连续段 ≥40px 才算被切断——线是连续的，邻题散落文字是短笔画，不会误触发。
+只把被切断的那条边按 2% → 4% → 8% → 12% 逐级外扩（单边上限 12%），其它边不动，
+避免为了补一条边把旁边题目的文字拉进来。返回 `{dataUrl, width, height, padding}`，
+`pipeline/run.ts` 把外扩比例写进进度日志；提示词也要求模型「宁大勿小」。
 
 ## 为什么图形不用模型坐标
 
 模型给出的坐标不可复现：同一张图跑两次，path 不一样，渲染器就无法做字节级 diff。
-所以模型只输出**尺寸与分割方式**（`composite` / `division` / `cards` / `unitTable`），
-坐标由本地生成器按参数算出。三份人工成品的图全部能用这条路表达。
+所以画出来的图只输出**尺寸与分割方式**（`composite` / `division` / `cards` / `unitTable` / `chord`）
+与**表格内容**（`table`），坐标由本地生成器按参数算出。
+唯一由模型给位置的是 `image` 的 `box`——它只决定从原图裁哪一块，不参与绘制，
+裁好后是固定的 data URL，同一份转写结果渲染仍然字节相同。
+三份人工成品的图全部能用参数化这条路表达。
 
 ## 边界
 

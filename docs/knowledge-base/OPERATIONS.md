@@ -1,7 +1,7 @@
 # OPERATIONS.md — 运行、部署与踩坑
 
-> 最后更新: 2026-11-21 | commit: `2923aa9`
-> 覆盖路径: `packages/web/next.config.mjs`, `packages/web/lib/store.ts`, `packages/web/lib/worker.ts`, `.dsh/pipeline.json`, `pnpm-workspace.yaml`, `packages/core/src/ingest/io.ts`, `packages/core/src/cli/mask.ts`
+> 最后更新: 2026-12-03 | commit: `51646e6`
+> 覆盖路径: `packages/web/next.config.mjs`, `packages/web/lib/store.ts`, `packages/web/lib/worker.ts`, `.dsh/pipeline.json`, `pnpm-workspace.yaml`, `packages/core/src/ingest/io.ts`, `packages/core/src/pipeline/run.ts`, `packages/core/src/cli/mask.ts`
 
 ## 环境变量
 
@@ -11,6 +11,7 @@
 | `OPENCODE_GO_API_KEY` | 无 | **默认提供方** opencode go 的 key（也认 `OPENCODE_API_KEY`） |
 | `DEEPSEEK_API_KEY` | 无 | 备用：DeepSeek 官方接口 |
 | `WM_PROVIDER` | 自动 | 强制指定 `opencode-go` / `deepseek`，写了不存在的值直接报错 |
+| `WRONGMATH_DATA_DIR` | 仓根 `data/` | 上传件与产物根目录（`packages/web/lib/store.ts` 读它） |
 
 模型提供方与 key 的对应关系：
 
@@ -30,9 +31,6 @@
 
 **opencode go 必须带 `x-opencode-session` 请求头**，缺了返回 `MissingSessionID`；
 无 key 或 key 无效返回 401 `authentication_error: Invalid credential`（两者都实测过）。
-| `DB_PATH` | `data/wrongmath.db` | SQLite 路径（M5 起） |
-| `DATA_DIR` | `data/` | 上传件与产物根目录 |
-| `LOG_LEVEL` | `info` | 日志级别 |
 
 `.env` 不入库。检查配置只输出存在性，不打印值。
 
@@ -127,5 +125,6 @@ WRONGMATH_DATA_DIR=/tmp/wm pnpm dev   # 换数据目录
 - **多页合并**：一个批次产出恰好一份复刻卷，不同作业要分开上传。
 - **图片不要预先缩小**：V1 把图缩到 2000px 宽导致小字糊掉，V2 改成放大 2–3 倍再送模型。
 - **`low` 档位会压到 512×512**：模型接口的 `detail` 必须用 `original`，否则 10px 的字直接不可读。
+- **批次进度里的「一处裁图外扩 N%」不是报错**：`image` 图型裁原图时按边检外框线（`packages/core/src/ingest/io.ts` 的 `cropToDataUrl`），检出被切断就逐级外扩重裁，外扩比例由 `packages/core/src/pipeline/run.ts` 写进进度日志；复刻卷里出现「图略」占位才是裁图失败（框越界或过小）。
 - **Android 上 `ps` 看不到进程命令行**：要杀掉占端口的进程，先从 `/proc/net/tcp` 取 socket inode，
   再扫 `/proc/*/fd` 找持有者。`/tmp` 在 Termux 里不可写，临时文件放 `$HOME`。

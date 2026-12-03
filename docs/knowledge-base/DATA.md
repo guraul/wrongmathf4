@@ -1,6 +1,6 @@
 # DATA.md — 数据与文件
 
-> 最后更新: 2026-11-18 | commit: `c2667fc`
+> 最后更新: 2026-12-03 | commit: `51646e6`
 > 覆盖路径: `packages/core/src/schema.ts`, `packages/core/src/ingest/pixels.ts`
 
 ## 数据模型
@@ -12,15 +12,18 @@
 | `Batch` | `id, source, createdAt, status, pages, questions, htmlPath` | 一次上传 = 一个批次 = 一份复刻卷 |
 | `Page` | `id, index, imagePath, width, height` | 批次里的一页 |
 | `Question` | `originalNo, sequence, kind, stem, figures, teacherMark, solverAnswer, verdict, confidence, evidence` | 一道题 |
-| `Figure` | `type` + 参数 | 四种：`composite` / `division` / `cards` / `unitTable` |
+| `Figure` | `type` + 参数 | 七种：`composite` / `division` / `cards` / `unitTable` / `table` / `image` / `chord` |
 
 约定：
 
 - **尺寸是字符串**（`"0.8"`），不用浮点，避免 `0.1+0.2` 这类误差进契约；生成器自己做转换并报错。
 - `originalNo` 保留卷面原印编号（`2(1)`、`3(5)①`），`sequence` 只用于排序。
+- `teacherMark` 四值：`right` / `wrong` / `annotated`（红圈、划线等批改痕迹）/ `none`。
+- `annotationError`、`markNote` 只存在于转写与投票层，**不进 `Question` 契约**：语义复核的结论由判定层折进 `evidence.reason`（如「老师用红色标记指出此处写错：余数8米」）。
 - `verdict` 三值，`unknown` 一律按 `wrong` 处理（宁可多报）。
 - 转写投票的每轮结果可以在 `mergeRuns` 的返回值里拿到（`votes`），排查「为什么这题被判 none」时看它。
 - `evidence` 存三票原始结论，**不进复刻卷**：`reason`、`rulesFailed`、`suspicious`（老师打勾但规则算不通）、`presenceMismatch`（模型说有标记但掩膜没找到）。
+- `image` 图型的 `src`（裁好的 data URL）是可选字段，放在 schema 里而不是临时挂属性——否则 JSON 往返（存库 → 读库 → 渲染）会被剥掉，图全退化成「图略」。
 
 ## 数据库（目标，M5 引入）
 
