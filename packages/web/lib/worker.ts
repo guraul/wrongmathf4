@@ -77,6 +77,23 @@ export async function recoverStuck(): Promise<void> {
   }
 }
 
+let recovered: Promise<void> | null = null;
+
+/**
+ * 懒执行版「接回被中断的批次」。
+ *
+ * Next 14 的 standalone 服务不会触发 instrumentation.ts 钩子（server.js 没接），
+ * 所以改成首个请求进来时做一次：模块级 Promise 保证整进程只跑一次。
+ */
+export function ensureRecovered(): Promise<void> {
+  if (recovered === null) {
+    recovered = recoverStuck().catch((error: unknown) => {
+      console.error("[worker] 接回被中断的批次失败", error);
+    });
+  }
+  return recovered;
+}
+
 async function pump(): Promise<void> {
   if (state.running) return;
   state.running = true;
