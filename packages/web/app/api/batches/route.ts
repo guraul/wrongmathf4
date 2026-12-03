@@ -1,12 +1,13 @@
 import { NextResponse } from "next/server";
 
 import { createBatch, listBatches } from "../../../lib/store";
-import { enqueue } from "../../../lib/worker";
+import { ensureRecovered, enqueue } from "../../../lib/worker";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function GET() {
+  await ensureRecovered();
   const batches = await listBatches();
   return NextResponse.json({ batches });
 }
