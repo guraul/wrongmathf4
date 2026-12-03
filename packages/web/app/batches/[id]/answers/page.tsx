@@ -3,7 +3,10 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 
+import type { Animation, Figure } from "@wrongmath/core";
+
 import { statusColor, statusText, styles } from "../../../../lib/ui";
+import AnimPlayer from "./AnimPlayer";
 
 interface Explanation {
   steps: string[];
@@ -17,6 +20,7 @@ interface Question {
   stem: string;
   studentAnswer: string | null;
   solverAnswer: string | null;
+  figures?: Figure[];
 }
 
 interface Batch {
@@ -24,6 +28,7 @@ interface Batch {
   status: string;
   wrong: Question[];
   explanations?: Array<Explanation | null>;
+  animations?: Array<Animation | null>;
 }
 
 /** 单题的对话区：围绕这道题的讲解继续追问 */
@@ -93,6 +98,96 @@ function ChatBox({ batchId, index }: { batchId: string; index: number }) {
           发送
         </button>
       </div>
+    </div>
+  );
+}
+
+/**
+ * 单题动画区。
+ *
+ * 动画按题生成：点「看动画」才请求，12–20 秒出结果；已生成过的直接播。
+ * 关闭时只卸载播放器，不丢 batch.json 里的缓存。
+ */
+function AnimSection({
+  batchId,
+  index,
+  figures,
+  cached,
+}: {
+  batchId: string;
+  index: number;
+  figures: Figure[];
+  cached: Animation | null;
+}) {
+  const [animation, setAnimation] = useState<Animation | null>(cached);
+  const [open, setOpen] = useState(cached !== null);
+  const [busy, setBusy] = useState(false);
+  const [waited, setWaited] = useState(0);
+  const [error, setError] = useState<string | null>(null);
+
+  // 生成通常 8–20 秒，但网关偶尔很慢：把已等秒数显示出来，别让人以为卡死
+  useEffect(() => {
+    if (!busy) {
+      setWaited(0);
+      return;
+    }
+    const timer = setInterval(() => setWaited((value) => value + 1), 1000);
+    return () => clearInterval(timer);
+  }, [busy]);
+
+  async function load(refresh: boolean): Promise<void> {
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/batches/${batchId}/animations/${index}${refresh ? "?refresh=1" : ""}`, {
+        method: "POST",
+      });
+      const data = (await res.json()) as { animation?: Animation; error?: string };
+      if (!res.ok || data.animation === undefined) throw new Error(data.error ?? `生成失败（HTTP ${res.status}）`);
+      setAnimation(data.animation);
+      setOpen(true);
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div style={{ marginTop: 12 }}>
+      <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => {
+            if (animation !== null) {
+              setOpen(!open);
+              return;
+            }
+            void load(false);
+          }}
+          style={styles.button}
+        >
+          {busy
+            ? `正在生成动画…已等 ${waited} 秒`
+            : open
+              ? "收起动画"
+              : "看动画"}
+        </button>
+        {open && animation !== null && (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void load(true)}
+            style={{ ...styles.ghost, fontSize: 13 }}
+          >
+            重新生成
+          </button>
+        )}
+        {error !== null && <span style={{ color: "#b3261e", fontSize: 13 }}>{error}</span>}
+      </div>
+
+      {open && animation !== null && <AnimPlayer animation={animation} figures={figures} />}
     </div>
   );
 }
@@ -195,6 +290,13 @@ export default function AnswersPage({ params }: { params: { id: string } }) {
                 </div>
               </div>
             )}
+
+            <AnimSection
+              batchId={params.id}
+              index={index}
+              figures={question.figures ?? []}
+              cached={batch.animations?.[index] ?? null}
+            />
 
             <ChatBox batchId={params.id} index={index} />
           </details>

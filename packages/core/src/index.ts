@@ -10,3 +10,7 @@ export * from "./vlm/client.js";
 export * from "./vlm/providers.js";
 export * from "./explain/prompt.js";
 export * from "./explain/generate.js";
+export * from "./anim/schema.js";
+export * from "./anim/prompt.js";
+export * from "./anim/generate.js";
+export * from "./render/figures.js";
