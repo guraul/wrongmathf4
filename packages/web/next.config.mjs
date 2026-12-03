@@ -7,6 +7,8 @@ export default {
   experimental: {
     // sharp 是原生模块，不能让 webpack 打包
     serverComponentsExternalPackages: ["sharp"],
+    // Next 14 里 instrumentation.ts 需要显式打开（15 才默认启用）
+    instrumentationHook: true,
   },
   webpack: (config, { isServer }) => {
     // core 的 TS 源码里写的是 ESM 规范的 "./x.js"，实际文件是 ./x.ts
