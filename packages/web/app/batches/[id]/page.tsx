@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 
 import { statusColor, statusText, styles } from "../../../lib/ui";
@@ -23,6 +24,8 @@ interface Batch {
 }
 
 export default function BatchPage({ params }: { params: { id: string } }) {
+  const router = useRouter();
+  const [deleting, setDeleting] = useState(false);
   const [batch, setBatch] = useState<Batch | null>(null);
   const [missing, setMissing] = useState(false);
 
@@ -35,6 +38,27 @@ export default function BatchPage({ params }: { params: { id: string } }) {
     const data = (await res.json()) as { batch: Batch };
     setBatch(data.batch);
   }, [params.id]);
+
+  /** 删除批次：先二次确认，再删（原图、复刻卷、讲解一起没） */
+  const remove = useCallback(async () => {
+    const ok = window.confirm(
+      "删除这个批次后，上传的原图、复刻卷、答案与讲解都会一起删除，无法恢复。\n\n确定删除吗？",
+    );
+    if (!ok) return;
+
+    setDeleting(true);
+    try {
+      const res = await fetch(`/api/batches/${params.id}`, { method: "DELETE" });
+      if (!res.ok) {
+        const data = (await res.json().catch(() => ({}))) as { error?: string };
+        throw new Error(data.error ?? `删除失败（HTTP ${res.status}）`);
+      }
+      router.push("/");
+    } catch (error) {
+      window.alert(`删除失败：${(error as Error).message}`);
+      setDeleting(false);
+    }
+  }, [params.id, router]);
 
   useEffect(() => {
     void refresh();
@@ -112,6 +136,18 @@ export default function BatchPage({ params }: { params: { id: string } }) {
           </div>
         </>
       )}
+
+      <p style={{ marginTop: 28 }}>
+        <button
+          type="button"
+          onClick={() => void remove()}
+          disabled={deleting}
+          style={{ ...styles.ghost, borderColor: "#e5c3c0", color: "#b3261e" }}
+        >
+          {deleting ? "删除中…" : "删除这个批次"}
+        </button>
+        <span style={{ ...styles.muted, marginLeft: 10 }}>会连原图、复刻卷、讲解一起删除</span>
+      </p>
 
       {batch.error !== undefined && (
         <p style={{ color: "#b3261e", marginBottom: 16 }}>失败原因：{batch.error}</p>
