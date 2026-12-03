@@ -5,6 +5,8 @@
  * 只把几何参数与文案换成变量——参数直接取自题目的 chord 图形（legA/legB/unit），
  * 不再让模型生成分镜，因此画面、字幕、进度天然对得上。
  */
+import { escapeHtml } from "../render/escape.js";
+
 export interface ChordAnimationInput {
   /** 直角边（长短顺序不限） */
   legA: number;
@@ -369,6 +371,9 @@ function num(value: number): string {
 }
 
 export function renderChordAnimation(input: ChordAnimationInput): string {
+  if (!Number.isFinite(input.legA) || !Number.isFinite(input.legB) || input.legA <= 0 || input.legB <= 0) {
+    throw new Error(`直角边必须是正数（收到 ${input.legA}/${input.legB}）`);
+  }
   const long = Math.max(input.legA, input.legB);
   const short = Math.min(input.legA, input.legB);
   const squareArea = long * long + short * short;
@@ -382,7 +387,7 @@ export function renderChordAnimation(input: ChordAnimationInput): string {
   const triangleArea = (long * short) / 2;
   const fourTriangles = triangleArea * 4;
   const perimeter = side * 4;
-  const unit = unitText(input.unit ?? "cm");
+  const unit = escapeHtml(unitText(input.unit ?? "cm"));
   const unit2 = `${unit}²`;
 
   const steps = [
@@ -447,9 +452,13 @@ export function renderChordAnimation(input: ChordAnimationInput): string {
     [23.6, 25, "做完啦", `面积 ${innerArea} ${unit2}，周长 ${perimeter} ${unit}`],
   ];
 
-  return TEMPLATE.replaceAll("{{TITLE}}", input.heading)
-    .replaceAll("{{HEADING}}", input.heading)
-    .replaceAll("{{META}}", input.meta)
+  // 标题/题干来自试卷解析结果，插入 HTML 前必须转义（view 路由是同源 text/html）
+  const heading = escapeHtml(input.heading);
+  const meta = escapeHtml(input.meta);
+
+  return TEMPLATE.replaceAll("{{TITLE}}", heading)
+    .replaceAll("{{HEADING}}", heading)
+    .replaceAll("{{META}}", meta)
     .replaceAll("{{A}}", String(long))
     .replaceAll("{{B}}", String(short))
     .replaceAll("{{C}}", String(side))
