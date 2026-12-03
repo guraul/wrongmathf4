@@ -15,7 +15,7 @@ export interface PageRecord {
   error?: string;
 }
 
-import type { Explanation, Question } from "@wrongmath/core";
+import type { Animation, Explanation, Question } from "@wrongmath/core";
 
 export type WrongItem = Question;
 
@@ -27,6 +27,8 @@ export interface BatchRecord {
   wrong: WrongItem[];
   /** 每道错题的讲解，与 wrong 同序（生成失败的位置为 null）；只在网页看，不打印 */
   explanations?: Array<Explanation | null>;
+  /** 每道错题的讲解动画脚本，与 wrong 同序（未生成/失败为 null）；点开才生成 */
+  animations?: Array<Animation | null>;
   /** 处理日志，前端直接显示，省得猜"卡在哪了" */
   log: string[];
   error?: string;

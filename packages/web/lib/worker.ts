@@ -70,6 +70,7 @@ export async function recoverStuck(): Promise<void> {
     record.status = "queued";
     record.wrong = [];
     delete record.explanations;
+    delete record.animations;
     delete record.error;
     push(record, "服务重启过，这个批次被中断，已自动重新排队");
     await saveBatch(record);
@@ -132,31 +133,45 @@ function push(record: BatchRecord, message: string): void {
   record.log.push(`${new Date().toLocaleTimeString("zh-CN", { hour12: false })} ${message}`);
 }
 
-async function processBatch(id: string): Promise<void> {
-  const record = await getBatch(id);
-  if (record === null) return;
-
-  // 部署形态不同，cwd 也会不同，按候选路径挨个加载（先到先得，loadEnvFile 不覆盖已有变量）
+/**
+ * 建一个模型客户端。部署形态不同 cwd 也会不同，所以按候选路径挨个加载 .env。
+ * 批次处理与"按题生成动画"共用这一份，避免两边超时/额度设置漂移。
+ */
+export function createClient(
+  options: { timeoutMs?: number; maxTokens?: number } = {},
+): { client: VlmClient; label: string } | { error: string } {
   for (const candidate of envCandidates()) loadEnv(candidate);
 
   const resolved = resolveProvider();
-  if (!resolved.ok) {
-    record.status = "failed";
-    record.error = resolved.reason;
-    push(record, resolved.reason);
-    await saveBatch(record);
-    return;
-  }
+  if (!resolved.ok) return { error: resolved.reason };
 
   const client = new VlmClient({
     apiKey: resolved.value.apiKey,
     provider: resolved.value.preset.id,
-    maxTokens: 32_000,
-    timeoutMs: 300_000,
+    maxTokens: options.maxTokens ?? 32_000,
+    timeoutMs: options.timeoutMs ?? 300_000,
   });
 
+  return { client, label: `${resolved.value.preset.label}（${resolved.value.preset.model}）` };
+}
+
+async function processBatch(id: string): Promise<void> {
+  const record = await getBatch(id);
+  if (record === null) return;
+
+  const built = createClient();
+  if ("error" in built) {
+    record.status = "failed";
+    record.error = built.error;
+    push(record, built.error);
+    await saveBatch(record);
+    return;
+  }
+
+  const { client, label } = built;
+
   record.status = "processing";
-  push(record, `使用 ${resolved.value.preset.label}（${resolved.value.preset.model}）`);
+  push(record, `使用 ${label}`);
   await saveBatch(record);
 
   const allWrong: BatchRecord["wrong"] = [];

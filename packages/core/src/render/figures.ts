@@ -260,7 +260,7 @@ function renderChord(fig: Extract<Figure, { type: "chord" }>): string {
     return `<text x="${(sx + dx).toFixed(1)}" y="${(sy + dy).toFixed(1)}" font-size="13" font-family="Helvetica, Arial" fill="#222">${text}</text>`;
   };
 
-  return `<svg class="figure figure-chord" xmlns="http://www.w3.org/2000/svg" width="${size.toFixed(0)}" height="${size.toFixed(0)}" viewBox="0 0 ${size.toFixed(0)} ${size.toFixed(0)}" role="img" aria-label="弦图（直角边 ${fig.legA} 与 ${fig.legB} ${escapeHtml(fig.unit)}）">
+  return `<svg class="figure figure-chord" xmlns="http://www.w3.org/2000/svg" width="${size.toFixed(0)}" height="${size.toFixed(0)}" viewBox="0 0 ${size.toFixed(0)} ${size.toFixed(0)}" role="img" aria-label="弦图（直角边 ${escapeHtml(fig.legA)} 与 ${escapeHtml(fig.legB)} ${escapeHtml(fig.unit)}）">
     <path d="${poly([A, D, V1])}" fill="none" stroke="#222" stroke-width="1.2"/>
     <path d="${poly([D, C, V2])}" fill="none" stroke="#222" stroke-width="1.2"/>
     <path d="${poly([C, B, V3])}" fill="none" stroke="#222" stroke-width="1.2"/>
