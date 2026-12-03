@@ -29,6 +29,11 @@ export async function DELETE(_request: Request, { params }: { params: { id: stri
   const batch = await getBatch(params.id);
   if (batch === null) return NextResponse.json({ error: "批次不存在" }, { status: 404 });
 
+  // 处理中的批次正被 worker 写：删了会被 saveBatch 重建出残缺目录，等它跑完再删
+  if (batch.status === "queued" || batch.status === "processing") {
+    return NextResponse.json({ error: "批次正在处理中，等它跑完再删" }, { status: 409 });
+  }
+
   await deleteBatch(params.id);
   return NextResponse.json({ ok: true });
 }

@@ -51,6 +51,7 @@ export default function BatchPage({ params }: { params: { id: string } }) {
       const res = await fetch(`/api/batches/${params.id}`, { method: "DELETE" });
       if (!res.ok) {
         const data = (await res.json().catch(() => ({}))) as { error?: string };
+        if (res.status === 409) throw new Error(data.error ?? "批次正在处理中，等它跑完再删");
         throw new Error(data.error ?? `删除失败（HTTP ${res.status}）`);
       }
       router.push("/");
@@ -141,12 +142,19 @@ export default function BatchPage({ params }: { params: { id: string } }) {
         <button
           type="button"
           onClick={() => void remove()}
-          disabled={deleting}
-          style={{ ...styles.ghost, borderColor: "#e5c3c0", color: "#b3261e" }}
+          disabled={deleting || running}
+          style={{
+            ...styles.ghost,
+            borderColor: running ? "#e6e6e3" : "#e5c3c0",
+            color: running ? "#aab4bf" : "#b3261e",
+            cursor: running ? "not-allowed" : "pointer",
+          }}
         >
           {deleting ? "删除中…" : "删除这个批次"}
         </button>
-        <span style={{ ...styles.muted, marginLeft: 10 }}>会连原图、复刻卷、讲解一起删除</span>
+        <span style={{ ...styles.muted, marginLeft: 10 }}>
+          {running ? "处理中，跑完才能删" : "会连原图、复刻卷、讲解一起删除"}
+        </span>
       </p>
 
       {batch.error !== undefined && (
