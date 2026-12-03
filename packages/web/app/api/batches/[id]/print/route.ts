@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 
-import { getBatch, loadEnvFromCandidates } from "../../../../../lib/store";
+import { readFile } from "node:fs/promises";
+
+import { getBatch, loadEnvFromCandidates, worksheetPath } from "../../../../../lib/store";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -32,16 +34,22 @@ export async function POST(request: Request, { params }: { params: { id: string 
     );
   }
 
-  // 卷子 URL：用请求里的 host，保证代理那边能访问到这台设备
-  const origin = new URL(request.url).origin;
-  const target = `${origin}/api/batches/${params.id}/download?inline=1`;
+  const dry = new URL(request.url).searchParams.get("dry") === "1";
+  let html: string;
+  try {
+    // 直接把卷子 HTML 内容交给代理：传 URL 会让代理依赖"能访问到 app"，
+    // 地址不对时 Chrome 打开错误页（正好 1 页），结果打出一页错误页。
+    html = await readFile(worksheetPath(params.id), "utf8");
+  } catch {
+    return NextResponse.json({ error: "还没有生成复刻卷" }, { status: 404 });
+  }
 
   try {
     const response = await fetch(`${agent.replace(/\/$/, "")}/print`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ url: target }),
-      signal: AbortSignal.timeout(120_000),
+      body: JSON.stringify({ html, dry }),
+      signal: AbortSignal.timeout(300_000),
     });
     const data = (await response.json()) as {
       pages?: number;
