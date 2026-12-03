@@ -20,7 +20,7 @@ export interface VlmOptions {
   maxTokens?: number;
 }
 
-interface ChatMessage {
+export interface ChatMessage {
   role: "system" | "user";
   content: string | Array<Record<string, unknown>>;
 }
@@ -147,6 +147,11 @@ export class VlmClient {
   }
 
   /** 第一轮：图片 → 题目（含学生作答与老师标记）。 */
+  /** 通用文本对话：讲解生成、答案解析页的追问都走这里 */
+  async chat(messages: ChatMessage[]): Promise<string> {
+    return this.complete(messages);
+  }
+
   async transcribe(imageDataUrl: string): Promise<RawPage> {
     const text = await this.complete([
       { role: "system", content: TRANSCRIBE_SYSTEM },

@@ -22,8 +22,6 @@ export interface RenderOptions {
   figureRenderer?: (figure: Figure, index: number) => string;
   /** 每题下方留给答题的空白高度（px） */
   answerSpacePx?: number;
-  /** 是否在卷末追加答案页（家长版） */
-  answers?: boolean;
 }
 
 const DEFAULT_TITLE = "数学 错题";
@@ -87,11 +85,6 @@ const STYLE = `
   .figure-image { max-width: 70%; }
   .figure-image-missing { border: 1px dashed #bbb; color: #888; padding: 10px 16px; display: inline-block; }
   @media print { body { padding: 14mm; } .answer-space { border-bottom: none; } }
-  .answers { page-break-before: always; break-before: page; }
-  .answers h2 { font-size: 15pt; margin: 0 0 10px; }
-  .answers table { border-collapse: collapse; width: 100%; font-size: 11pt; }
-  .answers th, .answers td { border: 1px solid #bbb; padding: 6px 8px; text-align: left; }
-  .answers th { background: #f4f4f4; }
 `;
 
 export function renderWorksheet(questions: Question[], opts: RenderOptions = {}): string {
@@ -110,16 +103,6 @@ export function renderWorksheet(questions: Question[], opts: RenderOptions = {})
     .map((q, i) => renderQuestion(q, i, { ...opts, answerSpacePx }))
     .join("\n");
 
-  const answersBlock =
-    opts.answers === true
-      ? `\n<section class="answers">\n<h2>答案</h2>\n<table>\n<thead><tr><th>题号</th><th>正确答案</th><th>学生答案</th></tr></thead>\n<tbody>\n${ordered
-          .map(
-            (q) =>
-              `<tr><td>${escapeHtml(q.originalNo)}</td><td>${escapeHtml(q.solverAnswer ?? "—")}</td><td>${escapeHtml(q.studentAnswer ?? "—")}</td></tr>`,
-          )
-          .join("\n")}\n</tbody>\n</table>\n</section>`
-      : "";
-
   return `<!doctype html>
 <html lang="zh-CN">
 <head>
@@ -136,7 +119,6 @@ export function renderWorksheet(questions: Question[], opts: RenderOptions = {})
 <main>
 ${body}
 </main>
-${answersBlock}
 </body>
 </html>
 `;

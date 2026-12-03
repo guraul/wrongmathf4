@@ -8,3 +8,5 @@ export * from "./judge/verdict.js";
 export * from "./vlm/parse.js";
 export * from "./vlm/client.js";
 export * from "./vlm/providers.js";
+export * from "./explain/prompt.js";
+export * from "./explain/generate.js";

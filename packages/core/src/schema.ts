@@ -193,6 +193,25 @@ export const Batch = z.object({
 });
 
 export type Dimension = z.infer<typeof Dimension>;
+
+/**
+ * 一道错题的讲解（家长版，只在网页看，不打印）。
+ *
+ * 四段固定结构，少一段家长就不知道"错在哪、怎么讲"：
+ * 解法 → 分析 → 失分原因 → 教学建议。
+ */
+export const Explanation = z.object({
+  /** 解法步骤，一步一条 */
+  steps: z.array(z.string()).default([]),
+  /** 题目分析：考点、易错点 */
+  analysis: z.string().default(""),
+  /** 失分原因：对照学生的答案，指出错在哪一步 */
+  lostPoints: z.string().default(""),
+  /** 怎么跟五年级孩子讲 */
+  teaching: z.string().default(""),
+});
+
+export type Explanation = z.infer<typeof Explanation>;
 export type QuestionKind = z.infer<typeof QuestionKind>;
 export type TeacherMark = z.infer<typeof TeacherMark>;
 export type Verdict = z.infer<typeof Verdict>;

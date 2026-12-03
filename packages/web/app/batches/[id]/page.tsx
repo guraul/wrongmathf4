@@ -92,14 +92,9 @@ export default function BatchPage({ params }: { params: { id: string } }) {
             >
               预览复刻卷
             </a>
-            <a
-              href={`/api/batches/${batch.id}/download?answers=1&inline=1`}
-              target="_blank"
-              rel="noreferrer"
-              style={styles.ghost}
-            >
-              家长版（含答案）
-            </a>
+            <Link href={`/batches/${batch.id}/answers`} style={styles.ghost}>
+              查看答案与讲解
+            </Link>
             <a href={`/api/batches/${batch.id}/download`} style={styles.ghost}>
               下载（HTML）
             </a>

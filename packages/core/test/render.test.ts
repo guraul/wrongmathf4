@@ -121,18 +121,7 @@ describe("打印与答案页", () => {
     expect(html).toContain("@media print { body { padding: 14mm; }");
   });
 
-  it("家长版在卷末追加答案页：题号 / 正确答案 / 学生答案", () => {
-    const html = renderWorksheet([q(1, "4", "10"), q(2, "40", "10")], { answers: true });
-    expect(html).toContain('class="answers"');
-    expect(html).toContain("<th>题号</th><th>正确答案</th><th>学生答案</th>");
-    expect(html).toContain("<td>(1)</td><td>4</td><td>10</td>");
-    expect(html).toContain("<td>(2)</td><td>40</td><td>10</td>");
-  });
 
-  it("学生版默认不带答案页", () => {
-    const html = renderWorksheet([q(1, "4", "10")]);
-    expect(html).not.toContain('class="answers"');
-  });
 });
 
 describe("填空线渲染", () => {
