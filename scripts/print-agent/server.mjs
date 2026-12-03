@@ -39,6 +39,32 @@ function serialize(task) {
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+/** 把入参变成 Chrome 能打开的目标：优先本机文件，其次调试用的 url */
+async function resolveSource(input, workDir) {
+  if (typeof input.html === "string" && input.html.length > 100) {
+    const htmlPath = join(workDir, "doc.html");
+    await writeFile(htmlPath, input.html, "utf8");
+    return `file://${htmlPath}`;
+  }
+  if (typeof input.url === "string" && input.url.startsWith("http")) return input.url;
+  throw new Error("缺少 html（或调试用 url）");
+}
+
+/** 体检：页数与文本量；顺带识别 Chrome 错误页 */
+async function pdfTextProbe(pdfPath) {
+  const script = `
+import fitz, sys, json
+doc = fitz.open(sys.argv[1])
+text = "".join(page.get_text() for page in doc)
+print(json.dumps({"pages": doc.page_count, "chars": len(text.strip()),
+                  "looksLikeError": ("ERR_" in text) or ("This site can" in text)}))
+`;
+  const { stdout } = await run("python3", ["-c", script, pdfPath], { timeout: 60_000 });
+  const probe = JSON.parse(stdout.trim());
+  probe.pages = Number(probe.pages);
+  return probe;
+}
+
 /**
  * HTML → 单份 PDF（A4，无页眉页脚）。
  *
@@ -156,19 +182,37 @@ async function printJpeg(jpegPath) {
   throw new Error(`打印机返回失败：${lastOutput.replace(/\s+/g, " ").slice(0, 220)}`);
 }
 
-async function printUrl(url, options = {}) {
+/**
+ * 渲染并（可选）打印。
+ *
+ * 优先吃 `html` 字符串：写到临时文件用 `file://` 渲染，完全不依赖网络地址——
+ * 之前传 URL 时，代理访问不到的地址会被 Chrome 打开成错误页（正好 1 页），
+ * 结果"成功"打出一页错误页。
+ */
+async function renderAndPrint(input, options = {}) {
   const dir = await mkdtemp(join(tmpdir(), "wrongmath-print-"));
+  const cleanup = () => rm(dir, { recursive: true, force: true });
+
   try {
     const pdfPath = join(dir, "doc.pdf");
-    await htmlToPdf(url, pdfPath, dir);
+    const source = await resolveSource(input, dir);
+    await htmlToPdf(source, pdfPath, dir);
+
+    // 打印前体检：错误页/空白页不送纸（这是上次"打出 1 页错误页"的兜底）
+    const probe = await pdfTextProbe(pdfPath);
+    if (probe.chars < 50 || probe.looksLikeError) {
+      throw new Error(`渲染结果不像卷子（${probe.chars} 字符），已拒绝打印以免浪费纸`);
+    }
+
     const pages = await pdfToJpegs(pdfPath, dir);
     if (pages < 1) throw new Error("渲染出来的 PDF 没有页面");
 
-    // dry：只渲染不出纸，用来自检（不会浪费纸）
-    if (options.dry === true) return { pages, jobs: [], dry: true };
+    // dry：只渲染不出纸，用来自检（不浪费纸）
+    if (options.dry === true) {
+      await cleanup();
+      return { pages, jobs: [], dry: true, chars: probe.chars };
+    }
 
-    // 打印机一页要 1 分多钟，逐页等完网页会挂 5 分钟——先回报"已收到"，
-    // 剩下的发纸在后台跑（调用方不用等，出错只记代理日志）
     const sendPages = async (jobList) => {
       for (let index = 0; index < pages; index++) {
         await waitPrinterIdle();
@@ -179,18 +223,21 @@ async function printUrl(url, options = {}) {
     if (options.wait === true) {
       const jobs = [];
       await sendPages(jobs);
+      await cleanup();
       return { pages, jobs };
     }
 
+    // 打印机一页要 1 分多钟，逐页等完网页会挂 5 分钟——先回报"已收到"，发纸在后台跑
     const jobs = [];
     void sendPages(jobs)
       .then(() => console.log(`[print-agent] 已发完 ${pages} 页：${jobs.join(",")}`))
       .catch((error) => console.error("[print-agent] 后台打印失败", error))
-      .finally(() => rm(dir, { recursive: true, force: true }));
+      .finally(cleanup);
 
-    return { pages, jobs, accepted: true, dir };
-  } finally {
-    // 后台任务自己清理临时目录（这里留着，失败时才兜底）
+    return { pages, jobs, accepted: true };
+  } catch (error) {
+    await cleanup();
+    throw error;
   }
 }
 
@@ -219,12 +266,14 @@ const server = createServer((request, response) => {
     void serialize(async () => {
       try {
         const parsed = JSON.parse(body || "{}");
-        if (typeof parsed.url !== "string" || !parsed.url.startsWith("http")) {
-          sendJson(response, 400, { error: "缺少 url" });
+        const hasHtml = typeof parsed.html === "string" && parsed.html.length > 100;
+        const hasUrl = typeof parsed.url === "string" && parsed.url.startsWith("http");
+        if (!hasHtml && !hasUrl) {
+          sendJson(response, 400, { error: "缺少 html（或调试用 url）" });
           return;
         }
         const started = Date.now();
-        const result = await printUrl(parsed.url, { dry: parsed.dry === true, wait: parsed.wait === true });
+        const result = await renderAndPrint(parsed, { dry: parsed.dry === true, wait: parsed.wait === true });
         delete result.dir;
         sendJson(response, 200, { ...result, seconds: ((Date.now() - started) / 1000).toFixed(1) });
       } catch (error) {
