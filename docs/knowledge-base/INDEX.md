@@ -1,6 +1,6 @@
 # INDEX.md — 项目知识库索引总览
 
-> 最后更新: 2026-11-22 | commit: `412479d`
+> 最后更新: 2026-12-03 | commit: `51646e6`
 > 覆盖路径: `package.json`, `pnpm-workspace.yaml`, `.dsh/pipeline.json`, `packages/core/src/index.ts`, `packages/core/src/ingest/pixels.ts`, `packages/core/src/judge/verdict.ts`, `packages/core/src/render/html.ts`, `packages/core/src/render/figures.ts`, `packages/core/src/vlm/client.ts`, `packages/web/app/page.tsx`
 
 ## 使用说明
@@ -32,7 +32,8 @@
 |---|---|
 | 批次/页面/题目/图形四类契约 | 现行（`packages/core/src/schema.ts`） |
 | 图片放大、红笔掩膜 | 现行（`packages/core/src/ingest/`） |
-| 多轮投票与三票判定 | 现行（`packages/core/src/judge/`） |
+| 多轮投票与三票判定（含红圈/划线语义复核） | 现行（`packages/core/src/judge/`） |
+| 图表分级渲染（table/chord 画出来，复杂图裁原图） | 现行（`packages/core/src/render/`） |
 | HTML 复刻渲染 | 现行（`packages/core/src/render/`） |
 | 上传 / 列表 / 错题清单 / 下载界面 | 现行（`packages/web/app/`） |
 
@@ -78,9 +79,9 @@ wrongmathf4/
 | 契约 | `packages/core/src/schema.ts` | 四类数据的 zod 定义与类型导出 |
 | 图像输入 | `packages/core/src/ingest/` | 摆正、放大、红笔掩膜 |
 | 识别 | `packages/core/src/vlm/` | 图片 → 结构化题目（两轮：转写 / 独立求解） |
-| 判定 | `packages/core/src/judge/` | 三票收敛、答案比对、掩膜聚类与对账 |
+| 判定 | `packages/core/src/judge/` | 三票收敛、圈注语义复核、答案比对、掩膜聚类与对账 |
 | 渲染 | `packages/core/src/render/` | 结构化数据 → HTML |
-| 图形 | `packages/core/src/render/figures.ts` | 参数 → SVG |
+| 图形 | `packages/core/src/render/figures.ts` | 参数 → SVG；`table` 出 HTML 表格，`image` 内联裁图 |
 | 接口 | `packages/web/app/api/` | 上传、查询、下载 |
 | 界面 | `packages/web/app/` | 上传页、列表页、预览页 |
 
