@@ -107,17 +107,20 @@ export default function AnimPlayer({ animation, figures }: Props) {
             // eslint-disable-next-line @next/next/no-img-element
             <img src={imageFigure.src} alt={imageFigure.alt} style={{ maxWidth: "100%" }} />
           ) : (
-            <div style={{ display: "flex", flexDirection: "column", gap: 8, alignItems: "center", color: "#9aa9b8" }}>
-              <span style={{ fontSize: 13 }}>
-                第 {stepIndex + 1} / {animation.steps.length} 步
-              </span>
-              <div style={{ display: "flex", gap: 6 }}>
+            <div style={{ display: "flex", flexDirection: "column", gap: 14, alignItems: "center", color: "#1b2a3a", padding: "0 10px" }}>
+              <div style={{ fontSize: 22, fontWeight: 700, lineHeight: 1.5, textAlign: "center" }}>
+                {step?.caption ?? ""}
+              </div>
+              {step !== undefined && step.sub !== "" && (
+                <div style={{ fontSize: 15, color: "#5d7285", lineHeight: 1.6, textAlign: "center" }}>{step.sub}</div>
+              )}
+              <div style={{ display: "flex", gap: 6, marginTop: "auto" }}>
                 {animation.steps.map((_, i) => (
                   <span
                     key={i}
                     style={{
-                      width: 8,
-                      height: 8,
+                      width: 7,
+                      height: 7,
                       borderRadius: 4,
                       background: i <= stepIndex ? "#1673c4" : "#d8e4ef",
                     }}
@@ -129,6 +132,9 @@ export default function AnimPlayer({ animation, figures }: Props) {
         </div>
 
         <div style={panelStyle}>
+          {(step?.title ?? "") === "" && (step?.formula ?? "") === "" && (step?.note ?? "") === "" && (
+            <div style={{ fontSize: 14, color: "#9aa9b8", lineHeight: 1.6 }}>这一步没有公式，看字幕听讲解</div>
+          )}
           <div style={{ fontSize: 15, fontWeight: 700, color: "#1673c4", minHeight: 22 }}>{step?.title ?? ""}</div>
           <div style={{ fontSize: 21, fontWeight: 700, lineHeight: 1.4, minHeight: 30 }}>{step?.formula ?? ""}</div>
           <div style={{ fontSize: 14, color: "#3d556c", lineHeight: 1.6 }}>{step?.note ?? ""}</div>
