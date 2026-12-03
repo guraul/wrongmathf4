@@ -14,14 +14,32 @@ const PRINT_CSS = `.print-fab { position: fixed; top: 14px; right: 14px; z-index
 .print-fab:hover { background: #125c9e; }
 @media print { .print-fab { display: none; } }`;
 
+/** 旧批次没有这段脚本：?print=1 自动打印、?embed=1 隐藏按钮 */
+const PRINT_SCRIPT = `<script>(function () {
+  var params = new URLSearchParams(location.search);
+  if (params.get("embed") === "1") { var fab = document.querySelector(".print-fab"); if (fab) fab.remove(); return; }
+  if (params.get("print") === "1") window.print();
+})();</script>`;
+
 /**
  * 旧批次的复刻卷是加按钮之前渲染的，页面上就没有打印入口。
  * 这里兜底注入一次（幂等）：已有按钮的新批次原样返回，不会插重复。
  */
 function withPrintButton(html: string): string {
-  if (html.includes('class="print-fab"')) return html;
+  if (html.includes('class="print-fab"')) {
+    // 新批次已带按钮；旧版本可能只有按钮没有脚本，补一下脚本
+    return html.includes("URLSearchParams") ? html : html.replace("</body>", `${PRINT_SCRIPT}\n</body>`);
+  }
   const withCss = html.includes("</style>") ? html.replace("</style>", `${PRINT_CSS}\n</style>`) : html;
-  return withCss.includes("<body>") ? withCss.replace("<body>", `<body>\n${PRINT_BUTTON}`) : withCss;
+  const withBody = withCss.includes("<body>") ? withCss.replace("<body>", `<body>\n${PRINT_BUTTON}`) : withCss;
+  return withBody.includes("</body>") ? withBody.replace("</body>", `${PRINT_SCRIPT}\n</body>`) : withBody;
+}
+
+/** 嵌在批次页 iframe 里：脚本被禁，打印按钮是死的，直接返回不带按钮的版本 */
+function withoutPrintButton(html: string): string {
+  return html
+    .replace(/<button type="button" class="print-fab"[^>]*>[^<]*<\/button>\s*/g, "")
+    .replace(/<script>\s*\(function \(\) \{[\s\S]*?<\/script>\s*/g, "");
 }
 
 export async function GET(request: Request, { params }: { params: { id: string } }) {
@@ -32,10 +50,11 @@ export async function GET(request: Request, { params }: { params: { id: string }
   // ?inline=1 时浏览器直接渲染（预览/打印用）；不带参数仍是下载，方便存档
   const search = new URL(request.url).searchParams;
   const inline = search.get("inline") === "1";
+  const embed = search.get("embed") === "1";
 
   try {
     const raw = await readFile(worksheetPath(params.id), "utf8");
-    const html = withPrintButton(raw);
+    const html = embed ? withoutPrintButton(raw) : withPrintButton(raw);
     return new NextResponse(html, {
       headers: {
         "Content-Type": "text/html; charset=utf-8",

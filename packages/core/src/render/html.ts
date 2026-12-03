@@ -121,6 +121,19 @@ export function renderWorksheet(questions: Question[], opts: RenderOptions = {})
 </head>
 <body>
 <button type="button" class="print-fab" onclick="window.print()">打印（A4）</button>
+<script>
+(function () {
+  var params = new URLSearchParams(location.search);
+  // 嵌在批次页的 sandbox iframe 里脚本跑不了，按钮点了也没反应——预览里直接藏掉
+  if (params.get("embed") === "1") {
+    var fab = document.querySelector(".print-fab");
+    if (fab) fab.remove();
+    return;
+  }
+  // 从「打印复刻卷」进来时自动调起打印（用户点击打开的新标签页，不会被拦）
+  if (params.get("print") === "1") window.print();
+})();
+</script>
 <header>
   <h1>${escapeHtml(title)}</h1>
   <p class="meta">${escapeHtml(meta)}</p>

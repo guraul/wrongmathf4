@@ -110,12 +110,20 @@ export default function BatchPage({ params }: { params: { id: string } }) {
         <>
           <p style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
             <a
-              href={`/api/batches/${batch.id}/download?inline=1`}
+              href={`/api/batches/${batch.id}/download?inline=1&print=1`}
               target="_blank"
               rel="noreferrer"
               style={styles.button}
             >
-              预览 / 打印复刻卷
+              打印复刻卷（A4）
+            </a>
+            <a
+              href={`/api/batches/${batch.id}/download?inline=1`}
+              target="_blank"
+              rel="noreferrer"
+              style={styles.ghost}
+            >
+              预览复刻卷
             </a>
             <Link href={`/batches/${batch.id}/answers`} style={styles.ghost}>
               查看答案与讲解
@@ -131,7 +139,7 @@ export default function BatchPage({ params }: { params: { id: string } }) {
               title="复刻卷预览"
               // 卷子没有脚本，纯展示：加 sandbox 做纵深防御，避免同源 iframe 被意外利用
               sandbox=""
-              src={`/api/batches/${batch.id}/download?inline=1`}
+              src={`/api/batches/${batch.id}/download?inline=1&embed=1`}
               style={{ width: "100%", height: "60vh", border: "none", background: "#fff" }}
             />
           </div>
