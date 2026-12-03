@@ -29,7 +29,7 @@ export interface CropResult {
   dataUrl: string;
   width: number;
   height: number;
-  /** 实际用的外扩比例（默认 2%，被切断的边会更大） */
+  /** 实际用的外扩比例（默认 1%，被切断的边会更大） */
   padding: number;
 }
 
@@ -68,7 +68,7 @@ export async function cropToDataUrl(
   box: readonly [number, number, number, number],
   opts: { padding?: number } = {},
 ): Promise<CropResult | null> {
-  const base = opts.padding ?? 0.02;
+  const base = opts.padding ?? 0.01;
   const pad: Record<Side, number> = { left: base, top: base, right: base, bottom: base };
 
   for (let round = 0; round < 3; round += 1) {
