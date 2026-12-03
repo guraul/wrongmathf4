@@ -84,7 +84,15 @@ const STYLE = `
   .figure-table caption { caption-side: top; font-size: 11pt; padding-bottom: 4px; }
   .figure-image { max-width: 70%; }
   .figure-image-missing { border: 1px dashed #bbb; color: #888; padding: 10px 16px; display: inline-block; }
-  @media print { body { padding: 14mm; } .answer-space { border-bottom: none; } }
+  /* 浮动打印按钮：只在屏幕上看得到，纸上不出现 */
+  .print-fab {
+    position: fixed; top: 14px; right: 14px; z-index: 10;
+    padding: 9px 18px; border-radius: 999px; border: 1px solid #1673c4;
+    background: #1673c4; color: #fff; font-size: 14px; cursor: pointer;
+    box-shadow: 0 4px 14px rgba(20, 40, 70, .18);
+  }
+  .print-fab:hover { background: #125c9e; }
+  @media print { body { padding: 14mm; } .answer-space { border-bottom: none; } .print-fab { display: none; } }
 `;
 
 export function renderWorksheet(questions: Question[], opts: RenderOptions = {}): string {
@@ -112,6 +120,7 @@ export function renderWorksheet(questions: Question[], opts: RenderOptions = {})
 <style>${STYLE}</style>
 </head>
 <body>
+<button type="button" class="print-fab" onclick="window.print()">打印（A4）</button>
 <header>
   <h1>${escapeHtml(title)}</h1>
   <p class="meta">${escapeHtml(meta)}</p>

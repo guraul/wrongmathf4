@@ -115,7 +115,7 @@ export default function BatchPage({ params }: { params: { id: string } }) {
               rel="noreferrer"
               style={styles.button}
             >
-              预览复刻卷
+              预览 / 打印复刻卷
             </a>
             <Link href={`/batches/${batch.id}/answers`} style={styles.ghost}>
               查看答案与讲解
