@@ -30,8 +30,8 @@ function toQuestion(
 
   const judged = decide({
     teacherMark: mark,
-    subjective: q.subjective,
     studentAnswer: q.studentAnswer,
+    subjective: q.subjective,
     solverAnswer,
     rules: checkFigures(q.figures),
     canPromoteBySolver,
@@ -47,6 +47,7 @@ function toQuestion(
     stem: q.stem,
     figures: q.figures,
     teacherMark: mark,
+    studentAnswer: q.studentAnswer,
     solverAnswer,
     verdict: judged.verdict,
     confidence: judged.confidence,

@@ -22,6 +22,8 @@ export interface RenderOptions {
   figureRenderer?: (figure: Figure, index: number) => string;
   /** 每题下方留给答题的空白高度（px） */
   answerSpacePx?: number;
+  /** 是否在卷末追加答案页（家长版） */
+  answers?: boolean;
 }
 
 const DEFAULT_TITLE = "数学 错题";
@@ -45,7 +47,10 @@ function renderQuestion(
 }
 
 const STYLE = `
-  @page { size: A4; margin: 18mm 16mm; }
+  /* 打印边距统一交给 body padding（14mm）：@page 归零后，浏览器直接打印和
+     「渲成 A4 图再发给打印机」两条路的版心完全一致，不会再出现满宽排到打印机
+     不可打印边上、把「形」字切一半的情况。 */
+  @page { size: A4; margin: 0; }
   * { box-sizing: border-box; }
   body {
     margin: 0; padding: 24px 28px; background: #fff; color: #111;
@@ -66,7 +71,12 @@ const STYLE = `
   .figure-table caption { caption-side: top; font-size: 11pt; padding-bottom: 4px; }
   .figure-image { max-width: 70%; }
   .figure-image-missing { border: 1px dashed #bbb; color: #888; padding: 10px 16px; display: inline-block; }
-  @media print { body { padding: 0; } .answer-space { border-bottom: none; } }
+  @media print { body { padding: 14mm; } .answer-space { border-bottom: none; } }
+  .answers { page-break-before: always; break-before: page; }
+  .answers h2 { font-size: 15pt; margin: 0 0 10px; }
+  .answers table { border-collapse: collapse; width: 100%; font-size: 11pt; }
+  .answers th, .answers td { border: 1px solid #bbb; padding: 6px 8px; text-align: left; }
+  .answers th { background: #f4f4f4; }
 `;
 
 export function renderWorksheet(questions: Question[], opts: RenderOptions = {}): string {
@@ -85,6 +95,16 @@ export function renderWorksheet(questions: Question[], opts: RenderOptions = {})
     .map((q, i) => renderQuestion(q, i, { ...opts, answerSpacePx }))
     .join("\n");
 
+  const answersBlock =
+    opts.answers === true
+      ? `\n<section class="answers">\n<h2>答案</h2>\n<table>\n<thead><tr><th>题号</th><th>正确答案</th><th>学生答案</th></tr></thead>\n<tbody>\n${ordered
+          .map(
+            (q) =>
+              `<tr><td>${escapeHtml(q.originalNo)}</td><td>${escapeHtml(q.solverAnswer ?? "—")}</td><td>${escapeHtml(q.studentAnswer ?? "—")}</td></tr>`,
+          )
+          .join("\n")}\n</tbody>\n</table>\n</section>`
+      : "";
+
   return `<!doctype html>
 <html lang="zh-CN">
 <head>
@@ -101,6 +121,7 @@ export function renderWorksheet(questions: Question[], opts: RenderOptions = {})
 <main>
 ${body}
 </main>
+${answersBlock}
 </body>
 </html>
 `;

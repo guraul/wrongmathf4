@@ -162,6 +162,8 @@ export const Question = z.object({
   stem: z.string().min(1),
   figures: z.array(Figure).default([]),
   teacherMark: TeacherMark,
+  /** 学生写在卷面上的答案（原样），家长版答案页要用 */
+  studentAnswer: z.string().nullable().default(null),
   /** 模型独立求解得到的答案；主观题留 null。 */
   solverAnswer: z.string().nullable().default(null),
   verdict: Verdict,
