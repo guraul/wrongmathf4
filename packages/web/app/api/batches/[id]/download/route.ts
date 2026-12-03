@@ -7,6 +7,23 @@ import { worksheetPath } from "../../../../../lib/store";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
+/** 打印按钮：hover 效果靠 CSS，点击直接调起系统打印 */
+const PRINT_BUTTON = '<button type="button" class="print-fab" onclick="window.print()">打印（A4）</button>';
+
+const PRINT_CSS = `.print-fab { position: fixed; top: 14px; right: 14px; z-index: 10; padding: 9px 18px; border-radius: 999px; border: 1px solid #1673c4; background: #1673c4; color: #fff; font-size: 14px; cursor: pointer; box-shadow: 0 4px 14px rgba(20, 40, 70, .18); }
+.print-fab:hover { background: #125c9e; }
+@media print { .print-fab { display: none; } }`;
+
+/**
+ * 旧批次的复刻卷是加按钮之前渲染的，页面上就没有打印入口。
+ * 这里兜底注入一次（幂等）：已有按钮的新批次原样返回，不会插重复。
+ */
+function withPrintButton(html: string): string {
+  if (html.includes('class="print-fab"')) return html;
+  const withCss = html.includes("</style>") ? html.replace("</style>", `${PRINT_CSS}\n</style>`) : html;
+  return withCss.includes("<body>") ? withCss.replace("<body>", `<body>\n${PRINT_BUTTON}`) : withCss;
+}
+
 export async function GET(request: Request, { params }: { params: { id: string } }) {
   if (!/^[\w-]{1,64}$/.test(params.id)) {
     return NextResponse.json({ error: "非法批次 id" }, { status: 400 });
@@ -17,7 +34,8 @@ export async function GET(request: Request, { params }: { params: { id: string }
   const inline = search.get("inline") === "1";
 
   try {
-    const html = await readFile(worksheetPath(params.id), "utf8");
+    const raw = await readFile(worksheetPath(params.id), "utf8");
+    const html = withPrintButton(raw);
     return new NextResponse(html, {
       headers: {
         "Content-Type": "text/html; charset=utf-8",
