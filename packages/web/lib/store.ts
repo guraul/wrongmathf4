@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { mkdir, readFile, readdir, rename, writeFile } from "node:fs/promises";
+import { mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
 export type Status = "queued" | "processing" | "done" | "failed";
@@ -80,6 +80,17 @@ export function envCandidates(start = process.cwd()): string[] {
   }
 
   return [...new Set(candidates)];
+}
+
+/**
+ * 删除整个批次目录。
+ *
+ * 批次是一个自包含目录：batch.json（题目/判定/讲解）、images/（原图）、worksheet.html（复刻卷）。
+ * 删目录 = 这些一起没，不可恢复——所以调用方必须先让用户确认。
+ * id 走 assertBatchId 白名单，避免拼出 `../` 之类的路径。
+ */
+export async function deleteBatch(id: string): Promise<void> {
+  await rm(batchDir(id), { recursive: true, force: true });
 }
 
 export function batchDir(id: string): string {
