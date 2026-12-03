@@ -1,6 +1,6 @@
 import { join } from "node:path";
 
-import { VlmClient } from "@wrongmath/core";
+import { VlmClient, generateExplanation } from "@wrongmath/core";
 import { loadEnv } from "@wrongmath/core/env";
 import { renderBatch, runPage } from "@wrongmath/core/pipeline";
 import { resolveProvider } from "@wrongmath/core";
@@ -12,7 +12,6 @@ import {
   envCandidates,
   getBatch,
   saveBatch,
-  writeAnswersSheet,
   writeWorksheet,
   type BatchRecord,
 } from "./store";
@@ -140,11 +139,22 @@ async function processBatch(id: string): Promise<void> {
     push(record, record.error);
   } else {
     const subtitle = new Date().toISOString().slice(0, 10);
-    const html = renderBatch(allWrong, { subtitle });
-    const answersHtml = renderBatch(allWrong, { subtitle, answers: true });
+    await writeWorksheet(id, renderBatch(allWrong, { subtitle }));
 
-    await writeWorksheet(id, html);
-    await writeAnswersSheet(id, answersHtml);
+    // 讲解在批次末尾逐题生成：家长打开答案页就能直接看，不用等
+    const explanations: Array<Awaited<ReturnType<typeof generateExplanation>> | null> = [];
+    for (const [index, question] of allWrong.entries()) {
+      push(record, `  生成讲解 ${index + 1}/${allWrong.length}：${question.originalNo}`);
+      try {
+        explanations.push(await generateExplanation(client, question));
+      } catch (error) {
+        // 讲解是加分项：失败记日志、占个 null，绝不能让整批失败
+        explanations.push(null);
+        push(record, `  讲解生成失败（${question.originalNo}）：${error instanceof Error ? error.message : String(error)}`);
+      }
+      record.explanations = explanations;
+      await saveBatch(record);
+    }
     record.status = "done";
     push(record, `批次完成：${donePages} 页，${allWrong.length} 道错题`);
   }

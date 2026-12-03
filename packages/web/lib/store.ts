@@ -15,7 +15,7 @@ export interface PageRecord {
   error?: string;
 }
 
-import type { Question } from "@wrongmath/core";
+import type { Explanation, Question } from "@wrongmath/core";
 
 export type WrongItem = Question;
 
@@ -25,6 +25,8 @@ export interface BatchRecord {
   status: Status;
   pages: PageRecord[];
   wrong: WrongItem[];
+  /** 每道错题的讲解，与 wrong 同序（生成失败的位置为 null）；只在网页看，不打印 */
+  explanations?: Array<Explanation | null>;
   /** 处理日志，前端直接显示，省得猜"卡在哪了" */
   log: string[];
   error?: string;
@@ -152,13 +154,3 @@ export function worksheetPath(id: string): string {
   return join(batchDir(id), "worksheet.html");
 }
 
-/** 家长版：卷子 + 卷末答案页 */
-export async function writeAnswersSheet(id: string, html: string): Promise<string> {
-  const path = join(batchDir(id), "worksheet-answers.html");
-  await writeFile(path, html, "utf8");
-  return path;
-}
-
-export function answersSheetPath(id: string): string {
-  return join(batchDir(id), "worksheet-answers.html");
-}

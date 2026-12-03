@@ -32,3 +32,9 @@
 - **不支持 PDF**：原计划的 PDF 上传没有实现，前端 `accept="image/*"`，服务端校验 `Content-Type`。
 - 不做鉴权：只在家里局域网跑。需要外网再在反向代理层加 Basic Auth。
 - 不做 PDF 导出：要打印直接浏览器打印。
+
+### POST /api/batches/[id]/chat
+
+答案解析页的追问。请求体 `{"index":0,"messages":[{"role":"user","content":"…"}]}`，
+返回 `{"reply":"…"}`；上游模型失败返回 502 与 `error`。
+对话不落盘，带题目 + 讲解 + 最近 20 条历史作为上下文。
