@@ -41,13 +41,19 @@ export async function POST(request: Request, { params }: { params: { id: string 
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ url: target }),
-      signal: AbortSignal.timeout(240_000),
+      signal: AbortSignal.timeout(120_000),
     });
-    const data = (await response.json()) as { pages?: number; jobs?: unknown[]; error?: string };
+    const data = (await response.json()) as {
+      pages?: number;
+      jobs?: unknown[];
+      accepted?: boolean;
+      error?: string;
+    };
     if (!response.ok) {
       return NextResponse.json({ error: data.error ?? `打印代理返回 ${response.status}` }, { status: 502 });
     }
-    return NextResponse.json({ pages: data.pages ?? 0, jobs: data.jobs ?? [] });
+    // 代理收下后立即返回（打印在后台逐页进行，一页约 1 分钟）
+    return NextResponse.json({ pages: data.pages ?? 0, jobs: data.jobs ?? [], accepted: data.accepted === true });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     return NextResponse.json(

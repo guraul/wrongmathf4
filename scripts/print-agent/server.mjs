@@ -15,8 +15,8 @@
  *   CHROME_PATH   Chrome 可执行文件，默认 macOS 路径
  */
 
-import { execFile } from "node:child_process";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { execFile, spawn } from "node:child_process";
+import { mkdtemp, rm, stat, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -37,21 +37,55 @@ function serialize(task) {
   return next;
 }
 
-/** HTML → 单份 PDF（A4，无页眉页脚） */
-async function htmlToPdf(url, pdfPath) {
-  await run(
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * HTML → 单份 PDF（A4，无页眉页脚）。
+ *
+ * Chrome 生成完 PDF 后**不会自己退出**（无头模式下尤其如此），所以不能用 execFile 等它结束：
+ * 改成 spawn + 轮询文件，文件出现且大小稳定就主动 kill。
+ * 用独立 `--user-data-dir`：和本机其它 Chrome 抢默认 profile 会渲染出残缺页（实测只出 1 页）。
+ */
+async function htmlToPdf(url, pdfPath, workDir) {
+  const child = spawn(
     CHROME_PATH,
     [
       "--headless=new",
       "--disable-gpu",
       "--no-sandbox",
+      "--no-first-run",
+      "--no-default-browser-check",
+      "--disable-extensions",
+      `--user-data-dir=${join(workDir, "chrome-profile")}`,
       "--no-pdf-header-footer",
       "--virtual-time-budget=5000",
       `--print-to-pdf=${pdfPath}`,
       url,
     ],
-    { timeout: 120_000, maxBuffer: 8 * 1024 * 1024 },
+    { stdio: "ignore" },
   );
+
+  try {
+    const deadline = Date.now() + 120_000;
+    let lastSize = 0;
+    while (Date.now() < deadline) {
+      await sleep(400);
+      try {
+        const size = (await stat(pdfPath)).size;
+        // 连续两次大小一致且大于 1KB，认为写完
+        if (size > 1024 && size === lastSize) return;
+        lastSize = size;
+      } catch {
+        // 文件还没出现，继续等
+      }
+      if (child.exitCode !== null && child.exitCode !== 0) {
+        throw new Error(`Chrome 渲染失败（exit ${child.exitCode}）`);
+      }
+    }
+    throw new Error("Chrome 渲染超时，没有生成 PDF");
+  } finally {
+    child.kill("SIGKILL");
+  }
 }
 
 /** PDF → 每页一张 JPEG@150dpi（A4 正好 1240×1754） */
@@ -68,7 +102,30 @@ print(doc.page_count)
   return Number(stdout.trim());
 }
 
-/** 用 ipptool 发一页 */
+/** 打印机是否空闲（没排队任务） */
+async function printerIdle() {
+  try {
+    const { stdout } = await run("ipptool", ["-t", PRINTER_URI, "get-printer-attributes.test"], {
+      timeout: 15_000,
+    });
+    const state = /printer-state \(enum\) = (\w+)/.exec(stdout)?.[1];
+    const queued = /queued-job-count \(integer\) = (\d+)/.exec(stdout)?.[1];
+    return state === "idle" && (queued === undefined || queued === "0");
+  } catch {
+    return false;
+  }
+}
+
+/** 等打印机把上一页吃完：连发多页时不等会被拒（2026-12-03 实测 server-error-busy） */
+async function waitPrinterIdle(maxMs = 90_000) {
+  const deadline = Date.now() + maxMs;
+  while (Date.now() < deadline) {
+    if (await printerIdle()) return;
+    await sleep(1500);
+  }
+}
+
+/** 用 ipptool 发一页（失败先等空闲再重试一次） */
 async function printJpeg(jpegPath) {
   const jobFile = jpegPath.replace(/\.jpg$/, ".test");
   await writeFile(
@@ -86,25 +143,54 @@ async function printJpeg(jpegPath) {
 `,
     "utf8",
   );
-  const { stdout } = await run("ipptool", ["-tv", PRINTER_URI, jobFile], { timeout: 120_000 });
-  const jobId = /job-id \(integer\) = (\d+)/.exec(stdout)?.[1] ?? null;
-  if (!stdout.includes("successful-ok")) throw new Error(`打印机返回失败：${stdout.slice(0, 200)}`);
-  return jobId;
+  let lastOutput = "";
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const { stdout } = await run("ipptool", ["-tv", PRINTER_URI, jobFile], { timeout: 120_000 });
+    lastOutput = stdout;
+    if (stdout.includes("successful-ok")) {
+      return /job-id \(integer\) = (\d+)/.exec(stdout)?.[1] ?? null;
+    }
+    // 多半是上一页还没吃完：等空闲再试一次
+    await waitPrinterIdle();
+  }
+  throw new Error(`打印机返回失败：${lastOutput.replace(/\s+/g, " ").slice(0, 220)}`);
 }
 
-async function printUrl(url) {
+async function printUrl(url, options = {}) {
   const dir = await mkdtemp(join(tmpdir(), "wrongmath-print-"));
   try {
     const pdfPath = join(dir, "doc.pdf");
-    await htmlToPdf(url, pdfPath);
+    await htmlToPdf(url, pdfPath, dir);
     const pages = await pdfToJpegs(pdfPath, dir);
-    const jobs = [];
-    for (let index = 0; index < pages; index++) {
-      jobs.push(await printJpeg(join(dir, `page-${index + 1}.jpg`)));
+    if (pages < 1) throw new Error("渲染出来的 PDF 没有页面");
+
+    // dry：只渲染不出纸，用来自检（不会浪费纸）
+    if (options.dry === true) return { pages, jobs: [], dry: true };
+
+    // 打印机一页要 1 分多钟，逐页等完网页会挂 5 分钟——先回报"已收到"，
+    // 剩下的发纸在后台跑（调用方不用等，出错只记代理日志）
+    const sendPages = async (jobList) => {
+      for (let index = 0; index < pages; index++) {
+        await waitPrinterIdle();
+        jobList.push(await printJpeg(join(dir, `page-${index + 1}.jpg`)));
+      }
+    };
+
+    if (options.wait === true) {
+      const jobs = [];
+      await sendPages(jobs);
+      return { pages, jobs };
     }
-    return { pages, jobs };
+
+    const jobs = [];
+    void sendPages(jobs)
+      .then(() => console.log(`[print-agent] 已发完 ${pages} 页：${jobs.join(",")}`))
+      .catch((error) => console.error("[print-agent] 后台打印失败", error))
+      .finally(() => rm(dir, { recursive: true, force: true }));
+
+    return { pages, jobs, accepted: true, dir };
   } finally {
-    await rm(dir, { recursive: true, force: true });
+    // 后台任务自己清理临时目录（这里留着，失败时才兜底）
   }
 }
 
@@ -138,7 +224,8 @@ const server = createServer((request, response) => {
           return;
         }
         const started = Date.now();
-        const result = await printUrl(parsed.url);
+        const result = await printUrl(parsed.url, { dry: parsed.dry === true, wait: parsed.wait === true });
+        delete result.dir;
         sendJson(response, 200, { ...result, seconds: ((Date.now() - started) / 1000).toFixed(1) });
       } catch (error) {
         sendJson(response, 500, { error: error instanceof Error ? error.message : String(error) });

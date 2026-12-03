@@ -35,9 +35,14 @@ function PrintNowButton({ batchId }: { batchId: string }) {
     setFailed(false);
     try {
       const res = await fetch(`/api/batches/${batchId}/print`, { method: "POST" });
-      const data = (await res.json()) as { pages?: number; error?: string };
+      const data = (await res.json()) as { pages?: number; accepted?: boolean; error?: string };
       if (!res.ok) throw new Error(data.error ?? `打印失败（HTTP ${res.status}）`);
-      setMessage(`已发送 ${data.pages ?? 0} 页到打印机`);
+      const pages = data.pages ?? 0;
+      setMessage(
+        data.accepted === true
+          ? `已发送 ${pages} 页，正在出纸（每页约 1 分钟，共 ${pages} 分钟）`
+          : `已打印 ${pages} 页`,
+      );
     } catch (error) {
       setFailed(true);
       setMessage((error as Error).message);
