@@ -5,6 +5,7 @@ import { transcribeWithConsensus } from "../judge/consensus.js";
 import { countRedVerifiedMarks, inspectMarks } from "../judge/ink.js";
 import { buildQuestions } from "../judge/pipeline.js";
 import { repairStems } from "../judge/stem.js";
+import { upgradeTableFigures } from "../judge/tables.js";
 import { renderWorksheet, type RenderOptions } from "../render/html.js";
 import type { Question } from "../schema.js";
 import type { VlmClient } from "../vlm/client.js";
@@ -64,9 +65,20 @@ export async function runPage(
     redVerifiedMarks,
   });
 
+  // 题干说"下表"却退化成截图的，先抽回成结构化表格；失败保留原图，不影响渲染
+  const withTables = await upgradeTableFigures(
+    client,
+    judged,
+    async (box) => {
+      const crop = await cropToDataUrl(img, box);
+      return crop === null ? null : crop.dataUrl;
+    },
+    { onProgress: opts.onProgress },
+  );
+
   // 画不出来的图（image 图型）在这里裁成 data URL；裁不出来就留空，渲染层会出「图略」占位
   const questions: Question[] = await Promise.all(
-    judged.map(async (q) => {
+    withTables.map(async (q) => {
       if (!q.figures.some((f) => f.type === "image")) return q;
       const figures = await Promise.all(
         q.figures.map(async (f) => {
