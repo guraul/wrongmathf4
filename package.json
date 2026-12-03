@@ -16,7 +16,8 @@
     "mask": "tsx packages/core/src/cli/mask.ts",
     "judge": "tsx packages/core/src/cli/judge.ts",
     "render": "tsx packages/core/src/cli/render.ts",
-    "start": "pnpm --filter @wrongmath/web start"
+    "start": "pnpm --filter @wrongmath/web start",
+    "print-agent": "node scripts/print-agent/server.mjs"
   },
   "devDependencies": {
     "tsx": "^4.23.15",

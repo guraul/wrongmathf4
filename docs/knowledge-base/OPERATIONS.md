@@ -128,3 +128,33 @@ WRONGMATH_DATA_DIR=/tmp/wm pnpm dev   # 换数据目录
 - **批次进度里的「一处裁图外扩 N%」不是报错**：`image` 图型裁原图时按边检外框线（`packages/core/src/ingest/io.ts` 的 `cropToDataUrl`），检出被切断就逐级外扩重裁，外扩比例由 `packages/core/src/pipeline/run.ts` 写进进度日志；复刻卷里出现「图略」占位才是裁图失败（框越界或过小）。
 - **Android 上 `ps` 看不到进程命令行**：要杀掉占端口的进程，先从 `/proc/net/tcp` 取 socket inode，
   再扫 `/proc/*/fd` 找持有者。`/tmp` 在 Termux 里不可写，临时文件放 `$HOME`。
+
+## 直接打印（绕过系统打印对话框）
+
+安装系统打印机驱动太麻烦，而在浏览器里点打印只会弹出"另存为 PDF"，
+所以卷子打印走**服务端直连**：
+
+```
+网页「直接打印（HP）」
+  → POST /api/batches/<id>/print
+  → 打印代理（Mac，:19500）
+      Chrome headless --print-to-pdf
+      → PyMuPDF 逐页转 JPEG@150dpi（A4 = 1240×1754）
+      → ipptool Print-Job 逐页发到 ipp://192.168.0.106:631/ipp/print
+```
+
+启动代理（那台有 Chrome 的 Mac 上）：
+
+```bash
+pnpm print-agent            # 监听 :19500
+```
+
+手机端 `.env` 里配置代理地址（IP 变了要跟着改）：
+
+```
+WM_PRINT_AGENT=http://192.168.0.104:19500
+```
+
+- 代理必须与打印机、手机在同一 WiFi
+- 代理是串行处理：一次只跑一个打印任务，免得打乱打印机队列
+- `GET /health` 可自检；代理没启动时网页会明确报"连不上打印代理"，不会静默失败
