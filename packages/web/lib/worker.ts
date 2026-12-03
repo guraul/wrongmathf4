@@ -77,21 +77,27 @@ export async function recoverStuck(): Promise<void> {
   }
 }
 
-let recovered: Promise<void> | null = null;
-
 /**
  * 懒执行版「接回被中断的批次」。
  *
  * Next 14 的 standalone 服务不会触发 instrumentation.ts 钩子（server.js 没接），
- * 所以改成首个请求进来时做一次：模块级 Promise 保证整进程只跑一次。
+ * 所以改成首个请求进来时做一次。
+ *
+ * 必须挂 globalThis：Next 会按路由各打一份 worker 模块，普通模块级变量在每份里都是独立的，
+ * 结果是两个路由首次请求各跑一遍 recoverStuck——第二遍会把第一遍刚排进去、已经被 pump 拿走的
+ * 批次当成"卡住"，清零重排，整批白跑两遍。state 用 globalThis 也是同一个原因。
  */
+const globalForRecover = globalThis as unknown as { __wrongmathRecovered?: Promise<void> };
+
 export function ensureRecovered(): Promise<void> {
-  if (recovered === null) {
-    recovered = recoverStuck().catch((error: unknown) => {
+  if (globalForRecover.__wrongmathRecovered === undefined) {
+    globalForRecover.__wrongmathRecovered = recoverStuck().catch((error: unknown) => {
+      // 失败不缓存：盘抖一下不该让这个进程内再也不重试
+      globalForRecover.__wrongmathRecovered = undefined;
       console.error("[worker] 接回被中断的批次失败", error);
     });
   }
-  return recovered;
+  return globalForRecover.__wrongmathRecovered;
 }
 
 async function pump(): Promise<void> {
