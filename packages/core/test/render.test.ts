@@ -134,3 +134,27 @@ describe("打印与答案页", () => {
     expect(html).not.toContain('class="answers"');
   });
 });
+
+describe("填空线渲染", () => {
+  it("连续下划线换成 CSS 填空线，不再依赖字体", () => {
+    const q = Question.parse({
+      id: "q1",
+      originalNo: "(1)",
+      sequence: 1,
+      kind: "fill",
+      stem: "面积是＿＿＿cm²，周长是____cm。",
+      teacherMark: "wrong",
+      studentAnswer: null,
+      solverAnswer: "4",
+      verdict: "wrong",
+      confidence: 1,
+      evidence: {},
+    });
+    const html = renderWorksheet([q]);
+    expect(html).not.toContain("＿＿＿");
+    expect(html).not.toContain("____");
+    // 两处空：全角 3 个 → 1.8em，半角 4 个 → 2.4em
+    expect(html).toContain('class="blank" style="width:1.8em"');
+    expect(html).toContain('class="blank" style="width:2.4em"');
+  });
+});

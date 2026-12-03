@@ -28,6 +28,20 @@ export interface RenderOptions {
 
 const DEFAULT_TITLE = "数学 错题";
 
+/**
+ * 把题干里的连续下划线（半角 `_` / 全角 `＿`）换成 CSS 画的填空线。
+ *
+ * 原来直接输出下划线字符，不同字体渲染宽度不一致，打印出来会断成「＿ ＿ ＿」。
+ * 换成带下边框的 span 后宽度稳定、连续，和字体无关。
+ */
+function renderBlanks(stem: string): string {
+  const escaped = escapeHtml(stem);
+  return escaped.replace(/[_＿]{2,}/g, (run) => {
+    const width = Math.min(12, Math.max(2, run.length)) * 0.6;
+    return `<span class="blank" style="width:${width.toFixed(1)}em"></span>`;
+  });
+}
+
 function renderQuestion(
   question: Question,
   index: number,
@@ -41,7 +55,7 @@ function renderQuestion(
   const figureBlock = figures === "" ? "" : `\n      <div class="figures">\n      ${figures}\n      </div>`;
 
   return `    <section class="question">
-      <p class="stem"><span class="no">${index + 1}.</span>${escapeHtml(question.stem)}</p>${figureBlock}
+      <p class="stem"><span class="no">${index + 1}.</span>${renderBlanks(question.stem)}</p>${figureBlock}
       <div class="answer-space" style="height:${opts.answerSpacePx}px"></div>
     </section>`;
 }
@@ -63,6 +77,7 @@ const STYLE = `
   .question { break-inside: avoid; page-break-inside: avoid; margin-bottom: 6px; }
   .stem { margin: 0 0 6px; text-align: justify; }
   .no { margin-right: 6px; }
+  .blank { display: inline-block; border-bottom: 1px solid #111; margin: 0 2px; vertical-align: -0.15em; }
   .figures { margin: 6px 0 10px; text-align: center; }
   .answer-space { border-bottom: 1px dotted #e2e2e2; }
   .figure-table { border-collapse: collapse; margin: 6px auto; font-size: 11pt; }

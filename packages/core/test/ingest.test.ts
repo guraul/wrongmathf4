@@ -88,34 +88,34 @@ describe("裁图留边距与边检外扩", () => {
 
   it("裁剪边压到连续黑线时，只扩被切断的那条边", async () => {
     const img = blank(200, 200);
-    // 一条横贯全图的黑线正好落在默认 2% 边距的裁剪上沿（y=36）
-    drawRect(img, 0, 36, 200, 38);
+    // 一条横贯全图的黑线正好落在默认 1% 边距的裁剪上沿（y=38）
+    drawRect(img, 0, 38, 200, 40);
     const crop = await cropToDataUrl(img, [0.2, 0.2, 0.5, 0.3]);
     expect(crop).not.toBeNull();
-    // 上沿外扩后越过黑线：高度变大
-    expect(crop?.height ?? 0).toBeGreaterThan(70);
+    // 上沿外扩后越过黑线：高度变大（1% 时 64px）
+    expect(crop?.height ?? 0).toBeGreaterThan(64);
     // 左右两侧没有黑线，宽度不跟着涨（只有 2% 边距）
     expect(crop?.width ?? 0).toBeLessThan(120);
   });
 
   it("边缘只有散落文字笔画时不外扩（避免把邻题文字拉进来）", async () => {
     const img = blank(200, 200);
-    // 裁剪左沿在 x=66（0.35×200 − 2% 边距）；把 3px 短笔画点进边界带内（x=66–68），
+    // 裁剪左沿在 x=68（0.35×200 − 1% 边距）；把 3px 短笔画点进边界带内（x=68–70），
     // 模拟贴着边散落的文字：每一段都短于 40px，按连续段判据不算"线"
-    for (let y = 50; y < 150; y += 8) drawRect(img, 66, y, 69, y + 3);
+    for (let y = 50; y < 150; y += 8) drawRect(img, 68, y, 71, y + 3);
     const crop = await cropToDataUrl(img, [0.35, 0.3, 0.4, 0.4]);
     expect(crop).not.toBeNull();
-    expect(crop?.padding ?? 0).toBeLessThanOrEqual(0.021);
+    expect(crop?.padding ?? 0).toBeLessThanOrEqual(0.011);
   });
 
   it("边框线落在裁剪线外侧时也会外扩", async () => {
     const img = blank(200, 200);
-    // 裁剪框 [0.2,0.2,0.5,0.3] 加 2% 边距后左沿在 x=36；把竖线画在 x=34–35（恰好在外侧）
-    for (let y = 30; y < 130; y += 1) drawRect(img, 34, y, 36, y + 1);
+    // 裁剪框 [0.2,0.2,0.5,0.3] 加 1% 边距后左沿在 x=38；竖线画在 x=36–37（恰好在外侧）
+    for (let y = 30; y < 130; y += 1) drawRect(img, 36, y, 38, y + 1);
     const crop = await cropToDataUrl(img, [0.2, 0.2, 0.5, 0.3]);
     expect(crop).not.toBeNull();
-    // 左沿外扩后越过 x=34，宽度变大
-    expect(crop?.width ?? 0).toBeGreaterThan(108);
+    // 左沿外扩后宽度变大（1% 时 104px）
+    expect(crop?.width ?? 0).toBeGreaterThan(104);
   });
 
   it("框太小（不足 8px）返回 null", async () => {
