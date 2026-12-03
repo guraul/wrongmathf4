@@ -11,9 +11,20 @@ import { buildExplainMessages } from "./prompt.js";
  */
 export async function generateExplanation(client: VlmClient, question: Question): Promise<Explanation> {
   const messages = buildExplainMessages(question);
-  const text = await client.chat(messages);
-  const json = extractJson(text);
-  return Explanation.parse(json);
+
+  // 模型偶尔吐坏 JSON（漏逗号、多余括号）。给了 response_format 也保不齐有网关忽略的情况，
+  // 所以解析失败再要一遍——一次重试能救回绝大多数，仍失败才往上抛。
+  let lastError: unknown = null;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const text = await client.chat(messages);
+    try {
+      return Explanation.parse(extractJson(text));
+    } catch (error) {
+      lastError = error;
+    }
+  }
+
+  throw lastError instanceof Error ? lastError : new Error(String(lastError));
 }
 
 /** 一篇讲解的文本长度上限：防止模型抽风写出几千字，页面上也没法看 */

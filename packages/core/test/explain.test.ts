@@ -48,6 +48,21 @@ describe("讲解生成", () => {
   it("模型返回垃圾时抛错，不返回半成品", async () => {
     await expect(generateExplanation(fakeClient("抱歉，我无法回答"), sample())).rejects.toThrow();
   });
+
+  it("第一次吐坏 JSON 时会重试一次", async () => {
+    const replies = [
+      '{"steps":["先算斜边"，"analysis":"坏了",}', // 中文逗号 + 多余括号：解析必失败
+      '{"steps":["先算斜边 10"],"analysis":"面积法","lostPoints":"周长当面积","teaching":"拼一拼"}',
+    ];
+    let calls = 0;
+    const client = {
+      chat: async () => replies[calls++],
+    } as unknown as VlmClient;
+
+    const explanation = await generateExplanation(client, sample());
+    expect(calls).toBe(2);
+    expect(explanation.analysis).toBe("面积法");
+  });
 });
 
 describe("追问上下文", () => {

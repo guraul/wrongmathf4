@@ -20,8 +20,9 @@ export interface ProviderPreset {
   headers: Record<string, string>;
   /**
    * 是否发送 response_format: json_object。
-   * DeepSeek 官方接口支持；opencode go 的网关没验证过，先关掉——
-   * 反正 extractJson 能从围栏和寒暄里抠出 JSON，不依赖这个开关。
+   *
+   * 2026-12-03 实测 opencode go 网关支持：HTTP 200，返回裸 JSON（没有 ``` 围栏），
+   * `json_schema` strict 也支持。开着能从接口层保证语法合法，省掉"模型漏个逗号"这类失败。
    */
   jsonMode: boolean;
 }
@@ -34,7 +35,7 @@ export const PROVIDERS: Record<ProviderId, ProviderPreset> = {
     model: "deepseek-v4.1-flash",
     apiKeyEnv: ["OPENCODE_GO_API_KEY", "OPENCODE_API_KEY"],
     headers: { "x-opencode-session": "wrongmath-local" },
-    jsonMode: false,
+    jsonMode: true,
   },
   deepseek: {
     id: "deepseek",
