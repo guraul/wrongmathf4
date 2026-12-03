@@ -1,7 +1,6 @@
 import { join } from "node:path";
 
 import { VlmClient, generateExplanation } from "@wrongmath/core";
-import { loadEnv } from "@wrongmath/core/env";
 import { renderBatch, runPage } from "@wrongmath/core/pipeline";
 import { resolveProvider } from "@wrongmath/core";
 
@@ -9,8 +8,8 @@ import { existsSync } from "node:fs";
 
 import {
   batchDir,
-  envCandidates,
   getBatch,
+  loadEnvFromCandidates,
   listBatches,
   saveBatch,
   writeWorksheet,
@@ -140,7 +139,7 @@ function push(record: BatchRecord, message: string): void {
 export function createClient(
   options: { timeoutMs?: number; maxTokens?: number } = {},
 ): { client: VlmClient; label: string } | { error: string } {
-  for (const candidate of envCandidates()) loadEnv(candidate);
+  loadEnvFromCandidates();
 
   const resolved = resolveProvider();
   if (!resolved.ok) return { error: resolved.reason };

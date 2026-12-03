@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 
-import { getBatch } from "../../../../../lib/store";
+import { getBatch, loadEnvFromCandidates } from "../../../../../lib/store";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -22,6 +22,8 @@ export async function POST(request: Request, { params }: { params: { id: string 
   if (batch === null) return NextResponse.json({ error: "批次不存在" }, { status: 404 });
   if (batch.wrong.length === 0) return NextResponse.json({ error: "这个批次还没有可打印的卷子" }, { status: 409 });
 
+  // 这个路由直接读 process.env，必须先自己加载 .env（部署时 cwd 不确定）
+  loadEnvFromCandidates();
   const agent = process.env.WM_PRINT_AGENT?.trim();
   if (agent === undefined || agent === "") {
     return NextResponse.json(

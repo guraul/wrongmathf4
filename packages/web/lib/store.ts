@@ -1,3 +1,4 @@
+import { loadEnv } from "@wrongmath/core/env";
 import { existsSync } from "node:fs";
 import { mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
@@ -93,6 +94,15 @@ export function envCandidates(start = process.cwd()): string[] {
  */
 export async function deleteBatch(id: string): Promise<void> {
   await rm(batchDir(id), { recursive: true, force: true });
+}
+
+/**
+ * 按候选路径加载 `.env`（先到先得，`loadEnvFile` 不会覆盖已有变量）。
+ *
+ * 部署形态不同 cwd 也会不同，所以统一从 store 走这一条，别的路由别再各写一份。
+ */
+export function loadEnvFromCandidates(): void {
+  for (const candidate of envCandidates()) loadEnv(candidate);
 }
 
 export function batchDir(id: string): string {
