@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { renderFigure } from "@wrongmath/core";
 import { useCallback, useEffect, useState } from "react";
 
 import type { Animation, Figure } from "@wrongmath/core";
@@ -255,10 +256,21 @@ export default function AnswersPage({ params }: { params: { id: string } }) {
         const explanation = batch.explanations?.[index] ?? null;
         return (
           <details key={`${question.originalNo}-${index}`} style={{ ...styles.card, paddingTop: 12 }}>
-            <summary style={{ cursor: "pointer", fontWeight: 600, fontSize: 16 }}>
-              {index + 1}. {question.originalNo} · {question.stem.slice(0, 24)}
-              {question.stem.length > 24 ? "…" : ""}
+            <summary style={{ cursor: "pointer", fontWeight: 600, fontSize: 16, lineHeight: 1.7 }}>
+              {index + 1}. {question.originalNo} · {question.stem}
             </summary>
+
+            {(question.figures ?? []).length > 0 && (
+              <div style={{ marginTop: 10 }}>
+                {(question.figures ?? []).map((figure, figureIndex) => (
+                  <div
+                    key={figureIndex}
+                    style={{ marginTop: figureIndex === 0 ? 0 : 8 }}
+                    dangerouslySetInnerHTML={{ __html: renderFigure(figure) }}
+                  />
+                ))}
+              </div>
+            )}
 
             <p style={{ ...styles.muted, marginTop: 8 }}>
               正确答案：{question.solverAnswer ?? "—"}　学生答案：{question.studentAnswer ?? "—"}
