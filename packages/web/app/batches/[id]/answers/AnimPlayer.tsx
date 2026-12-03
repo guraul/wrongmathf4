@@ -65,8 +65,10 @@ export default function AnimPlayer({ animation, figures }: Props) {
   }, [playing, duration]);
 
   function play(): void {
-    if (elapsed >= duration) setElapsed(0);
-    startedAt.current = performance.now() - (elapsed / RATE) * 1000;
+    // 播完后重播：elapsed 归零后也要把起始时间一起重置，否则首个 tick 立刻又到终点
+    const from = elapsed >= duration ? 0 : elapsed;
+    if (from !== elapsed) setElapsed(from);
+    startedAt.current = performance.now() - (from / RATE) * 1000;
     setPlaying(true);
   }
 

@@ -70,6 +70,7 @@ export async function recoverStuck(): Promise<void> {
     record.status = "queued";
     record.wrong = [];
     delete record.explanations;
+    delete record.animations;
     delete record.error;
     push(record, "服务重启过，这个批次被中断，已自动重新排队");
     await saveBatch(record);
