@@ -44,7 +44,7 @@ describe("模型客户端", () => {
     expect((init.headers as Record<string, string>)["x-opencode-session"]).toBe("wrongmath-local");
   });
 
-  it("只有 DeepSeek 才发 response_format，opencode go 不发", async () => {
+  it("两个提供方都发 response_format: json_object（opencode go 网关实测支持）", async () => {
     const body = JSON.stringify({
       questions: [{ originalNo: "1", kind: "fill", stem: "x", teacherMark: "none" }],
     });
@@ -52,7 +52,7 @@ describe("模型客户端", () => {
     const go = fakeFetch(body);
     await new VlmClient({ apiKey: "k", fetchImpl: go }).transcribe("data:image/png;base64,AAA");
     const goBody = JSON.parse(String((go.mock.calls[0]?.[1] as RequestInit).body));
-    expect(goBody.response_format).toBeUndefined();
+    expect(goBody.response_format).toEqual({ type: "json_object" });
 
     const ds = fakeFetch(body);
     await new VlmClient({ apiKey: "k", provider: "deepseek", fetchImpl: ds }).transcribe("data:image/png;base64,AAA");
