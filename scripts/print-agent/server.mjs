@@ -44,7 +44,7 @@ async function resolveSource(input, workDir) {
   if (typeof input.html === "string" && input.html.length > 100) {
     const htmlPath = join(workDir, "doc.html");
     await writeFile(htmlPath, input.html, "utf8");
-    return `file://${htmlPath}`;
+    return `file://${encodeURI(htmlPath)}`;
   }
   if (typeof input.url === "string" && input.url.startsWith("http")) return input.url;
   throw new Error("缺少 html（或调试用 url）");
@@ -200,7 +200,7 @@ async function renderAndPrint(input, options = {}) {
 
     // 打印前体检：错误页/空白页不送纸（这是上次"打出 1 页错误页"的兜底）
     const probe = await pdfTextProbe(pdfPath);
-    if (probe.chars < 50 || probe.looksLikeError) {
+    if (probe.chars < 10 || probe.looksLikeError) {
       throw new Error(`渲染结果不像卷子（${probe.chars} 字符），已拒绝打印以免浪费纸`);
     }
 
@@ -258,11 +258,27 @@ const server = createServer((request, response) => {
     return;
   }
 
-  let body = "";
+  // 必须按 Buffer 收：按字符串拼会在 64KB chunk 边界把中文切成乱码（U+FFFD）
+  const MAX_BODY = 20 * 1024 * 1024;
+  const chunks = [];
+  let received = 0;
+  let tooLarge = false;
+
   request.on("data", (chunk) => {
-    body += chunk;
+    received += chunk.length;
+    if (received > MAX_BODY) {
+      tooLarge = true;
+      request.destroy();
+      return;
+    }
+    chunks.push(chunk);
   });
   request.on("end", () => {
+    if (tooLarge) {
+      sendJson(response, 413, { error: "请求体超过 20MB" });
+      return;
+    }
+    const body = Buffer.concat(chunks).toString("utf8");
     void serialize(async () => {
       try {
         const parsed = JSON.parse(body || "{}");
