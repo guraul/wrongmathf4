@@ -151,3 +151,14 @@ export async function writeWorksheet(id: string, html: string): Promise<string> 
 export function worksheetPath(id: string): string {
   return join(batchDir(id), "worksheet.html");
 }
+
+/** 家长版：卷子 + 卷末答案页 */
+export async function writeAnswersSheet(id: string, html: string): Promise<string> {
+  const path = join(batchDir(id), "worksheet-answers.html");
+  await writeFile(path, html, "utf8");
+  return path;
+}
+
+export function answersSheetPath(id: string): string {
+  return join(batchDir(id), "worksheet-answers.html");
+}

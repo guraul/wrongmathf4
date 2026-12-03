@@ -7,7 +7,15 @@ import { resolveProvider } from "@wrongmath/core";
 
 import { existsSync } from "node:fs";
 
-import { batchDir, envCandidates, getBatch, saveBatch, writeWorksheet, type BatchRecord } from "./store";
+import {
+  batchDir,
+  envCandidates,
+  getBatch,
+  saveBatch,
+  writeAnswersSheet,
+  writeWorksheet,
+  type BatchRecord,
+} from "./store";
 
 /**
  * 进程内串行队列。
@@ -131,9 +139,12 @@ async function processBatch(id: string): Promise<void> {
     record.error = "所有页面都处理失败";
     push(record, record.error);
   } else {
-    const html = renderBatch(allWrong, { subtitle: new Date().toISOString().slice(0, 10) });
+    const subtitle = new Date().toISOString().slice(0, 10);
+    const html = renderBatch(allWrong, { subtitle });
+    const answersHtml = renderBatch(allWrong, { subtitle, answers: true });
 
     await writeWorksheet(id, html);
+    await writeAnswersSheet(id, answersHtml);
     record.status = "done";
     push(record, `批次完成：${donePages} 页，${allWrong.length} 道错题`);
   }

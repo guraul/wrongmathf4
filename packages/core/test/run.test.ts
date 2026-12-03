@@ -82,6 +82,7 @@ describe("整批渲染", () => {
         stem: "求下列组合图形的面积。（单位：cm）",
         figures: [{ type: "composite", layout: "stack", unit: "cm", parts: [{ shape: "rect", width: "2", height: "3" }] }],
         teacherMark: "wrong",
+        studentAnswer: null,
         solverAnswer: null,
         verdict: "wrong",
         confidence: 1,
