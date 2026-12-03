@@ -122,9 +122,26 @@ function AnimSection({
 }) {
   const [animation, setAnimation] = useState<Animation | null>(cached);
   const [open, setOpen] = useState(cached !== null);
+  // 弦图题：直接用手调模板动画（不需要模型），点一下就播
+  const hasChord = figures.some((figure) => figure.type === "chord");
+  const [chordOpen, setChordOpen] = useState(false);
+  const [chordHeight, setChordHeight] = useState(620);
   const [busy, setBusy] = useState(false);
   const [waited, setWaited] = useState(0);
   const [error, setError] = useState<string | null>(null);
+
+  // 动画页把自己的高度报上来，iframe 跟着撑开（否则手机上控制条会被裁）
+  useEffect(() => {
+    function onMessage(event: MessageEvent): void {
+      const data = event.data as { type?: string; height?: number } | null;
+      if (data === null || data.type !== "wrongmath-anim-height") return;
+      if (typeof data.height === "number" && data.height > 200 && data.height < 2000) {
+        setChordHeight(Math.min(900, Math.max(240, Math.ceil(data.height) + 8)));
+      }
+    }
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
+  }, []);
 
   // 生成通常 8–20 秒，但网关偶尔很慢：把已等秒数显示出来，别让人以为卡死
   useEffect(() => {
@@ -157,6 +174,7 @@ function AnimSection({
   return (
     <div style={{ marginTop: 12 }}>
       <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+        {!hasChord && (
         <button
           type="button"
           disabled={busy}
@@ -175,6 +193,7 @@ function AnimSection({
               ? "收起动画"
               : "看动画"}
         </button>
+        )}
         {open && animation !== null && (
           <button
             type="button"
@@ -187,6 +206,28 @@ function AnimSection({
         )}
         {error !== null && <span style={{ color: "#b3261e", fontSize: 13 }}>{error}</span>}
       </div>
+
+      {hasChord && (
+        <>
+          <button
+            type="button"
+            onClick={() => setChordOpen((value) => !value)}
+            style={{ ...styles.button, marginLeft: 10 }}
+          >
+            {chordOpen ? "收起动画" : "看动画（弦图）"}
+          </button>
+          <span style={{ color: "#5d7285", fontSize: 13, marginLeft: 8 }}>本地调好的那版，边看边讲</span>
+        </>
+      )}
+
+      {chordOpen && (
+        <iframe
+          src={`/api/batches/${batchId}/animations/${index}/view`}
+          title={`第 ${index + 1} 题弦图动画`}
+          style={{ width: "100%", height: chordHeight, border: "1px solid #cfe0ef", borderRadius: 14, marginTop: 10 }}
+          sandbox="allow-scripts"
+        />
+      )}
 
       {open && animation !== null && <AnimPlayer animation={animation} figures={figures} />}
     </div>

@@ -13,4 +13,5 @@ export * from "./explain/generate.js";
 export * from "./anim/schema.js";
 export * from "./anim/prompt.js";
 export * from "./anim/generate.js";
+export * from "./anim/chordTemplate.js";
 export * from "./render/figures.js";
