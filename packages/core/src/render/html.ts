@@ -92,11 +92,7 @@ const STYLE = `
     box-shadow: 0 4px 14px rgba(20, 40, 70, .18);
   }
   .print-fab:hover { background: #125c9e; }
-  @media print {
-    body { padding: 14mm; }
-    .answer-space { border-bottom: none; }
-    .print-fab { display: none; }
-  }
+  @media print { body { padding: 14mm; } .answer-space { border-bottom: none; } .print-fab { display: none; } }
 `;
 
 export function renderWorksheet(questions: Question[], opts: RenderOptions = {}): string {
