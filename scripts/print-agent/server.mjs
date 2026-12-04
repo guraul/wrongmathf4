@@ -169,17 +169,26 @@ async function printJpeg(jpegPath) {
 `,
     "utf8",
   );
-  let lastOutput = "";
-  for (let attempt = 0; attempt < 2; attempt++) {
-    const { stdout } = await run("ipptool", ["-tv", PRINTER_URI, jobFile], { timeout: 120_000 });
-    lastOutput = stdout;
-    if (stdout.includes("successful-ok")) {
-      return /job-id \(integer\) = (\d+)/.exec(stdout)?.[1] ?? null;
+  let lastError = "";
+  // 打印机走 WiFi，从省电唤醒时连接偶发失败；execFile 非零退出也必须重试，
+  // 否则第一页失败就整个放弃（2026-12-04 实测："Operation now in progress"）。
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    try {
+      const { stdout } = await run("ipptool", ["-T", "30", "-tv", PRINTER_URI, jobFile], {
+        timeout: 120_000,
+      });
+      if (stdout.includes("successful-ok")) {
+        return /job-id \(integer\) = (\d+)/.exec(stdout)?.[1] ?? null;
+      }
+      lastError = stdout.replace(/\s+/g, " ").slice(0, 200);
+    } catch (error) {
+      const stderr = typeof error === "object" && error !== null && "stderr" in error ? String(error.stderr) : "";
+      lastError = (stderr || (error instanceof Error ? error.message : String(error))).replace(/\s+/g, " ").slice(0, 200);
     }
-    // 多半是上一页还没吃完：等空闲再试一次
-    await waitPrinterIdle();
+    console.log(`[print-agent] 第 ${attempt} 次发送失败，等打印机后重试：${lastError}`);
+    if (attempt < 3) await waitPrinterIdle();
   }
-  throw new Error(`打印机返回失败：${lastOutput.replace(/\s+/g, " ").slice(0, 220)}`);
+  throw new Error(`打印机发送失败（已重试 3 次）：${lastError}`);
 }
 
 /**
