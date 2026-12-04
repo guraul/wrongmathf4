@@ -6,7 +6,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./pipeline": "./src/pipeline/run.ts",
-    "./env": "./src/env.ts"
+    "./env": "./src/env.ts",
+    "./pdf": "./src/pdf/render.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
@@ -15,7 +16,12 @@
     "render": "tsx src/cli/render.ts"
   },
   "dependencies": {
+    "pdfkit": "^0.21.0",
     "sharp": "^0.35.5",
+    "svg-to-pdfkit": "^0.1.8",
     "zod": "^3.23.8"
+  },
+  "devDependencies": {
+    "@types/pdfkit": "^0.17.7"
   }
 }

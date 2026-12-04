@@ -5,15 +5,16 @@
   "type": "module",
   "scripts": {
     "dev": "next dev -p ${PORT:-19238}",
-    "build": "next build",
+    "build": "next build && node scripts/copy-pdf-assets.mjs",
     "start": "next start -p ${PORT:-19238}",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@wrongmath/core": "workspace:*",
     "next": "^14.2.30",
+    "pdfkit": "^0.21.0",
     "react": "^18.3.1",
-    "react-dom": "^18.3.1",
-    "@wrongmath/core": "workspace:*"
+    "react-dom": "^18.3.1"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",

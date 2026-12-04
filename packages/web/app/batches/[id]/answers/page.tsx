@@ -280,7 +280,7 @@ export default function AnswersPage({ params }: { params: { id: string } }) {
       <h1 style={{ ...styles.h1, marginTop: 12 }}>答案与讲解</h1>
       <p style={{ display: "flex", gap: 10, flexWrap: "wrap", margin: "0 0 16px" }}>
         <Link href={`/batches/${params.id}/answers/print`} style={styles.button}>
-          打印讲解（A4）
+          导出讲解 PDF
         </Link>
       </p>
 

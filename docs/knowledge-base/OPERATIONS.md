@@ -12,7 +12,6 @@
 | `DEEPSEEK_API_KEY` | 无 | 备用：DeepSeek 官方接口 |
 | `WM_PROVIDER` | 自动 | 强制指定 `opencode-go` / `deepseek`，写了不存在的值直接报错 |
 | `WRONGMATH_DATA_DIR` | 仓根 `data/` | 上传件与产物根目录（`packages/web/lib/store.ts` 读它） |
-| `WM_PRINT_AGENT` | 无 | 打印代理地址（如 `http://192.168.0.104:19500`），网页「直接打印」用 |
 
 模型提供方与 key 的对应关系：
 
@@ -91,7 +90,7 @@ WRONGMATH_DATA_DIR=/tmp/wm pnpm dev   # 换数据目录
 `.env` 按候选路径加载：`envCandidates()`（`packages/web/lib/store.ts`）= 仓库根 + 从 cwd 向上最多
 4 层中含 `package.json` 的目录，先到先得——Next 默认只读 `packages/web/` 下的 `.env`，不加这一步会找不到 key。
 统一入口是 `loadEnvFromCandidates()`（同文件）：批次处理与按题生成动画共用的 `createClient()`
-（`packages/web/lib/worker.ts`）、打印接口（`app/api/batches/[id]/print/route.ts`）都调它；
+（`packages/web/lib/worker.ts`）、PDF 导出接口（`app/api/batches/[id]/pdf/route.ts`）都调它；
 答案页对话接口自己逐个 `loadEnv`（`app/api/batches/[id]/chat/route.ts`）。
 
 批次跑完会**逐题生成讲解**（进度日志「生成讲解 n/m」），单题失败只记日志、占 `null`，
@@ -139,36 +138,6 @@ WRONGMATH_DATA_DIR=/tmp/wm pnpm dev   # 换数据目录
 - **Android 上 `ps` 看不到进程命令行**：要杀掉占端口的进程，先从 `/proc/net/tcp` 取 socket inode，
   再扫 `/proc/*/fd` 找持有者。`/tmp` 在 Termux 里不可写，临时文件放 `$HOME`。
 
-## 直接打印（绕过系统打印对话框）
-
-安装系统打印机驱动太麻烦，而在浏览器里点打印只会弹出"另存为 PDF"，
-所以卷子打印走**服务端直连**：
-
-```
-网页「直接打印（HP）」
-  → POST /api/batches/<id>/print
-  → 打印代理（Mac，:19500）
-      Chrome headless --print-to-pdf
-      → PyMuPDF 逐页转 JPEG@150dpi（A4 = 1240×1754）
-      → ipptool Print-Job 逐页发到 ipp://192.168.0.106:631/ipp/print
-```
-
-启动代理（那台有 Chrome 的 Mac 上）：
-
-```bash
-pnpm print-agent            # 监听 :19500
-```
-
-手机端 `.env` 里配置代理地址（IP 变了要跟着改）：
-
-```
-WM_PRINT_AGENT=http://192.168.0.104:19500
-```
-
-- 代理必须与打印机、手机在同一 WiFi
-- 代理是串行处理：一次只跑一个打印任务，免得打乱打印机队列
-- `GET /health` 可自检；代理没启动时网页会明确报"连不上打印代理"，不会静默失败
-
 ## 弦图动画（复用手调模板）
 
 `packages/core/src/anim/chordTemplate.ts` 是 2026-12-03 手调那版动效的**参数化移植**
@@ -180,3 +149,19 @@ WM_PRINT_AGENT=http://192.168.0.104:19500
 - 页面：`GET /api/batches/<id>/animations/<index>/view`（没有 chord 图形的题返回 404，
   前端退回模型分镜版）
 - 边长不是整数（勾股不是整平方）时拒绝渲染，避免页面出现小数乱标
+## 复刻卷 PDF（纯代码生成）
+
+打印机的直连方案已移除（硬件不出墨），改为**服务端直接生成 PDF**：
+
+```
+batch.json → PDFKit 排版（A4、14mm 边距、自动分页）→ GET /api/batches/<id>/pdf
+```
+
+- 排版代码：`packages/core/src/pdf/render.ts`（通过 `@wrongmath/core/pdf` 子入口引入，
+  不进主 barrel，避免客户端组件把 `node:fs` 打进 bundle）
+- 七种图形全部矢量绘制：表格、单位表、数卡、除法竖式、弦图、组合图形；裁图直接嵌 JPEG/PNG
+- 中文字体：优先手机 `/system/fonts/NotoSansCJK-Regular.ttc`，开发机退 Arial Unicode；
+  注册后用「汉字宽度≈数字两倍 + 全角括号同宽」校验，TTC family 给错会退化成乱码
+- `pdfkit` 必须保持 external（打进 bundle 会触发 Next require-hook 的 `import.meta.url` 报错），
+  构建后由 `packages/web/scripts/copy-pdf-assets.mjs` 把 pdfkit 及传递依赖复制进 standalone
+- 找不到可用中文字体时接口 500 并提示，不会静默生成一页方块

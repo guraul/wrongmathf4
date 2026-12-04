@@ -26,7 +26,6 @@
 - 需要跑构建脚本的包（如 `esbuild`）写进 `pnpm-workspace.yaml` 的 `allowBuilds`，不要用 `pnpm.onlyBuiltDependencies`（pnpm 12 不再读它）。
 - **原生依赖只允许 `sharp` 一个**（图像解码/缩放）。像素级判定写成纯函数放 `pixels.ts`，不依赖 sharp，方便测试。
 - CLI 脚本用 `tsx` 跑，不引入构建步骤；脚本一律相对仓根传路径，或自己 `path.resolve`。
-  例外：打印代理是零依赖纯 Node 脚本（`pnpm print-agent` → `scripts/print-agent/server.mjs`，ESM + `.mjs`），不经 tsx。
 
 ## 交付闸门
 
