@@ -18,6 +18,16 @@ const UNIT_ALIASES: Array<[RegExp, string]> = [
   [/度|°/g, "deg"],
 ];
 
+/**
+ * 尾部**无量纲计数词**：`40 个`、`3 本`、`5 次`。
+ *
+ * 学生答「40」、模型答「40 个」时旧逻辑判成不同（2026-12-04 实测假错题）。
+ * 这里**只收计数词**，不收量纲单位：
+ * 量纲（元/角/分/厘米/米/秒…）一旦剥掉，`5元` 与 `5角`、`14分` 与 `14秒` 都会判成相等
+ * （2026-12-04 评审抓到的 blocker）。带单位的换算由 UNIT_ALIASES 负责。
+ */
+const COUNT_WORDS = ["个", "本", "人", "次", "只", "张", "条", "棵", "支", "天", "岁", "倍", "位", "份", "道"];
+
 export function normalizeAnswer(input: string): string {
   let s = input.trim();
 
@@ -38,6 +48,20 @@ export function normalizeAnswer(input: string): string {
 
   // 去掉常见的尾巴：句号、分号（归一化后的半角 . 也算）
   s = s.replace(/[。；;.]+$/g, "");
+
+  // 去掉尾部量词：`40个` → `40`、`14厘米` → `14cm`（单位别名已先转过，这里兜中文量词）
+  let trimmed = true;
+  while (trimmed) {
+    trimmed = false;
+    for (const word of COUNT_WORDS) {
+      if (s.length <= word.length || !s.endsWith(word)) continue;
+      // 「200m/分」这类分母位置不剥（虽然这里只收计数词，仍留着防以后误加量纲词）
+      if (s.charAt(s.length - word.length - 1) === "/") continue;
+      s = s.slice(0, -word.length);
+      trimmed = true;
+      break;
+    }
+  }
 
   return s.toLowerCase();
 }
@@ -81,5 +105,27 @@ export function compareAnswers(student: string | null, solver: string | null): C
   if (pa.unit !== null && pb.unit !== null && pa.unit !== pb.unit) return "differ";
 
   const scale = Math.max(Math.abs(pa.value), Math.abs(pb.value), 1);
-  return Math.abs(pa.value - pb.value) <= REL_TOL * scale ? "equal" : "differ";
+  if (Math.abs(pa.value - pb.value) <= REL_TOL * scale) return "equal";
+
+  /*
+   * 精度对齐：一边是整数、另一边带多位小数时，按「学生写到几位就比到几位」判。
+   *
+   * 2026-12-04 实测：四盆水仙平均高度，学生答 14（对的），模型算成 14.075 厘米，
+   * 直接比数值就判成「不一致」→ 假错题。这里把两边都四舍五入到较粗的精度再比，
+   * 差必须小于该精度的一半（14 vs 14.075 → 0.075 < 0.5 ✓；3.4 vs 3.45 仍判不同）。
+   */
+  const precisionOf = (text: string): number => {
+    const normalized = normalizeAnswer(text);
+    const match = normalized.match(/^-?\d+(?:\.(\d+))?/);
+    return match?.[1]?.length ?? 0;
+  };
+  const precision = Math.min(precisionOf(student), precisionOf(solver));
+  const finest = Math.max(precisionOf(student), precisionOf(solver));
+  /*
+   * 只在「一边是整数、另一边有 2 位以上小数」时放宽：那是模型小数运算的尾巴
+   * （14 vs 14.075）。容差封顶 0.1，避免把 3 vs 3.4、12 vs 12.4 这类真错判成相同
+   * ——2026-12-04 评审实测过这两种误判。
+   */
+  if (precision > 0 || finest < 2) return "differ";
+  return Math.abs(pa.value - pb.value) < 0.1 ? "equal" : "differ";
 }

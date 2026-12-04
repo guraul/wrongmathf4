@@ -66,3 +66,37 @@ describe("答案比对", () => {
     expect(compareAnswers("13.00", "13.32")).toBe("differ");
   });
 });
+describe("量词与精度（2026-12-04 假错题回归）", () => {
+  it("学生写 40、模型写 40 个 → 相同", () => {
+    expect(compareAnswers("40", "40 个")).toBe("equal");
+    expect(compareAnswers("3", "3 本")).toBe("equal");
+    expect(compareAnswers("5", "5次")).toBe("equal");
+  });
+
+  it("学生答 14、模型给出 14.075 厘米 → 按学生精度判相同", () => {
+    expect(compareAnswers("14", "14.075 厘米")).toBe("equal");
+  });
+
+  it("真的不一样时仍然判不同", () => {
+    expect(compareAnswers("35", "50")).toBe("differ");
+    expect(compareAnswers("200", "400")).toBe("differ");
+    expect(compareAnswers("377", "384")).toBe("differ");
+    expect(compareAnswers("3.4", "3.45")).toBe("differ");
+  });
+
+  it("整数 vs 一位小数是真错，不能容差吞掉", () => {
+    expect(compareAnswers("3", "3.4")).toBe("differ");
+    expect(compareAnswers("12", "12.4")).toBe("differ");
+  });
+
+  it("量纲不同的答案不能判等（只剥计数词）", () => {
+    expect(compareAnswers("5元", "5角")).toBe("differ");
+    expect(compareAnswers("5分", "5角")).toBe("differ");
+    expect(compareAnswers("14分", "14秒")).toBe("differ");
+  });
+
+  it("分数不被精度规则吞掉", () => {
+    expect(compareAnswers("1/5", "1/4")).toBe("differ");
+    expect(compareAnswers("1/5", "1/5")).toBe("equal");
+  });
+});
