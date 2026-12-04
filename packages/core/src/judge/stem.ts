@@ -26,6 +26,18 @@ function sectionOf(originalNo: string): string {
   return originalNo.trim().slice(0, 1);
 }
 
+/**
+ * 小问组的父编号：去掉末尾的圈号。
+ *
+ * `二.2(2)①` → `二.2(2)`，`二.2(2)②` → `二.2(2)` —— 这两个才共用同一幅图。
+ * 返回 null 表示这题本身不是「带圈小问」，不参与图形继承：
+ * 2026-12-04 实测 `3.(6)`（题面无图）从 `3.(7)①` 继承了截图，孩子会看到无关的图。
+ */
+function subQuestionParent(originalNo: string): string | null {
+  const match = /^(.+?)[①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳]$/u.exec(originalNo.trim());
+  return match?.[1] ?? null;
+}
+
 export interface StemRepair {
   page: RawPage;
   /** 被补全的题号，便于在 evidence 里标注 */
@@ -66,17 +78,19 @@ export function repairStems(page: RawPage): StemRepair {
     return { ...q, stem: shared };
   });
 
-  // 图形继承：同大题、往前找最近一道有图的题
+  // 图形继承：只认同一个小问组（圈号前编号相同）、往前找最近一道有图的题
   const figuresInherited: string[] = [];
   const questions = stemRepaired.map((q: RawQuestion, index: number) => {
     if (q.figures.length > 0) return q;
     if (!MENTIONS_FIGURE.test(q.stem)) return q;
 
-    const section = sectionOf(q.originalNo);
+    const parent = subQuestionParent(q.originalNo);
+    if (parent === null) return q;
+
     for (let back = index - 1; back >= 0; back--) {
       const previous = stemRepaired[back];
       if (previous === undefined) break;
-      if (sectionOf(previous.originalNo) !== section) break;
+      if (subQuestionParent(previous.originalNo) !== parent) continue;
       if (previous.figures.length === 0) continue;
       figuresInherited.push(q.originalNo);
       return { ...q, figures: previous.figures };
