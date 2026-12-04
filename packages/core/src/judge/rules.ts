@@ -68,6 +68,17 @@ export function checkFigure(fig: Figure): RuleCheck {
       if (!(a > 0) || !(b > 0)) return { ok: false, reason: "弦图的直角边必须是正数" };
       return { ok: true };
     }
+    case "polygon": {
+      const count = fig.points.length;
+      if (count < 3 && fig.grid === null) return { ok: false, reason: "多边形至少要有 3 个顶点，或给出方格纸" };
+      if (count > 0 && count < 3) return { ok: false, reason: "多边形顶点不足 3 个" };
+      const outOfRange = [...fig.segments.flatMap((s) => [s.from, s.to]), ...fig.fills.flat()].some(
+        (index) => index >= count,
+      );
+      if (outOfRange) return { ok: false, reason: "多边形的线段或填充引用了不存在的顶点" };
+      if (fig.grid !== null && fig.grid.cell <= 0) return { ok: false, reason: "方格纸格子边长必须是正数" };
+      return { ok: true };
+    }
   }
 }
 

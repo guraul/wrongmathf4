@@ -308,6 +308,109 @@ function renderImage(fig: ImageFigure): string {
   return `<div class="figure figure-image-missing">${escapeHtml(label)}</div>`;
 }
 
+/**
+ * 平面几何图：按包围盒等比缩放到 300×260 内再画。
+ *
+ * y 轴翻转：模型按数学惯例给（y 向上），SVG 的 y 向下，这里统一换算，
+ * 否则图会上下颠倒。
+ */
+function renderPolygon(fig: Extract<Figure, { type: "polygon" }>): string {
+  const grid = fig.grid;
+  const xs = fig.points.map((point) => point.x);
+  const ys = fig.points.map((point) => point.y);
+  let minX = Math.min(...xs);
+  let maxX = Math.max(...xs);
+  let minY = Math.min(...ys);
+  let maxY = Math.max(...ys);
+  if (grid !== null) {
+    minX = Math.min(minX, 0);
+    minY = Math.min(minY, 0);
+    maxX = Math.max(maxX, grid.cols * grid.cell);
+    maxY = Math.max(maxY, grid.rows * grid.cell);
+  }
+  // 标注常在图形外侧（"高 20 m" 放在左边），不算进包围盒就会被裁掉
+  for (const text of fig.texts) {
+    const halfWidth = (text.text.length * 11) / 2;
+    minX = Math.min(minX, text.x - halfWidth);
+    maxX = Math.max(maxX, text.x + halfWidth);
+    minY = Math.min(minY, text.y - 11);
+    maxY = Math.max(maxY, text.y + 11);
+  }
+
+  const spanX = Math.max(maxX - minX, 1e-6);
+  const spanY = Math.max(maxY - minY, 1e-6);
+  const pad = 26;
+  const scale = Math.min(300 / spanX, 240 / spanY);
+  const width = spanX * scale + pad * 2;
+  const height = spanY * scale + pad * 2;
+  const sx = (x: number): number => pad + (x - minX) * scale;
+  const sy = (y: number): number => pad + (maxY - y) * scale;
+
+  const parts: string[] = [];
+
+  if (grid !== null) {
+    for (let col = 0; col <= grid.cols; col++) {
+      const x = sx(col * grid.cell);
+      parts.push(
+        `<line x1="${x.toFixed(2)}" y1="${sy(maxY).toFixed(2)}" x2="${x.toFixed(2)}" y2="${sy(0).toFixed(2)}" stroke="#c9d6e2" stroke-width="0.8"/>`,
+      );
+    }
+    for (let row = 0; row <= grid.rows; row++) {
+      const y = sy(row * grid.cell);
+      parts.push(
+        `<line x1="${sx(0).toFixed(2)}" y1="${y.toFixed(2)}" x2="${sx(grid.cols * grid.cell).toFixed(2)}" y2="${y.toFixed(2)}" stroke="#c9d6e2" stroke-width="0.8"/>`,
+      );
+    }
+  }
+
+  for (const polygon of fig.fills) {
+    const points = polygon.map((index) => fig.points[index]).filter((point) => point !== undefined);
+    if (points.length < 3) continue;
+    const d =
+      points
+        .map((point, i) => `${i === 0 ? "M" : "L"}${sx(point.x).toFixed(2)},${sy(point.y).toFixed(2)}`)
+        .join(" ") + " Z";
+    parts.push(`<path d="${d}" fill="#8fa9c4" fill-opacity="0.35" stroke="none"/>`);
+  }
+
+  if (fig.points.length >= 2) {
+    const outline = fig.points
+      .map((point, i) => `${i === 0 ? "M" : "L"}${sx(point.x).toFixed(2)},${sy(point.y).toFixed(2)}`)
+      .join(" ");
+    parts.push(
+      `<path d="${outline}${fig.closed ? " Z" : ""}" fill="none" stroke="#1b2b3a" stroke-width="1.6"/>`,
+    );
+  }
+
+  for (const segment of fig.segments) {
+    const from = fig.points[segment.from];
+    const to = fig.points[segment.to];
+    if (from === undefined || to === undefined) continue;
+    parts.push(
+      `<line x1="${sx(from.x).toFixed(2)}" y1="${sy(from.y).toFixed(2)}" x2="${sx(to.x).toFixed(2)}" y2="${sy(to.y).toFixed(2)}" stroke="#1b2b3a" stroke-width="1.4"${segment.dashed ? ' stroke-dasharray="5 4"' : ""}/>`,
+    );
+  }
+
+  const centerX = (minX + maxX) / 2;
+  const centerY = (minY + maxY) / 2;
+  for (const point of fig.points) {
+    if (point.label === "") continue;
+    const dx = point.x === centerX ? 0 : point.x > centerX ? 10 : -10;
+    const dy = point.y === centerY ? 0 : point.y > centerY ? -8 : 14;
+    parts.push(
+      `<text x="${(sx(point.x) + dx).toFixed(2)}" y="${(sy(point.y) + dy).toFixed(2)}" font-size="12" fill="#1b2b3a" text-anchor="middle">${escapeHtml(point.label)}</text>`,
+    );
+  }
+
+  for (const text of fig.texts) {
+    parts.push(
+      `<text x="${sx(text.x).toFixed(2)}" y="${sy(text.y).toFixed(2)}" font-size="11" fill="#1b2b3a" text-anchor="middle">${escapeHtml(text.text)}</text>`,
+    );
+  }
+
+  return `<svg class="figure figure-polygon" role="img" aria-label="几何图" width="${width.toFixed(2)}" height="${height.toFixed(2)}" viewBox="0 0 ${width.toFixed(2)} ${height.toFixed(2)}">${parts.join("")}</svg>`;
+}
+
 export function renderFigure(fig: Figure): string {
   switch (fig.type) {
     case "composite":
@@ -324,6 +427,8 @@ export function renderFigure(fig: Figure): string {
       return renderImage(fig);
     case "chord":
       return renderChord(fig);
+    case "polygon":
+      return renderPolygon(fig);
   }
 }
 

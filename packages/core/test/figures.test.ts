@@ -19,6 +19,57 @@ const division: Figure = { type: "division", dividend: 1000, divisor: 30, quotie
 const cards: Figure = { type: "cards", values: ["2", "4", "5"], picked: ["4"] };
 const table: Figure = { type: "unitTable", rows: [["6 平方千米", "6000000 平方米"]] };
 
+describe("多边形", () => {
+  const square = {
+    type: "polygon" as const,
+    closed: true,
+    unit: "cm",
+    points: [
+      { x: 0, y: 6, label: "A" },
+      { x: 6, y: 6, label: "D" },
+      { x: 6, y: 0, label: "C" },
+      { x: 0, y: 0, label: "B" },
+    ],
+    segments: [{ from: 3, to: 1, dashed: false }],
+    fills: [],
+    texts: [{ text: "6 厘米", x: 3, y: 6.6 }],
+    grid: null,
+  };
+
+  it("画出闭合轮廓、辅助线和顶点字母", () => {
+    const html = renderFigure(square);
+    expect(html).toContain("figure-polygon");
+    expect(html).toContain(">A<");
+    expect(html).toContain(">B<");
+    expect(html).toContain("6 厘米");
+    // 轮廓 1 条 + 辅助线 1 条
+    expect((html.match(/<path/g) ?? []).length).toBe(1);
+    expect((html.match(/<line/g) ?? []).length).toBe(1);
+  });
+
+  it("方格纸画出 cols×rows 网格线", () => {
+    const html = renderFigure({
+      ...square,
+      grid: { cell: 1, cols: 4, rows: 3 },
+    });
+    // 竖线 cols+1 条、横线 rows+1 条，外加 1 条辅助线
+    expect((html.match(/<line/g) ?? []).length).toBe(4 + 1 + 3 + 1 + 1);
+    expect(html).toContain("#c9d6e2");
+  });
+
+  it("填充区渲染成带透明度的路径", () => {
+    const html = renderFigure({ ...square, fills: [[0, 1, 2]] });
+    expect(html).toContain('fill-opacity="0.35"');
+  });
+
+  it("顶点不足 3 个或索引越界时规则拦下", () => {
+    expect(checkFigure({ ...square, points: square.points.slice(0, 2) }).ok).toBe(false);
+    expect(checkFigure({ ...square, segments: [{ from: 0, to: 9, dashed: false }] }).ok).toBe(false);
+    expect(checkFigure({ ...square, fills: [[0, 1, 99]] }).ok).toBe(false);
+    expect(checkFigure(square).ok).toBe(true);
+  });
+});
+
 describe("弦图", () => {
   it("按两条直角边画出外正方形、四个三角形和阴影内正方形", () => {
     const html = renderFigure({ type: "chord", legA: "8", legB: "6", unit: "cm" });

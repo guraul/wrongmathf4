@@ -12,6 +12,28 @@ import { Figure, QuestionKind } from "../schema.js";
  */
 const text = (fallback = "") => z.string().nullish().transform((v) => v ?? fallback);
 
+/**
+ * 图形列表的宽松解析：逐个校验，坏的那条丢掉，别连累整页。
+ *
+ * 2026-12-04 实测：模型给了一个只有 2 个顶点的 polygon，严格校验直接抛错，
+ * 整页转写失败——宁可少一张图，也不能让整页丢光。
+ */
+const figuresLoose = z
+  .array(z.unknown())
+  .nullish()
+  .transform((list) => {
+    const kept: Figure[] = [];
+    for (const raw of list ?? []) {
+      const parsed = Figure.safeParse(raw);
+      if (parsed.success) {
+        kept.push(parsed.data);
+        continue;
+      }
+      console.warn(`[vlm] 丢弃一个无法解析的图形：${JSON.stringify(raw).slice(0, 120)}`);
+    }
+    return kept;
+  });
+
 /** 老师的标记，外加一种"模型没给出这个字段"的读数 */
 export const RawMark = z.enum(["right", "wrong", "annotated", "none", "unread"]);
 export type RawMark = z.infer<typeof RawMark>;
@@ -21,7 +43,7 @@ export const RawQuestion = z.object({
   originalNo: text(),
   kind: QuestionKind,
   stem: text(),
-  figures: z.array(Figure).nullish().transform((v) => v ?? []),
+  figures: figuresLoose,
   /**
    * 老师在这道题旁画的符号：√ / × / 没有。
    * 模型没给这个字段时记 `unread`——「没读到」和「读到了没有标记」必须是两回事，
