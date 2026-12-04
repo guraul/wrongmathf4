@@ -62,6 +62,26 @@ describe("多边形", () => {
     expect(html).toContain('fill-opacity="0.35"');
   });
 
+  it("closed:false 且给了线段时只画线段，不按顶点顺序连轮廓", () => {
+    const html = renderFigure({
+      ...square,
+      closed: false,
+      segments: [
+        { from: 0, to: 1, dashed: false },
+        { from: 1, to: 2, dashed: false },
+        { from: 2, to: 3, dashed: false },
+        { from: 3, to: 0, dashed: false },
+      ],
+    });
+    expect((html.match(/<path/g) ?? []).length).toBe(0);
+    expect((html.match(/<line/g) ?? []).length).toBe(4);
+  });
+
+  it("closed:false 但一个线段都没给时退回画轮廓，避免整张图空白", () => {
+    const html = renderFigure({ ...square, closed: false, segments: [] });
+    expect((html.match(/<path/g) ?? []).length).toBe(1);
+  });
+
   it("顶点不足 3 个或索引越界时规则拦下", () => {
     expect(checkFigure({ ...square, points: square.points.slice(0, 2) }).ok).toBe(false);
     expect(checkFigure({ ...square, segments: [{ from: 0, to: 9, dashed: false }] }).ok).toBe(false);
