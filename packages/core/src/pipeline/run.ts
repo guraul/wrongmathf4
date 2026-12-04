@@ -5,11 +5,43 @@ import { transcribeWithConsensus } from "../judge/consensus.js";
 import { countRedVerifiedMarks, inspectMarks } from "../judge/ink.js";
 import { buildQuestions } from "../judge/pipeline.js";
 import { repairStems } from "../judge/stem.js";
+import { compareAnswers } from "../judge/answer.js";
 import { attachImageFigures } from "./images.js";
 import { upgradeTableFigures } from "../judge/tables.js";
 import { renderWorksheet, type RenderOptions } from "../render/html.js";
-import type { Question } from "../schema.js";
+import type { BatchMode, Question } from "../schema.js";
 import type { VlmClient } from "../vlm/client.js";
+
+/**
+ * 未批改模式最后一道闸：判错的题再让模型单独审一遍学生答案。
+ *
+ * 模型会稳定地把某道题算错（三次求解都是同一个错数），双解一致性拦不住。
+ * 这一步换个问法——「学生的答案对不对」——让它重新算一遍，常常就发现自己的错误。
+ * 只有明确判定 `correct === true` 的题翻回 right；判不出来的保持原判。
+ */
+async function adjudicateWrong(
+  questions: Question[],
+  client: VlmClient,
+  onProgress?: (message: string) => void,
+): Promise<void> {
+  for (const question of questions) {
+    if (question.verdict !== "wrong") continue;
+    if (question.studentAnswer === null || question.solverAnswer === null) continue;
+    try {
+      const correct = await client.judgeAnswer(question.stem, question.studentAnswer);
+      if (correct === true) {
+        question.verdict = "right";
+        question.confidence = 0.7;
+        question.evidence = { ...question.evidence, reason: "未批改卷：复核后确认学生答案正确，不列入错题" };
+        onProgress?.(`  ${question.originalNo}：复核判定学生答对，移出错题`);
+      }
+    } catch (error) {
+      onProgress?.(
+        `  ${question.originalNo}：复核失败（${error instanceof Error ? error.message.slice(0, 30) : "未知错误"}），按原判处理`,
+      );
+    }
+  }
+}
 
 /**
  * 一页的完整链路：预处理 → 两轮投票转写 → 独立求解 → 三票判定。
@@ -17,7 +49,11 @@ import type { VlmClient } from "../vlm/client.js";
  */
 
 export interface RunPageOptions {
-  /** 进度回调，写日 visible 日志用 */
+  /** 批次模式：graded = 老师已批改（默认）；ungraded = 学生做完未批改，系统自己判 */
+  mode?: BatchMode;
+  /** 仲裁（复核学生答案）用的模型客户端；不传就用主模型 */
+  adjudicator?: VlmClient;
+  /** 进度回调，用于写处理日志 */
   onProgress?: (message: string) => void;
 }
 
@@ -26,10 +62,11 @@ export async function runPage(
   client: VlmClient,
   opts: RunPageOptions = {},
 ): Promise<Question[]> {
+  const mode: BatchMode = opts.mode ?? "graded";
   const prepared = await prepareForModel(imagePath);
   const dataUrl = `data:image/png;base64,${prepared.buffer.toString("base64")}`;
 
-  const consensus = await transcribeWithConsensus(() => client.transcribe(dataUrl), {
+  const consensus = await transcribeWithConsensus(() => client.transcribe(dataUrl, mode), {
     onRun: (index, page) => opts.onProgress?.(`第 ${index} 轮转写：${page.questions.length} 题`),
   });
   const repaired = repairStems(consensus.page);
@@ -41,7 +78,26 @@ export async function runPage(
   }
   opts.onProgress?.(`采用 ${consensus.runs} 轮投票结果，共 ${repaired.page.questions.length} 题`);
 
-  const solver = await client.solve(repaired.page.questions);
+  let solver = await client.solve(repaired.page.questions);
+
+  /*
+   * 未批改卷没有老师的红叉兜底，全部判错都压在模型自己解出来的答案上。
+   * 模型算错一次就会把做对的题判成错题（2026-12-04 实测：三.2 学生 119.2 是对的，
+   * 求解算成 86.6 → 假错题）。所以这里多解一遍，两次不一致的题一律不给答案，
+   * 让判定落到 unknown——宁可漏一道，不冤枉孩子。
+   */
+  if (mode === "ungraded") {
+    const second = await client.solve(repaired.page.questions);
+    let dropped = 0;
+    for (const [key, answer] of solver) {
+      const other = second.get(key) ?? null;
+      if (other === null || compareAnswers(answer, other) !== "equal") {
+        solver.delete(key);
+        dropped += 1;
+      }
+    }
+    if (dropped > 0) opts.onProgress?.(`未批改卷：${dropped} 道题的两次求解对不上，这批不判对错`);
+  }
 
   // 批改符号的墨迹体检：只记录不判定（框和颜色都不能作为否定证据，见 ink.ts 顶部说明）
   const img = await loadImage(imagePath);
@@ -67,7 +123,14 @@ export async function runPage(
     solver,
     foundClusters,
     redVerifiedMarks,
+    mode,
   });
+
+  if (mode === "ungraded") {
+    await adjudicateWrong(judged, opts.adjudicator ?? client, opts.onProgress);
+    const wrong = judged.filter((q) => q.verdict === "wrong").length;
+    opts.onProgress?.(`未批改卷：系统自行批改，判出 ${wrong} 道错题`);
+  }
 
   // 题干说"下表"却退化成截图的，先抽回成结构化表格；失败保留原图，不影响渲染
   const withTables = await upgradeTableFigures(

@@ -154,6 +154,34 @@ export function createClient(
   return { client, label: `${resolved.value.preset.label}（${resolved.value.preset.model}）` };
 }
 
+/**
+ * 仲裁模型：未批改模式里复核学生答案用**另一个模型**。
+ *
+ * 同一个模型自己算错了，再问一遍多半还是那个错数（2026-12-04 实测：
+ * deepseek-v4.1-flash 三次都给出 86.6，正确值 119.2）。换个模型交叉验证才有效。
+ * 默认 `hy4-flash`（opencode go 上还有这个模型），可用 WM_ADJUDICATOR_MODEL 覆盖；
+ * 当前提供方没有这个模型时退回主模型（不报错，只是少一层交叉验证）。
+ */
+export function createAdjudicator(): { client: VlmClient; label: string } | null {
+  loadEnvFromCandidates();
+  const resolved = resolveProvider();
+  if (!resolved.ok) return null;
+  const preset = resolved.value.preset;
+  const model = process.env.WM_ADJUDICATOR_MODEL?.trim() || (preset.id === "opencode-go" ? "hy4-flash" : "");
+  if (model === "" || model === preset.model) return null;
+
+  return {
+    client: new VlmClient({
+      apiKey: resolved.value.apiKey,
+      provider: preset.id,
+      model,
+      maxTokens: 8_000,
+      timeoutMs: 180_000,
+    }),
+    label: model,
+  };
+}
+
 async function processBatch(id: string): Promise<void> {
   const record = await getBatch(id);
   if (record === null) return;
@@ -173,6 +201,10 @@ async function processBatch(id: string): Promise<void> {
   push(record, `使用 ${label}`);
   await saveBatch(record);
 
+  // 未批改模式：仲裁换一个模型，别让主模型自己确认自己算错的数
+  const adjudicator = record.mode === "ungraded" ? createAdjudicator() : null;
+  if (adjudicator !== null) push(record, `仲裁模型：${adjudicator.label}`);
+
   const allWrong: BatchRecord["wrong"] = [];
 
   for (const [index, page] of record.pages.entries()) {
@@ -182,6 +214,8 @@ async function processBatch(id: string): Promise<void> {
 
     try {
       const questions = await runPage(join(batchDir(id), "images", page.file), client, {
+        mode: record.mode ?? "graded",
+        adjudicator: record.mode === "ungraded" ? adjudicator?.client : undefined,
         onProgress: (message) => push(record, `  页 ${index + 1}：${message}`),
       });
 

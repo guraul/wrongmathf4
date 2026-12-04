@@ -40,6 +40,8 @@ export default function Home() {
     return () => clearInterval(timer);
   }, [refresh]);
 
+  const [mode, setMode] = useState<"graded" | "ungraded">("graded");
+
   async function upload(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const input = event.currentTarget.elements.namedItem("images") as HTMLInputElement | null;
@@ -53,6 +55,7 @@ export default function Home() {
     setMessage("");
 
     const form = new FormData();
+    form.append("mode", mode);
     for (const file of Array.from(files)) form.append("images", file);
 
     try {
@@ -74,6 +77,29 @@ export default function Home() {
       <p style={styles.lead}>上传作业照片，自动挑出老师打了叉的题，生成可打印的重做卷。</p>
 
       <form onSubmit={upload} style={{ ...styles.card, ...styles.row }}>
+        <fieldset style={{ border: "none", margin: 0, padding: 0, display: "flex", gap: 16, width: "100%" }}>
+          <legend style={{ ...styles.muted, width: "100%", marginBottom: 6 }}>卷子类型</legend>
+          <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 14 }}>
+            <input
+              type="radio"
+              name="mode"
+              value="graded"
+              checked={mode === "graded"}
+              onChange={() => setMode("graded")}
+            />
+            老师已批改（找红叉错题）
+          </label>
+          <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 14 }}>
+            <input
+              type="radio"
+              name="mode"
+              value="ungraded"
+              checked={mode === "ungraded"}
+              onChange={() => setMode("ungraded")}
+            />
+            未批改（系统先批改再找错题）
+          </label>
+        </fieldset>
         <input name="images" type="file" accept="image/*" multiple />
         <button type="submit" style={styles.button} disabled={uploading}>
           {uploading ? "上传中…" : "开始处理"}

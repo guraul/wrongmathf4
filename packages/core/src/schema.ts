@@ -31,6 +31,10 @@ export const TeacherMark = z.enum(["right", "wrong", "annotated", "none"]);
 /** unknown 按 wrong 处理（宁可多报），由判定层保证。 */
 export const Verdict = z.enum(["wrong", "right", "unknown"]);
 
+/** 批次模式：老师已批改 / 学生做完未批改（需要系统自己判） */
+export const BatchMode = z.enum(["graded", "ungraded"]);
+export type BatchMode = z.infer<typeof BatchMode>;
+
 export const BatchStatus = z.enum(["queued", "running", "done", "failed"]);
 
 // ---------- 图形参数 ----------

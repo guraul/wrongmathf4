@@ -20,10 +20,15 @@ import type { Animation, Explanation, Question } from "@wrongmath/core";
 
 export type WrongItem = Question;
 
+/** 批次模式：graded = 老师已批改；ungraded = 学生做完未批改，系统自己判 */
+export type BatchMode = "graded" | "ungraded";
+
 export interface BatchRecord {
   id: string;
   createdAt: string;
   status: Status;
+  /** 缺省 graded（老批次没有这个字段） */
+  mode?: BatchMode;
   pages: PageRecord[];
   wrong: WrongItem[];
   /** 每道错题的讲解，与 wrong 同序（生成失败的位置为 null）；只在网页看，不打印 */
@@ -113,7 +118,10 @@ function recordPath(id: string): string {
   return join(batchDir(id), "batch.json");
 }
 
-export async function createBatch(files: Array<{ name: string; buffer: Buffer }>): Promise<BatchRecord> {
+export async function createBatch(
+  files: Array<{ name: string; buffer: Buffer }>,
+  mode: BatchMode = "graded",
+): Promise<BatchRecord> {
   const id = new Date().toISOString().replace(/[-:T]/g, "").slice(0, 14) + "-" + Math.random().toString(36).slice(2, 6);
   const dir = batchDir(id);
 
@@ -130,9 +138,13 @@ export async function createBatch(files: Array<{ name: string; buffer: Buffer }>
     id,
     createdAt: new Date().toISOString(),
     status: "queued",
+    mode,
     pages,
     wrong: [],
-    log: [`创建批次，共 ${pages.length} 页`],
+    log: [
+      `创建批次，共 ${pages.length} 页`,
+      mode === "ungraded" ? "模式：未批改卷（系统先自动批改）" : "模式：老师已批改（找红叉错题）",
+    ],
   };
 
   await saveBatch(record);

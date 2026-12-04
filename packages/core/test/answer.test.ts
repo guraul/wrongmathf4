@@ -100,3 +100,29 @@ describe("量词与精度（2026-12-04 假错题回归）", () => {
     expect(compareAnswers("1/5", "1/5")).toBe("equal");
   });
 });
+describe("学生写了计算过程（未批改卷常见）", () => {
+  it("算式写满横线、最后一句是答句时按末项比对", () => {
+    expect(compareAnswers("163×2+90×3=596 分，596÷5=119.2 分", "119.2 分")).toBe("equal");
+    expect(compareAnswers("(60×16+25×4)-(20×45)=160 元", "160 元")).toBe("equal");
+    expect(compareAnswers("98+(4+0+1+3)=106 步，100×0.6=60 米", "60 米")).toBe("equal");
+  });
+
+  it("末项不同仍然判错", () => {
+    expect(compareAnswers("答：940 平方厘米", "840 平方厘米")).toBe("differ");
+  });
+
+  it("没写过程时不做末项兜底（5元 ≠ 5角、两个空 ≠ 一个答案）", () => {
+    expect(compareAnswers("5元", "5角")).toBe("differ");
+    expect(compareAnswers("12；2", "(1) 18 平方厘米")).toBe("differ");
+  });
+});
+describe("一题多空（未批改卷常见）", () => {
+  it("按「；」逐空比对", () => {
+    expect(compareAnswers("18；2", "18 平方厘米；2 厘米")).toBe("equal");
+    expect(compareAnswers("12；2", "18 平方厘米；2 厘米")).toBe("differ");
+  });
+
+  it("空的个数不一致判不同", () => {
+    expect(compareAnswers("18；2", "18 平方厘米")).toBe("differ");
+  });
+});

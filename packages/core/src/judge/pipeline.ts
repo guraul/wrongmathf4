@@ -1,9 +1,11 @@
-import type { Question, TeacherMark } from "../schema.js";
+import type { BatchMode, Question, TeacherMark } from "../schema.js";
 import type { RawPage, RawQuestion } from "../vlm/parse.js";
 import { checkFigures } from "./rules.js";
 import { applyClusterAgreement, decide } from "./verdict.js";
 
 export interface BuildInput {
+  /** 批次模式：ungraded 时不用红笔证据，直接按「独立求解 vs 学生作答」判 */
+  mode?: BatchMode;
   page: RawPage;
   /** 独立求解结果，键是 originalNo */
   solver: Map<string, string>;
@@ -75,10 +77,15 @@ export function buildQuestions(input: BuildInput): BuildResult {
     //    黑笔卷是 0 簇 / 6 个标记；红章页眉只会带进零星几簇，够不到这个比例。
     // 一个标记都没声称时直接关闸：否则 foundClusters >= claimedMarks(0) 恒真，
     // 黑笔卷上只要有零星红印就会让求解兜底把整页判错。
+    /*
+     * 未批改卷（ungraded）：整页本来就没有红笔，红笔门槛永远不满足，
+     * 只能靠「独立求解 vs 学生作答」判对错——这正是这个模式的全部意义。
+     */
     const canPromoteBySolver =
-      claimedMarks > 0 &&
-      ((input.redVerifiedMarks ?? 0) > 0 ||
-        (input.foundClusters > 0 && input.foundClusters >= claimedMarks));
+      input.mode === "ungraded" ||
+      (claimedMarks > 0 &&
+        ((input.redVerifiedMarks ?? 0) > 0 ||
+          (input.foundClusters > 0 && input.foundClusters >= claimedMarks)));
     const built = toQuestion(q, i + 1, solverAnswer, canPromoteBySolver);
 
     if (built.verdict === "unknown") return built;
