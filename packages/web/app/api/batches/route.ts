@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 
-import { createBatch, listBatches } from "../../../lib/store";
+import { createBatch, listBatches, type BatchMode } from "../../../lib/store";
 import { ensureRecovered, enqueue } from "../../../lib/worker";
 
 export const runtime = "nodejs";
@@ -35,7 +35,9 @@ export async function POST(request: Request) {
     files.map(async (file) => ({ name: file.name, buffer: Buffer.from(await file.arrayBuffer()) })),
   );
 
-  const batch = await createBatch(images);
+  const rawMode = form.get("mode");
+  const mode: BatchMode = rawMode === "ungraded" ? "ungraded" : "graded";
+  const batch = await createBatch(images, mode);
   enqueue(batch.id);
 
   return NextResponse.json({ id: batch.id }, { status: 201 });

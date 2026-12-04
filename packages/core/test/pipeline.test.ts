@@ -85,6 +85,36 @@ describe("拼装题目", () => {
     expect(wrongQuestions(built.questions).map((q) => q.originalNo)).toEqual(["一（2）", "二.1"]);
   });
 
+  it("未批改卷（ungraded）：没有红笔也能按求解判错", () => {
+    const ungraded = buildQuestions({ page, solver, foundClusters: 0, redVerifiedMarks: 0, mode: "ungraded" });
+    const q = ungraded.questions[1];
+    expect(q?.verdict).toBe("wrong");
+    expect(q?.evidence.reason).toBe("独立求解与作答不一致");
+    expect(wrongQuestions(ungraded.questions).map((q) => q.originalNo)).toEqual(["一（2）", "二.1"]);
+  });
+
+  it("未批改卷：学生答对时判对，不进错题集", () => {
+    const ungraded = buildQuestions({
+      page,
+      solver: new Map([["二.1", "ha"]]),
+      foundClusters: 0,
+      redVerifiedMarks: 0,
+      mode: "ungraded",
+    });
+    expect(ungraded.questions[1]?.verdict).toBe("right");
+  });
+
+  it("未批改卷：求解没有答案时仍判 unknown", () => {
+    const ungraded = buildQuestions({
+      page,
+      solver: new Map(),
+      foundClusters: 0,
+      redVerifiedMarks: 0,
+      mode: "ungraded",
+    });
+    expect(ungraded.questions[1]?.verdict).toBe("unknown");
+  });
+
   it("模型声称 0 个标记时，再多的红簇也不开闸", () => {
     const unmarked = RawPage.parse({
       questions: [

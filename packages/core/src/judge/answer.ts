@@ -84,11 +84,51 @@ export function parseAnswer(input: string): ParsedAnswer {
 
 export type CompareResult = "equal" | "differ" | "unknown";
 
+/**
+ * 一段「算式 + 答句」里最后出现的数（小学生把最终答案写在最后）。
+ *
+ * 单位别名会带数字（厘米 → cm2），抽数字前必须摘掉，否则 cm2 里的 2 会被当成答案。
+ */
+function lastNumberIn(text: string): number | null {
+  const cleaned = normalizeAnswer(text)
+    .replace(/cm2|dm2|km2|m2|ha|deg/g, "")
+    .replace(/[，,、；;。]/g, " ");
+  const numbers = [...cleaned.matchAll(/-?\d+(?:\.\d+)?/g)]
+    .map((match) => Number(match[0]))
+    .filter((value) => Number.isFinite(value));
+  return numbers.length === 0 ? null : (numbers[numbers.length - 1] as number);
+}
+
+/** 学生是不是把过程写出来了（算式或「答：」），这种情况才做末项兜底 */
+function looksLikeWork(text: string): boolean {
+  return /[=×÷＋✕]|答[:：]/.test(text);
+}
+
 /** 数值容差：允许 0.1% 的差（四舍五入到两位的答案会落到这个范围里）。 */
 const REL_TOL = 1e-3;
 
 export function compareAnswers(student: string | null, solver: string | null): CompareResult {
   if (student === null || solver === null) return "unknown";
+
+  /*
+   * 一题多空：学生写「18；2」、求解答「18 平方厘米；2 厘米」。
+   * 整串比永远不等，按「；」拆开逐空比；空的个数不一致说明转写有问题，判不同。
+   */
+  const splitBlanks = (text: string): string[] =>
+    text
+      .split(/[；;]/)
+      .map((part) => part.trim())
+      .filter((part) => part !== "");
+  const studentBlanks = splitBlanks(student);
+  const solverBlanks = splitBlanks(solver);
+  if (studentBlanks.length > 1 || solverBlanks.length > 1) {
+    if (studentBlanks.length !== solverBlanks.length) return "differ";
+    let allEqual = true;
+    for (let index = 0; index < studentBlanks.length; index += 1) {
+      if (compareAnswers(studentBlanks[index] ?? "", solverBlanks[index] ?? "") !== "equal") allEqual = false;
+    }
+    if (allEqual) return "equal";
+  }
 
   const a = normalizeAnswer(student);
   const b = normalizeAnswer(solver);
@@ -98,8 +138,24 @@ export function compareAnswers(student: string | null, solver: string | null): C
   const pa = parseAnswer(student);
   const pb = parseAnswer(solver);
 
-  // 有一边解析不出数字，退化成语义字符串比较
-  if (pa.value === null || pb.value === null) return "differ";
+  /*
+   * 学生把算式和答句一股脑写在横线上时（未批改卷尤其常见），整段字符串永远对不上：
+   * 「163×2+90×3=596 分，596÷5=119.2 分」 vs 求解答案「119.2 分」。
+   * 小学生「答：」后面那个数才是最终答案，所以取两边数字序列的**末项**比一次。
+   * 只在至少一边不是「数值+单位」时启用，纯数值走下面的单位/精度规则（否则 5元=5角）。
+   */
+  if (pa.value === null || pb.value === null) {
+    // 只有「学生写了过程」才兜底；纯数值/纯单位对不上时不能猜（5元 ≠ 5角）
+    if (looksLikeWork(student) || looksLikeWork(solver)) {
+      const studentFinal = lastNumberIn(student);
+      const solverFinal = pb.value ?? lastNumberIn(solver);
+      if (studentFinal !== null && solverFinal !== null) {
+        const scale = Math.max(Math.abs(studentFinal), Math.abs(solverFinal), 1);
+        if (Math.abs(studentFinal - solverFinal) <= Math.max(1e-3 * scale, 0.001)) return "equal";
+      }
+    }
+    return "differ";
+  }
 
   // 单位不一致（且两边都写了单位）直接判不同
   if (pa.unit !== null && pb.unit !== null && pa.unit !== pb.unit) return "differ";

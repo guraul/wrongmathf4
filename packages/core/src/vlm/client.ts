@@ -1,6 +1,7 @@
 import { RawPage, SolverOutput, type RawQuestion } from "./parse.js";
+import type { BatchMode } from "../schema.js";
 import { PROVIDERS, type ProviderId } from "./providers.js";
-import { TRANSCRIBE_SYSTEM, TRANSCRIBE_USER, solveSystem, solveUser } from "./prompt.js";
+import { TRANSCRIBE_SYSTEM, TRANSCRIBE_USER, TRANSCRIBE_USER_UNGRADED, solveSystem, solveUser } from "./prompt.js";
 
 export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
@@ -177,13 +178,15 @@ export class VlmClient {
     return this.complete(messages);
   }
 
-  async transcribe(imageDataUrl: string): Promise<RawPage> {
+  async transcribe(imageDataUrl: string, mode: BatchMode = "graded"): Promise<RawPage> {
+    // 未批改卷上没有红笔，提示词要明确禁止编造勾叉，否则模型会顺着"找错题"的预期幻觉标记
+    const userText = mode === "ungraded" ? `${TRANSCRIBE_USER}\n${TRANSCRIBE_USER_UNGRADED}` : TRANSCRIBE_USER;
     const text = await this.complete([
       { role: "system", content: TRANSCRIBE_SYSTEM },
       {
         role: "user",
         content: [
-          { type: "text", text: TRANSCRIBE_USER },
+          { type: "text", text: userText },
           // detail: original 是必须的：low 会把图压到 512×512，小字全糊
           { type: "image_url", image_url: { url: imageDataUrl, detail: "original" } },
         ],
@@ -225,6 +228,40 @@ export class VlmClient {
     } catch {
       // 解析不出来就当没通过：宁可缺图也不贴错图
       return false;
+    }
+  }
+
+  /**
+   * 复核学生的答案对不对（只有未批改模式用）。
+   *
+   * 未批改卷没有老师的红叉，判错全靠模型自己算。模型会稳定地算错同一道题
+   * （2026-12-04 实测：三次求解都说 86.6，正确答案 119.2），所以判错之后
+   * 再让它单独审一遍学生的答案——这次只判断「学生写的这个数对不对」，
+   * 重新算一遍往往就发现了自己的算术错误。
+   */
+  async judgeAnswer(stem: string, studentAnswer: string): Promise<boolean | null> {
+    const text = await this.complete([
+      {
+        role: "system",
+        content:
+          "你是小学数学老师，负责批改一道题。请自己把题目完整算一遍，再判断学生写的答案对不对" +
+          "（单位、格式差异不算错，只要数值对）。只输出 JSON：" +
+          '{"correct": true|false, "correctAnswer": "你算出的正确答案", "reason": "一句话"}',
+      },
+      {
+        role: "user",
+        // 故意不给模型自己上一次的答案：给出来它就会锚定自己算错的数，
+        // 复核等于自我确认（2026-12-04 实测：锚定版本三次都说 86.6，正确答案 119.2）
+        content: [{ type: "text", text: `题目：${stem}\n\n学生答案：${studentAnswer}\n\n学生的答案对不对？` }],
+      },
+    ]);
+    try {
+      const parsed = extractJson(text) as { correct?: unknown };
+      if (parsed.correct === true) return true;
+      if (parsed.correct === false) return false;
+      return null;
+    } catch {
+      return null;
     }
   }
 
