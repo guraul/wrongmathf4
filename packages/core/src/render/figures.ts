@@ -316,6 +316,10 @@ function renderImage(fig: ImageFigure): string {
  */
 function renderPolygon(fig: Extract<Figure, { type: "polygon" }>): string {
   const grid = fig.grid;
+  // 没顶点也没格子 = 没有任何可画的东西。静默出空白图最糟：孩子会以为图印丢了
+  if (fig.points.length === 0 && grid === null) {
+    return `<div class="figure figure-image-missing">图略：图形参数为空</div>`;
+  }
   const xs = fig.points.map((point) => point.x);
   const ys = fig.points.map((point) => point.y);
   let minX = Math.min(...xs);

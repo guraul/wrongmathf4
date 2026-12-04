@@ -426,12 +426,16 @@ async function measureFigure(doc: Doc, figure: Figure, maxWidth: number): Promis
     }
     case "polygon": {
       const grid = figure.grid;
+      if (figure.points.length === 0 && grid === null) return 20;
       const xs = figure.points.map((point) => point.x);
       const ys = figure.points.map((point) => point.y);
       const textXs = figure.texts.flatMap((t) => [t.x - t.text.length * 4.5, t.x + t.text.length * 4.5]);
       const textYs = figure.texts.flatMap((t) => [t.y - 10, t.y + 10]);
-      const spanX = Math.max(Math.max(...xs, ...textXs) - Math.min(...xs, ...textXs), grid === null ? 1e-6 : grid.cols * grid.cell);
-      const spanY = Math.max(Math.max(...ys, ...textYs) - Math.min(...ys, ...textYs), grid === null ? 1e-6 : grid.rows * grid.cell);
+      // 与 drawPolygon 同一口径：有格子时把 0 与格子边界一起并进包围盒
+      const allXs = grid === null ? [...xs, ...textXs] : [...xs, ...textXs, 0, grid.cols * grid.cell];
+      const allYs = grid === null ? [...ys, ...textYs] : [...ys, ...textYs, 0, grid.rows * grid.cell];
+      const spanX = Math.max(Math.max(...allXs) - Math.min(...allXs), 1e-6);
+      const spanY = Math.max(Math.max(...allYs) - Math.min(...allYs), 1e-6);
       const scale = Math.min((Math.min(maxWidth, 300) - 36) / spanX, 240 / spanY);
       return spanY * scale + 36 + 6;
     }
@@ -455,6 +459,10 @@ async function measureFigure(doc: Doc, figure: Figure, maxWidth: number): Promis
 /** 平面几何图：与 SVG 版同一套坐标换算，保证打印件和网页一致 */
 function drawPolygon(doc: Doc, fig: Extract<Figure, { type: "polygon" }>, x: number, y: number, maxWidth: number): number {
   const grid = fig.grid;
+  if (fig.points.length === 0 && grid === null) {
+    doc.fillColor(MUTED).fontSize(10).text("图略：图形参数为空", x, y);
+    return y + 20;
+  }
   const xs = fig.points.map((point) => point.x);
   const ys = fig.points.map((point) => point.y);
   let minX = Math.min(...xs);
