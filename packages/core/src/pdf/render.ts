@@ -542,7 +542,8 @@ function drawPolygon(
   if (grid !== null) {
     doc.lineWidth(0.4).strokeColor(LINE);
     for (let col = 0; col <= grid.cols; col++) {
-      doc.moveTo(sx(col * grid.cell), sy(maxY)).lineTo(sx(col * grid.cell), sy(0)).stroke();
+      // 竖线只画到格子顶边：maxY 会被上方标注撑大，用它会让竖线冒出格子
+      doc.moveTo(sx(col * grid.cell), sy(grid.rows * grid.cell)).lineTo(sx(col * grid.cell), sy(0)).stroke();
     }
     for (let row = 0; row <= grid.rows; row++) {
       doc.moveTo(sx(0), sy(row * grid.cell)).lineTo(sx(grid.cols * grid.cell), sy(row * grid.cell)).stroke();

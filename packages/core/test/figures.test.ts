@@ -331,3 +331,31 @@ describe("接进复刻卷", () => {
     expect(html).toContain('<span class="no">1.</span>');
   });
 });
+describe("方格纸", () => {
+  const withTopLabel = {
+    points: [],
+    closed: false,
+    segments: [],
+    fills: [],
+    texts: [{ text: "1dm", x: 0, y: 7.4 }],
+    grid: { cell: 1, cols: 12, rows: 7 },
+    unit: "dm",
+  };
+
+  it("上方有标注时，竖线不能冒出格子顶边", () => {
+    const html = renderFigure({ type: "polygon", ...withTopLabel });
+    const lines = [...html.matchAll(/<line x1="([\d.]+)" y1="([\d.]+)" x2="([\d.]+)" y2="([\d.]+)"/g)].map((m) => ({
+      x1: Number(m[1]),
+      y1: Number(m[2]),
+      x2: Number(m[3]),
+      y2: Number(m[4]),
+    }));
+    const horizontals = lines.filter((line) => line.y1 === line.y2);
+    const verticals = lines.filter((line) => line.x1 === line.x2);
+    expect(horizontals.length).toBe(8);
+    expect(verticals.length).toBe(13);
+    const gridTop = Math.min(...horizontals.map((line) => line.y1));
+    // 竖线起点必须与最上面那条横线同高，不能跑到标注那一行更上面
+    for (const vertical of verticals) expect(Math.min(vertical.y1, vertical.y2)).toBe(gridTop);
+  });
+});
