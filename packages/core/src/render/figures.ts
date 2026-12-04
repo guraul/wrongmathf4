@@ -381,10 +381,12 @@ function renderPolygon(fig: Extract<Figure, { type: "polygon" }>): string {
   const parts: string[] = [];
 
   if (grid !== null) {
+    // 竖线只画到格子顶边：maxY 会被上方标注（"1dm"）撑大，用它会让竖线冒出格子
+    const gridTop = grid.rows * grid.cell;
     for (let col = 0; col <= grid.cols; col++) {
       const x = sx(col * grid.cell);
       parts.push(
-        `<line x1="${x.toFixed(2)}" y1="${sy(maxY).toFixed(2)}" x2="${x.toFixed(2)}" y2="${sy(0).toFixed(2)}" stroke="#c9d6e2" stroke-width="0.8"/>`,
+        `<line x1="${x.toFixed(2)}" y1="${sy(gridTop).toFixed(2)}" x2="${x.toFixed(2)}" y2="${sy(0).toFixed(2)}" stroke="#c9d6e2" stroke-width="0.8"/>`,
       );
     }
     for (let row = 0; row <= grid.rows; row++) {
