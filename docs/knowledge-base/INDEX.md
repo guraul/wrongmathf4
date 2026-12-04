@@ -1,7 +1,7 @@
 # INDEX.md — 项目知识库索引总览
 
-> 最后更新: 2026-12-03 | commit: `51646e6`
-> 覆盖路径: `package.json`, `pnpm-workspace.yaml`, `.dsh/pipeline.json`, `packages/core/src/index.ts`, `packages/core/src/ingest/pixels.ts`, `packages/core/src/judge/verdict.ts`, `packages/core/src/render/html.ts`, `packages/core/src/render/figures.ts`, `packages/core/src/vlm/client.ts`, `packages/web/app/page.tsx`
+> 最后更新: 2026-12-04 | commit: `2e5a5e5`
+> 覆盖路径: `package.json`, `pnpm-workspace.yaml`, `.dsh/pipeline.json`, `packages/core/src/index.ts`, `packages/core/src/explain/**`, `packages/core/src/anim/**`, `packages/core/src/judge/**`, `packages/core/src/render/**`, `packages/core/src/vlm/client.ts`, `packages/web/app/**`
 
 ## 使用说明
 
@@ -35,6 +35,8 @@
 | 多轮投票与三票判定（含红圈/划线语义复核） | 现行（`packages/core/src/judge/`） |
 | 图表分级渲染（table/chord 画出来，复杂图裁原图） | 现行（`packages/core/src/render/`） |
 | HTML 复刻渲染 | 现行（`packages/core/src/render/`） |
+| 错题讲解（家长版答案页四段 + 追问对话） | 现行（`packages/core/src/explain/`、`packages/web/app/batches/`） |
+| 讲解动画（按题生成、点开才生成、可播放） | 现行（`packages/core/src/anim/`） |
 | 上传 / 列表 / 错题清单 / 下载界面 | 现行（`packages/web/app/`） |
 
 ## 技术栈
@@ -53,7 +55,7 @@
 
 ```
 wrongmathf4/
-├── package.json              # 根脚本：test / test:watch / typecheck / dev / build / start / mask / judge / render
+├── package.json              # 根脚本：test / test:watch / typecheck / dev / build / start / mask / judge / render / print-agent
 ├── pnpm-workspace.yaml       # 工作区定义 + 构建白名单（allowBuilds）
 ├── tsconfig.base.json        # 共享编译选项
 ├── vitest.config.ts          # 测试入口（packages/*/test）
@@ -76,10 +78,12 @@ wrongmathf4/
 
 | 模块 | 位置 | 职责 |
 |---|---|---|
-| 契约 | `packages/core/src/schema.ts` | 四类数据的 zod 定义与类型导出 |
+| 契约 | `packages/core/src/schema.ts` | 五类数据的 zod 定义与类型导出 |
 | 图像输入 | `packages/core/src/ingest/` | 摆正、放大、红笔掩膜 |
-| 识别 | `packages/core/src/vlm/` | 图片 → 结构化题目（两轮：转写 / 独立求解） |
-| 判定 | `packages/core/src/judge/` | 三票收敛、圈注语义复核、答案比对、掩膜聚类与对账 |
+| 识别 | `packages/core/src/vlm/` | 图片 → 结构化题目（两轮：转写 / 独立求解）；`chat()` 供讲解/追问复用 |
+| 判定 | `packages/core/src/judge/` | 三票收敛、圈注语义复核、答案比对、掩膜聚类与对账、表格抽回 |
+| 讲解 | `packages/core/src/explain/` | 家长版答案页四段讲解的提示词与生成 |
+| 动画 | `packages/core/src/anim/` | 讲解动画分镜 schema / 提示词 / 生成 + 弦图参数化模板 |
 | 渲染 | `packages/core/src/render/` | 结构化数据 → HTML |
 | 图形 | `packages/core/src/render/figures.ts` | 参数 → SVG；`table` 出 HTML 表格，`image` 内联裁图 |
 | 接口 | `packages/web/app/api/` | 上传、查询、下载 |
@@ -95,6 +99,7 @@ wrongmathf4/
 | 离线复算判定 | `pnpm judge --replay <RawPage.json> --mask <图片>` |
 | 渲染复刻卷 | `pnpm render <questions.json> <输出.html>` |
 | 起界面 | `pnpm dev`（http://localhost:19238） |
+| 起打印代理 | `pnpm print-agent`（监听 :19500，见 OPERATIONS） |
 | 类型检查 | `pnpm typecheck` |
 | 本地起界面 | `pnpm dev`（端口见 OPERATIONS） |
 | 建任务分支 | `scripts/pipeline/new-task.sh <issue号>` |

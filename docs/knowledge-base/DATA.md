@@ -1,24 +1,28 @@
 # DATA.md — 数据与文件
 
-> 最后更新: 2026-12-03 | commit: `51646e6`
+> 最后更新: 2026-12-04 | commit: `2e5a5e5`
 > 覆盖路径: `packages/core/src/schema.ts`, `packages/core/src/ingest/pixels.ts`
 
 ## 数据模型
 
-四类对象，定义在 `packages/core/src/schema.ts`，用 zod 校验：
+五类对象，定义在 `packages/core/src/schema.ts`，用 zod 校验：
 
 | 对象 | 关键字段 | 说明 |
 |---|---|---|
 | `Batch` | `id, source, createdAt, status, pages, questions, htmlPath` | 一次上传 = 一个批次 = 一份复刻卷 |
 | `Page` | `id, index, imagePath, width, height` | 批次里的一页 |
-| `Question` | `originalNo, sequence, kind, stem, figures, teacherMark, solverAnswer, verdict, confidence, evidence` | 一道题 |
+| `Question` | `originalNo, sequence, kind, stem, figures, teacherMark, studentAnswer, solverAnswer, verdict, confidence, evidence` | 一道题 |
 | `Figure` | `type` + 参数 | 七种：`composite` / `division` / `cards` / `unitTable` / `table` / `image` / `chord` |
+| `Explanation` | `steps, analysis, lostPoints, teaching` | 一道错题的讲解（家长版答案页用）：解法 → 分析 → 失分原因 → 教学建议 |
 
 约定：
 
 - **尺寸是字符串**（`"0.8"`），不用浮点，避免 `0.1+0.2` 这类误差进契约；生成器自己做转换并报错。
 - `originalNo` 保留卷面原印编号（`2(1)`、`3(5)①`），`sequence` 只用于排序。
 - `teacherMark` 四值：`right` / `wrong` / `annotated`（红圈、划线等批改痕迹）/ `none`。
+- `studentAnswer` 是学生写在卷面上的原样答案（家长版答案页对照用），与 `solverAnswer`（模型独立求解）分开存。
+- `Explanation` 四段都有默认值，模型少给一段不至于整条解析失败；批次记录里与 `wrong` 同序存
+  `explanations`（生成失败的位置为 `null`），只在网页答案页看，不进复刻卷。
 - `annotationError`、`markNote` 只存在于转写与投票层，**不进 `Question` 契约**：语义复核的结论由判定层折进 `evidence.reason`（如「老师用红色标记指出此处写错：余数8米」）。
 - `verdict` 三值，`unknown` 一律按 `wrong` 处理（宁可多报）。
 - 转写投票的每轮结果可以在 `mergeRuns` 的返回值里拿到（`votes`），排查「为什么这题被判 none」时看它。
@@ -40,11 +44,13 @@ SQLite，单文件 `data/wrongmath.db`：
 
 ## 文件布局
 
+存储是 JSON 文件，没有数据库（上一节的 SQLite 仍是目标，未引入）。一个批次一个自包含目录：
+
 ```
-data/
-├── wrongmath.db            # SQLite（目标）
-├── uploads/<batchId>/      # 原始上传件
-└── renders/<batchId>/      # 产物 HTML
+data/batches/<id>/
+├── batch.json         # 批次记录：pages / wrong / explanations / animations / log
+├── images/            # 原始上传件（每页一张）
+└── worksheet.html     # 复刻卷产物
 ```
 
 ## 保留策略
