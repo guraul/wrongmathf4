@@ -332,13 +332,15 @@ function renderPolygon(fig: Extract<Figure, { type: "polygon" }>): string {
     maxX = Math.max(maxX, grid.cols * grid.cell);
     maxY = Math.max(maxY, grid.rows * grid.cell);
   }
-  // 标注常在图形外侧（"高 20 m" 放在左边），不算进包围盒就会被裁掉
+  // 标注常在图形外侧（"高 20 m" 放在左边），不算进包围盒就会被裁掉。
+  // 但留白要按图的范围成比例给，固定 11 个数据单位会把小图（7 格高）压扁一半。
+  const margin = Math.max(maxX - minX, maxY - minY, 1) * 0.03;
   for (const text of fig.texts) {
-    const halfWidth = (text.text.length * 11) / 2;
+    const halfWidth = (text.text.length * 11) / 2 / 8;
     minX = Math.min(minX, text.x - halfWidth);
     maxX = Math.max(maxX, text.x + halfWidth);
-    minY = Math.min(minY, text.y - 11);
-    maxY = Math.max(maxY, text.y + 11);
+    minY = Math.min(minY, text.y - margin);
+    maxY = Math.max(maxY, text.y + margin);
   }
 
   const spanX = Math.max(maxX - minX, 1e-6);
@@ -377,7 +379,10 @@ function renderPolygon(fig: Extract<Figure, { type: "polygon" }>): string {
     parts.push(`<path d="${d}" fill="#8fa9c4" fill-opacity="0.35" stroke="none"/>`);
   }
 
-  if (fig.points.length >= 2) {
+  // closed:false 时顶点可能是「外围 + 内部点」混排，按顺序连线会画出乱线；
+  // 这种情况只画 segments；模型若一个 segments 都没给，才退回连线兜底
+  const drawOutline = fig.points.length >= 2 && (fig.closed || fig.segments.length === 0);
+  if (drawOutline) {
     const outline = fig.points
       .map((point, i) => `${i === 0 ? "M" : "L"}${sx(point.x).toFixed(2)},${sy(point.y).toFixed(2)}`)
       .join(" ");

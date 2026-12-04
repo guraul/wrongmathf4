@@ -429,8 +429,8 @@ async function measureFigure(doc: Doc, figure: Figure, maxWidth: number): Promis
       if (figure.points.length === 0 && grid === null) return 20;
       const xs = figure.points.map((point) => point.x);
       const ys = figure.points.map((point) => point.y);
-      const textXs = figure.texts.flatMap((t) => [t.x - t.text.length * 4.5, t.x + t.text.length * 4.5]);
-      const textYs = figure.texts.flatMap((t) => [t.y - 10, t.y + 10]);
+      const textXs = figure.texts.flatMap((t) => [t.x - t.text.length * 0.6, t.x + t.text.length * 0.6]);
+      const textYs = figure.texts.map((t) => t.y);
       // 与 drawPolygon 同一口径：有格子时把 0 与格子边界一起并进包围盒
       const allXs = grid === null ? [...xs, ...textXs] : [...xs, ...textXs, 0, grid.cols * grid.cell];
       const allYs = grid === null ? [...ys, ...textYs] : [...ys, ...textYs, 0, grid.rows * grid.cell];
@@ -475,13 +475,15 @@ function drawPolygon(doc: Doc, fig: Extract<Figure, { type: "polygon" }>, x: num
     maxX = Math.max(maxX, grid.cols * grid.cell);
     maxY = Math.max(maxY, grid.rows * grid.cell);
   }
-  // 标注常在图形外侧（"高 20 m" 放在左边），不算进包围盒就会被裁掉
+  // 标注常在图形外侧（"高 20 m" 放在左边），不算进包围盒就会被裁掉。
+  // 留白按图的范围成比例给，固定 10 个数据单位会把小图压扁一半。
+  const margin = Math.max(maxX - minX, maxY - minY, 1) * 0.03;
   for (const text of fig.texts) {
-    const halfWidth = (text.text.length * 9) / 2;
+    const halfWidth = (text.text.length * 9) / 2 / 8;
     minX = Math.min(minX, text.x - halfWidth);
     maxX = Math.max(maxX, text.x + halfWidth);
-    minY = Math.min(minY, text.y - 10);
-    maxY = Math.max(maxY, text.y + 10);
+    minY = Math.min(minY, text.y - margin);
+    maxY = Math.max(maxY, text.y + margin);
   }
 
   const spanX = Math.max(maxX - minX, 1e-6);
@@ -511,7 +513,9 @@ function drawPolygon(doc: Doc, fig: Extract<Figure, { type: "polygon" }>, x: num
     doc.restore();
   }
 
-  if (fig.points.length >= 2) {
+  // closed:false 时只画显式线段，避免把内部点连成乱线
+  const drawOutline = fig.points.length >= 2 && (fig.closed || fig.segments.length === 0);
+  if (drawOutline) {
     doc.lineWidth(1.2).strokeColor(TEXT);
     const outline = fig.points;
     doc.moveTo(sx(outline[0]!.x), sy(outline[0]!.y));
@@ -520,6 +524,8 @@ function drawPolygon(doc: Doc, fig: Extract<Figure, { type: "polygon" }>, x: num
     doc.stroke();
   }
 
+  // 描线颜色必须在画网格/填充之后显式设回来：restore() 会把画笔换回画网格时的浅色
+  doc.lineWidth(1.2).strokeColor(TEXT);
   for (const segment of fig.segments) {
     const from = fig.points[segment.from];
     const to = fig.points[segment.to];
