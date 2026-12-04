@@ -19,7 +19,7 @@ export const TRANSCRIBE_SYSTEM = `你是一个把小学数学作业照片转成�
   "subjective": false
 }]}
 
-图形参数只支持四种，禁止编造坐标：
+图形参数按下面类型给，禁止编造与本图无关的坐标：
 - {"type":"composite","layout":"stack|side","parts":[{"shape":"rect","width":"12","height":"4"} |
   {"shape":"triangle","base":"4.2","height":"2"} | {"shape":"trapezoid","top":"2.6","bottom":"5","height":"2.4"}]}
 - {"type":"division","dividend":1000,"divisor":30,"quotient":33,"remainder":10}
@@ -28,6 +28,9 @@ export const TRANSCRIBE_SYSTEM = `你是一个把小学数学作业照片转成�
 - {"type":"table","rows":[["项目","A网站","B网站"],["机票","1000元","1100元"]],"header":true,"caption":"两站价格"}
 - {"type":"image","box":[0.62,0.18,0.32,0.22],"alt":"裁原图"}
 - {"type":"chord","legA":"8","legB":"6"}
+- {"type":"polygon","closed":true,"unit":"cm","points":[{"x":0,"y":6,"label":"A"},{"x":6,"y":6,"label":"D"},
+  {"x":6,"y":0,"label":"C"},{"x":0,"y":0,"label":"B"}],"segments":[{"from":3,"to":1,"dashed":false}],
+  "fills":[[0,1,2]],"texts":[{"text":"6 厘米","x":3,"y":6.6}],"grid":{"cell":1,"cols":7,"rows":6}}
 尺寸一律写成字符串（"0.8"），不带单位。
 
 **图片画不出来就用 image 裁原图**，判断口径：
@@ -38,7 +41,16 @@ export const TRANSCRIBE_SYSTEM = `你是一个把小学数学作业照片转成�
   题干出现「下表」「表中」「价格表」「统计表」时，**必须**给 table，给 image 算错；
 - **弦图**（「正方形由四个形状相同的直角三角形和一个小正方形拼成」这种）→ chord，
   只填两条直角边（如 legA "8"、legB "6"），不要给 image 框——这种图参数能算，画出来更清楚；
-- 画不出来的（几何证明图、照片、手绘、花纹插图）→ image，
+- **平面几何图一律用 polygon，不许裁图**：由直线围成的图（正方形/长方形/平行四边形/梯形/三角形，
+  以及它们上面连的对角线、辅助线、分割线、靠墙的那条边）都算。给顶点坐标（y 轴向上）、
+  顶点字母放 「label」、各条连线放 「points」 顺序或 「segments」、边长标注放 「texts」。
+  坐标只需要**比例对**（形状不走样），不需要精确刻度，例如底 6 高 3 就写 {"x":6,"y":0} 与 {"x":6,"y":3}。
+  题干里的尺寸必须落到 「texts」（如 "6 厘米"），否则复刻卷上孩子看不到条件；
+- **方格纸 / 要在图上画线的题**（「在图中画出…」「画一画」「涂色」「数格子」）→ polygon 再加 「grid」
+  （给格子边长 cell 与行列数 cols/rows，按原图数格子）。没有格子孩子没法画，这种题给 image 算错；
+- **线路图 / 流程图 / 多行文字串联的图**（地铁线路图、公交站序、活动流程）→ table，
+  每行一条线，站名用「—」连成一个单元格，不要裁图；
+- 画不出来的（照片、花纹插图、统计图、手绘阴影图）→ image，
   并给出 box（这块图在整页里的归一化位置，原点左上）。**box 宁大勿小**：要把整张图连同外框线、
   旁边的标注一起包进去，宁可多留白也不要切掉边。
 - 凡是题干里写了「如右图所示」「下表为…」的，figures 里必须有对应条目，不许留空。

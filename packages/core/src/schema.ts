@@ -140,6 +140,57 @@ export const ChordFigure = z.object({
   unit: z.string().default("cm"),
 });
 
+/**
+ * 平面几何图：任意顶点构成的多边形。
+ *
+ * 为什么要有它：`composite` 只能拼矩形/三角形/梯形，一旦出现「正方形 ABCD 里连两条辅助线」
+ * 「梯形靠墙」这类图就只能裁原图（2026-12-04 一批 10 题里 5 张退化成截图）。
+ * 这里用顶点 + 线段 + 标注描述，渲染时按包围盒等比缩放，模型不用给绝对坐标。
+ *
+ * 坐标单位与 `unit` 一致，y 轴向上（渲染时翻转成 SVG 的向下坐标）。
+ */
+export const PolygonPoint = z.object({
+  x: z.number(),
+  y: z.number(),
+  /** 顶点字母，如 "A"；空字符串表示不标 */
+  label: z.string().default(""),
+});
+
+/** 额外线段：分割线、辅助线、墙线。索引对应 points 下标 */
+export const PolygonSegment = z.object({
+  from: z.number().int().nonnegative(),
+  to: z.number().int().nonnegative(),
+  dashed: z.boolean().default(false),
+});
+
+/** 自由文字标注：边长（"6 厘米"）、面积（"300 m²"）、顶点外的补充说明 */
+export const PolygonText = z.object({
+  text: z.string(),
+  x: z.number(),
+  y: z.number(),
+});
+
+/** 方格纸底纹：题目要求孩子在图上画线时必须有格子，否则没法作答 */
+export const PolygonGrid = z.object({
+  cell: z.number().positive().default(1),
+  cols: z.number().int().positive(),
+  rows: z.number().int().positive(),
+});
+
+export const PolygonFigure = z.object({
+  type: z.literal("polygon"),
+  /** 顶点。可以为空——模型有时只数得出格子、给不出顶点，这时至少把方格纸画出来 */
+  points: z.array(PolygonPoint).default([]),
+  /** 顶点是否依次连成闭合多边形 */
+  closed: z.boolean().default(true),
+  segments: z.array(PolygonSegment).default([]),
+  /** 需要涂色/阴影的多边形，值是 points 的下标数组 */
+  fills: z.array(z.array(z.number().int().nonnegative())).default([]),
+  texts: z.array(PolygonText).default([]),
+  grid: PolygonGrid.nullable().default(null),
+  unit: z.string().default("cm"),
+});
+
 export const Figure = z.discriminatedUnion("type", [
   CompositeFigure,
   DivisionFigure,
@@ -148,6 +199,7 @@ export const Figure = z.discriminatedUnion("type", [
   TableFigure,
   ImageFigure,
   ChordFigure,
+  PolygonFigure,
 ]);
 
 // ---------- 题目 / 页面 / 批次 ----------
@@ -219,6 +271,7 @@ export type ImageFigure = z.infer<typeof ImageFigure>;
 /** 图形联合：image 那支带上渲染期才填的 `src` */
 export type Figure = Exclude<z.infer<typeof Figure>, { type: "image" }> | ImageFigure;
 export type CompositeFigure = z.infer<typeof CompositeFigure>;
+export type PolygonFigure = z.infer<typeof PolygonFigure>;
 export type DivisionFigure = z.infer<typeof DivisionFigure>;
 export type Question = z.infer<typeof Question>;
 export type Page = z.infer<typeof Page>;

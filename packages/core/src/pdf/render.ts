@@ -424,6 +424,21 @@ async function measureFigure(doc: Doc, figure: Figure, maxWidth: number): Promis
       const scale = Math.min(1.6, (Math.min(maxWidth, 220) - 20) / Math.max(...widths, 1));
       return heights.reduce((sum, value) => sum + value * scale + 14, 0);
     }
+    case "polygon": {
+      const grid = figure.grid;
+      if (figure.points.length === 0 && grid === null) return 20;
+      const xs = figure.points.map((point) => point.x);
+      const ys = figure.points.map((point) => point.y);
+      const textXs = figure.texts.flatMap((t) => [t.x - t.text.length * 4.5, t.x + t.text.length * 4.5]);
+      const textYs = figure.texts.flatMap((t) => [t.y - 10, t.y + 10]);
+      // 与 drawPolygon 同一口径：有格子时把 0 与格子边界一起并进包围盒
+      const allXs = grid === null ? [...xs, ...textXs] : [...xs, ...textXs, 0, grid.cols * grid.cell];
+      const allYs = grid === null ? [...ys, ...textYs] : [...ys, ...textYs, 0, grid.rows * grid.cell];
+      const spanX = Math.max(Math.max(...allXs) - Math.min(...allXs), 1e-6);
+      const spanY = Math.max(Math.max(...allYs) - Math.min(...allYs), 1e-6);
+      const scale = Math.min((Math.min(maxWidth, 300) - 36) / spanX, 240 / spanY);
+      return spanY * scale + 36 + 6;
+    }
     case "image": {
       const buffer = decodeDataUrl(figure.src ?? "");
       if (buffer === null) return 14;
@@ -439,6 +454,96 @@ async function measureFigure(doc: Doc, figure: Figure, maxWidth: number): Promis
     default:
       return 0;
   }
+}
+
+/** 平面几何图：与 SVG 版同一套坐标换算，保证打印件和网页一致 */
+function drawPolygon(doc: Doc, fig: Extract<Figure, { type: "polygon" }>, x: number, y: number, maxWidth: number): number {
+  const grid = fig.grid;
+  if (fig.points.length === 0 && grid === null) {
+    doc.fillColor(MUTED).fontSize(10).text("图略：图形参数为空", x, y);
+    return y + 20;
+  }
+  const xs = fig.points.map((point) => point.x);
+  const ys = fig.points.map((point) => point.y);
+  let minX = Math.min(...xs);
+  let maxX = Math.max(...xs);
+  let minY = Math.min(...ys);
+  let maxY = Math.max(...ys);
+  if (grid !== null) {
+    minX = Math.min(minX, 0);
+    minY = Math.min(minY, 0);
+    maxX = Math.max(maxX, grid.cols * grid.cell);
+    maxY = Math.max(maxY, grid.rows * grid.cell);
+  }
+  // 标注常在图形外侧（"高 20 m" 放在左边），不算进包围盒就会被裁掉
+  for (const text of fig.texts) {
+    const halfWidth = (text.text.length * 9) / 2;
+    minX = Math.min(minX, text.x - halfWidth);
+    maxX = Math.max(maxX, text.x + halfWidth);
+    minY = Math.min(minY, text.y - 10);
+    maxY = Math.max(maxY, text.y + 10);
+  }
+
+  const spanX = Math.max(maxX - minX, 1e-6);
+  const spanY = Math.max(maxY - minY, 1e-6);
+  const pad = 18;
+  const scale = Math.min((Math.min(maxWidth, 300) - pad * 2) / spanX, 240 / spanY);
+  const sx = (value: number): number => x + pad + (value - minX) * scale;
+  const sy = (value: number): number => y + pad + (maxY - value) * scale;
+
+  if (grid !== null) {
+    doc.lineWidth(0.4).strokeColor(LINE);
+    for (let col = 0; col <= grid.cols; col++) {
+      doc.moveTo(sx(col * grid.cell), sy(maxY)).lineTo(sx(col * grid.cell), sy(0)).stroke();
+    }
+    for (let row = 0; row <= grid.rows; row++) {
+      doc.moveTo(sx(0), sy(row * grid.cell)).lineTo(sx(grid.cols * grid.cell), sy(row * grid.cell)).stroke();
+    }
+  }
+
+  for (const polygon of fig.fills) {
+    const points = polygon.map((index) => fig.points[index]).filter((point) => point !== undefined);
+    if (points.length < 3) continue;
+    doc.save().fillOpacity(0.35).fillColor("#8fa9c4");
+    doc.moveTo(sx(points[0]!.x), sy(points[0]!.y));
+    for (const point of points.slice(1)) doc.lineTo(sx(point.x), sy(point.y));
+    doc.closePath().fill();
+    doc.restore();
+  }
+
+  if (fig.points.length >= 2) {
+    doc.lineWidth(1.2).strokeColor(TEXT);
+    const outline = fig.points;
+    doc.moveTo(sx(outline[0]!.x), sy(outline[0]!.y));
+    for (const point of outline.slice(1)) doc.lineTo(sx(point.x), sy(point.y));
+    if (fig.closed) doc.closePath();
+    doc.stroke();
+  }
+
+  for (const segment of fig.segments) {
+    const from = fig.points[segment.from];
+    const to = fig.points[segment.to];
+    if (from === undefined || to === undefined) continue;
+    doc.save();
+    if (segment.dashed) doc.dash(5, { space: 4 });
+    doc.moveTo(sx(from.x), sy(from.y)).lineTo(sx(to.x), sy(to.y)).stroke();
+    doc.restore();
+  }
+
+  doc.fillColor(TEXT).fontSize(9);
+  const centerX = (minX + maxX) / 2;
+  const centerY = (minY + maxY) / 2;
+  for (const point of fig.points) {
+    if (point.label === "") continue;
+    const dx = point.x === centerX ? 0 : point.x > centerX ? 9 : -9;
+    const dy = point.y === centerY ? 0 : point.y > centerY ? -8 : 12;
+    doc.text(point.label, sx(point.x) + dx - 3, sy(point.y) + dy - 4, { lineBreak: false });
+  }
+  for (const text of fig.texts) {
+    doc.text(text.text, sx(text.x) - 20, sy(text.y) - 4, { width: 40, align: "center", lineBreak: false });
+  }
+
+  return y + spanY * scale + pad * 2 + 6;
 }
 
 /** 画一个图形，返回新高度 */
@@ -457,6 +562,8 @@ function drawFigure(doc: Doc, figure: Figure, x: number, y: number, maxWidth: nu
       return drawDivision(doc, figure, x, y);
     case "chord":
       return drawChord(doc, figure, x, y, maxWidth);
+    case "polygon":
+      return drawPolygon(doc, figure, x, y, maxWidth);
     case "composite":
       return drawComposite(doc, figure as never, x, y, maxWidth);
     case "image":

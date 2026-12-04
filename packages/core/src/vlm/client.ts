@@ -82,7 +82,32 @@ export class VlmClient {
     this.maxTokens = opts.maxTokens ?? 32_000;
   }
 
+  /**
+   * 网络抖一下就整页失败太脆：2026-12-04 实测跑 4 页时被 ECONNRESET 打断一次，
+   * 前面 3 轮的转写白做。这里对**连接类**错误重试，HTTP 5xx / 429 也重试，
+   * 4xx（鉴权、参数错）不重试——重试也不会变好，只会拖时间。
+   */
   private async complete(messages: ChatMessage[]): Promise<string> {
+    const attempts = 3;
+    let lastError: unknown = null;
+    for (let attempt = 1; attempt <= attempts; attempt++) {
+      try {
+        return await this.completeOnce(messages);
+      } catch (error) {
+        lastError = error;
+        const message = error instanceof Error ? error.message : String(error);
+        const retriable =
+          /fetch failed|ECONNRESET|ETIMEDOUT|EAI_AGAIN|ECONNREFUSED|socket hang up|HTTP (429|5\d\d)/.test(message);
+        const aborted = error instanceof Error && error.name === "AbortError";
+        if (!retriable || aborted || attempt === attempts) throw error;
+        console.warn(`[vlm] 第 ${attempt} 次调用失败（${message.slice(0, 80)}），${attempt * 2}s 后重试`);
+        await new Promise((resolve) => setTimeout(resolve, attempt * 2000));
+      }
+    }
+    throw lastError;
+  }
+
+  private async completeOnce(messages: ChatMessage[]): Promise<string> {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), this.timeoutMs);
 
