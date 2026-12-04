@@ -12,6 +12,8 @@ import { readFile } from "node:fs/promises";
 import PDFDocument from "pdfkit";
 import sharp from "sharp";
 
+import { mergeSubQuestions } from "../render/merge.js";
+
 import type { Figure, Question } from "../schema.js";
 
 const A4 = { width: 595.28, height: 841.89 };
@@ -670,9 +672,11 @@ function drawFigure(doc: Doc, figure: Figure, x: number, y: number, maxWidth: nu
  * 传入的 questions 按顺序排版；放不下就自动分页，页码在页脚。
  */
 export async function renderWorksheetPdf(
-  questions: Question[],
+  input: Question[],
   options: WorksheetPdfOptions = {},
 ): Promise<Buffer> {
+  // 带圈小问（①②）在卷面上是一道题，排版前合成一条
+  const questions = mergeSubQuestions(input);
   const doc = new PDFDocument({
     size: "A4",
     margins: { top: MARGIN, bottom: MARGIN, left: MARGIN, right: MARGIN },

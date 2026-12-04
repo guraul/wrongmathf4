@@ -1,6 +1,7 @@
 import type { Figure, Question } from "../schema.js";
 import { escapeHtml } from "./escape.js";
 import { renderFigure } from "./figures.js";
+import { mergeSubQuestions } from "./merge.js";
 
 export { escapeHtml } from "./escape.js";
 
@@ -95,8 +96,10 @@ const STYLE = `
   @media print { body { padding: 14mm; } .answer-space { border-bottom: none; } .print-fab { display: none; } }
 `;
 
-export function renderWorksheet(questions: Question[], opts: RenderOptions = {}): string {
-  if (questions.length === 0) throw new Error("没有可渲染的题目");
+export function renderWorksheet(input: Question[], opts: RenderOptions = {}): string {
+  if (input.length === 0) throw new Error("没有可渲染的题目");
+  // 带圈小问（①②）在卷面上是一道题，渲染前合成一条，别拆成两道
+  const questions = mergeSubQuestions(input);
 
   const title = opts.title ?? DEFAULT_TITLE;
   const subtitle = opts.subtitle ?? "";
