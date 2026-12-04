@@ -79,7 +79,9 @@ export async function runPage(
     { onProgress: opts.onProgress },
   );
 
-  // 画不出来的图（image 图型）在这里裁成 data URL；裁不出来就留空，渲染层会出「图略」占位
+  // 画不出来的图（image 图型）在这里裁成 data URL；裁不出来就留空，渲染层会出「图略」占位。
+  // 裁完还要让模型复核一眼「这张图是不是本题的图」：2026-12-04 实测模型把下一题的图表框了进来，
+  // 卷面上就贴了张完全无关的图。
   const questions: Question[] = await Promise.all(
     withTables.map(async (q) => {
       if (!q.figures.some((f) => f.type === "image")) return q;
@@ -88,6 +90,11 @@ export async function runPage(
           if (f.type !== "image") return f;
           const crop = await cropToDataUrl(img, f.box);
           if (crop === null) return f;
+          const matched = await client.verifyCrop(crop.dataUrl, q.stem);
+          if (!matched) {
+            opts.onProgress?.(`一处裁图与题干对不上，已丢弃（${crop.width}×${crop.height}）`);
+            return f;
+          }
           opts.onProgress?.(`一处裁图外扩 ${(crop.padding * 100).toFixed(0)}%：${crop.width}×${crop.height}`);
           return { ...f, src: crop.dataUrl };
         }),

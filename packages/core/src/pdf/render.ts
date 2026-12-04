@@ -407,7 +407,7 @@ function drawImage(doc: Doc, src: string, x: number, y: number, maxWidth: number
  * 之前用固定 estimate=120 估分页，弦图（约 210）、图片（可达 400+）、长表格
  * 都远超估值 → 被画出页外且不报错（2026-12-04 评审抓到的静默截断）。
  */
-async function measureFigure(doc: Doc, figure: Figure, maxWidth: number): Promise<number> {
+async function measureFigure(doc: Doc, figure: Figure, maxWidth: number, maxHeight = 240, pad = 18): Promise<number> {
   switch (figure.type) {
     case "table":
       return measureTable(doc, figure.rows, maxWidth, { caption: figure.caption }).totalHeight;
@@ -430,6 +430,18 @@ async function measureFigure(doc: Doc, figure: Figure, maxWidth: number): Promis
       const scale = Math.min(1.6, (Math.min(maxWidth, 220) - 20) / Math.max(...widths, 1));
       return heights.reduce((sum, value) => sum + value * scale + 14, 0);
     }
+    case "panels": {
+      const count = figure.items.length;
+      const arrowWidth = figure.arrow ? 26 : 8;
+      const slotWidth = (maxWidth - arrowWidth * (count - 1)) / count;
+      let tallest = 0;
+      for (const item of figure.items) {
+        const { caption, ...polygon } = item;
+        const height = await measureFigure(doc, { ...polygon, type: "polygon" }, slotWidth, PANEL_MAX_HEIGHT, 6);
+        tallest = Math.max(tallest, height + (caption === "" ? 0 : 12));
+      }
+      return tallest + 6;
+    }
     case "polygon": {
       const grid = figure.grid;
       if (figure.points.length === 0 && grid === null) return 20;
@@ -442,8 +454,8 @@ async function measureFigure(doc: Doc, figure: Figure, maxWidth: number): Promis
       const allYs = grid === null ? [...ys, ...textYs] : [...ys, ...textYs, 0, grid.rows * grid.cell];
       const spanX = Math.max(Math.max(...allXs) - Math.min(...allXs), 1e-6);
       const spanY = Math.max(Math.max(...allYs) - Math.min(...allYs), 1e-6);
-      const scale = Math.min((Math.min(maxWidth, 300) - 36) / spanX, 240 / spanY);
-      return spanY * scale + 36 + 6;
+      const scale = Math.min((Math.min(maxWidth, 300) - pad * 2) / spanX, maxHeight / spanY);
+      return spanY * scale + pad * 2 + 6;
     }
     case "image": {
       const buffer = decodeDataUrl(figure.src ?? "");
@@ -462,8 +474,35 @@ async function measureFigure(doc: Doc, figure: Figure, maxWidth: number): Promis
   }
 }
 
+/** 墙线斜线阴影：与 SVG 版同一画法（加粗 + 跨线的 45° 短线） */
+function hatchLine(doc: Doc, x1: number, y1: number, x2: number, y2: number): void {
+  const length = Math.hypot(x2 - x1, y2 - y1);
+  if (length < 1) return;
+  const ux = (x2 - x1) / length;
+  const uy = (y2 - y1) / length;
+  const ticks = Math.max(2, Math.floor(length / 9));
+  doc.save().lineWidth(0.6).strokeColor(TEXT);
+  for (let i = 0; i <= ticks; i++) {
+    const t = (i / ticks) * length;
+    const cx = x1 + ux * t;
+    const cy = y1 + uy * t;
+    const dx = (ux - uy) * 3;
+    const dy = (uy + ux) * 3;
+    doc.moveTo(cx - dx, cy - dy).lineTo(cx + dx, cy + dy).stroke();
+  }
+  doc.restore();
+}
+
 /** 平面几何图：与 SVG 版同一套坐标换算，保证打印件和网页一致 */
-function drawPolygon(doc: Doc, fig: Extract<Figure, { type: "polygon" }>, x: number, y: number, maxWidth: number): number {
+function drawPolygon(
+  doc: Doc,
+  fig: Extract<Figure, { type: "polygon" }>,
+  x: number,
+  y: number,
+  maxWidth: number,
+  maxHeight = 240,
+  pad = 18,
+): number {
   const grid = fig.grid;
   if (fig.points.length === 0 && grid === null) {
     doc.fillColor(MUTED).fontSize(10).text("图略：图形参数为空", x, y);
@@ -494,8 +533,7 @@ function drawPolygon(doc: Doc, fig: Extract<Figure, { type: "polygon" }>, x: num
 
   const spanX = Math.max(maxX - minX, 1e-6);
   const spanY = Math.max(maxY - minY, 1e-6);
-  const pad = 18;
-  const scale = Math.min((Math.min(maxWidth, 300) - pad * 2) / spanX, 240 / spanY);
+  const scale = Math.min((Math.min(maxWidth, 300) - pad * 2) / spanX, maxHeight / spanY);
   const sx = (value: number): number => x + pad + (value - minX) * scale;
   const sy = (value: number): number => y + pad + (maxY - value) * scale;
 
@@ -537,6 +575,13 @@ function drawPolygon(doc: Doc, fig: Extract<Figure, { type: "polygon" }>, x: num
     const to = fig.points[segment.to];
     if (from === undefined || to === undefined) continue;
     doc.save();
+    if (segment.hatch) {
+      doc.lineWidth(2.2).strokeColor(TEXT);
+      doc.moveTo(sx(from.x), sy(from.y)).lineTo(sx(to.x), sy(to.y)).stroke();
+      doc.restore();
+      hatchLine(doc, sx(from.x), sy(from.y), sx(to.x), sy(to.y));
+      continue;
+    }
     if (segment.dashed) doc.dash(5, { space: 4 });
     doc.moveTo(sx(from.x), sy(from.y)).lineTo(sx(to.x), sy(to.y)).stroke();
     doc.restore();
@@ -558,6 +603,36 @@ function drawPolygon(doc: Doc, fig: Extract<Figure, { type: "polygon" }>, x: num
   return y + spanY * scale + pad * 2 + 6;
 }
 
+/** 多图并排时单张图的高度上限（pt）；不封顶会一张图占掉半页 */
+const PANEL_MAX_HEIGHT = 120;
+
+/** 多图并排：每个 panel 独立缩放，图下方标 caption，图之间画箭头 */
+function drawPanels(doc: Doc, fig: Extract<Figure, { type: "panels" }>, x: number, y: number, maxWidth: number): number {
+  const count = fig.items.length;
+  const arrowWidth = fig.arrow ? 26 : 8;
+  const slotWidth = (maxWidth - arrowWidth * (count - 1)) / count;
+  let cursorX = x;
+  let tallest = 0;
+
+  fig.items.forEach((item, index) => {
+    const { caption, ...polygon } = item;
+    // 先按高度封顶换算出实际可用宽度，避免一张图独占半页
+    const height = drawPolygon(doc, { ...polygon, type: "polygon" }, cursorX, y, slotWidth, PANEL_MAX_HEIGHT, 6);
+    tallest = Math.max(tallest, height - y);
+    if (caption !== "") {
+      doc.fillColor(MUTED).fontSize(9).text(caption, cursorX, y + height - y + 2, { width: slotWidth, align: "center" });
+      tallest += 12;
+    }
+    cursorX += slotWidth;
+    if (fig.arrow && index < count - 1) {
+      doc.fillColor(TEXT).fontSize(16).text("→", cursorX + 2, y + tallest / 2 - 8, { width: arrowWidth, align: "center" });
+      cursorX += arrowWidth;
+    }
+  });
+
+  return y + tallest + 6;
+}
+
 /** 画一个图形，返回新高度 */
 function drawFigure(doc: Doc, figure: Figure, x: number, y: number, maxWidth: number): number {
   switch (figure.type) {
@@ -576,6 +651,8 @@ function drawFigure(doc: Doc, figure: Figure, x: number, y: number, maxWidth: nu
       return drawChord(doc, figure, x, y, maxWidth);
     case "polygon":
       return drawPolygon(doc, figure, x, y, maxWidth);
+    case "panels":
+      return drawPanels(doc, figure, x, y, maxWidth);
     case "composite":
       return drawComposite(doc, figure as never, x, y, maxWidth);
     case "image":

@@ -309,6 +309,32 @@ function renderImage(fig: ImageFigure): string {
 }
 
 /**
+ * 墙线：加粗线条 + 沿线的斜线阴影（靠墙题目的标准画法）。
+ *
+ * 斜线跨过线段两侧，孩子一眼能看出"这条边是墙，不用围篱笆"。
+ */
+function hatchLine(x1: number, y1: number, x2: number, y2: number): string[] {
+  const parts: string[] = [];
+  const length = Math.hypot(x2 - x1, y2 - y1);
+  if (length < 1) return parts;
+  const ux = (x2 - x1) / length;
+  const uy = (y2 - y1) / length;
+  const ticks = Math.max(2, Math.floor(length / 9));
+  for (let i = 0; i <= ticks; i++) {
+    const t = (i / ticks) * length;
+    const cx = x1 + ux * t;
+    const cy = y1 + uy * t;
+    // 与线段成 45° 的短线，长度 6
+    const dx = (ux - uy) * 3;
+    const dy = (uy + ux) * 3;
+    parts.push(
+      `<line x1="${(cx - dx).toFixed(2)}" y1="${(cy - dy).toFixed(2)}" x2="${(cx + dx).toFixed(2)}" y2="${(cy + dy).toFixed(2)}" stroke="#1b2b3a" stroke-width="1"/>`,
+    );
+  }
+  return parts;
+}
+
+/**
  * 平面几何图：按包围盒等比缩放到 300×260 内再画。
  *
  * y 轴翻转：模型按数学惯例给（y 向上），SVG 的 y 向下，这里统一换算，
@@ -395,6 +421,13 @@ function renderPolygon(fig: Extract<Figure, { type: "polygon" }>): string {
     const from = fig.points[segment.from];
     const to = fig.points[segment.to];
     if (from === undefined || to === undefined) continue;
+    if (segment.hatch) {
+      parts.push(
+        `<line x1="${sx(from.x).toFixed(2)}" y1="${sy(from.y).toFixed(2)}" x2="${sx(to.x).toFixed(2)}" y2="${sy(to.y).toFixed(2)}" stroke="#1b2b3a" stroke-width="2.6"/>`,
+        ...hatchLine(sx(from.x), sy(from.y), sx(to.x), sy(to.y)),
+      );
+      continue;
+    }
     parts.push(
       `<line x1="${sx(from.x).toFixed(2)}" y1="${sy(from.y).toFixed(2)}" x2="${sx(to.x).toFixed(2)}" y2="${sy(to.y).toFixed(2)}" stroke="#1b2b3a" stroke-width="1.4"${segment.dashed ? ' stroke-dasharray="5 4"' : ""}/>`,
     );
@@ -420,6 +453,16 @@ function renderPolygon(fig: Extract<Figure, { type: "polygon" }>): string {
   return `<svg class="figure figure-polygon" role="img" aria-label="几何图" width="${width.toFixed(2)}" height="${height.toFixed(2)}" viewBox="0 0 ${width.toFixed(2)} ${height.toFixed(2)}">${parts.join("")}</svg>`;
 }
 
+/** 多图并排：每个 panel 独立缩放，图之间画箭头 */
+function renderPanels(fig: Extract<Figure, { type: "panels" }>): string {
+  const inner = fig.items.map(({ caption, ...polygon }) => {
+    const svg = renderPolygon({ ...polygon, type: "polygon" });
+    return `<span class="panel">${svg}${caption === "" ? "" : `<span class="panel-caption">${escapeHtml(caption)}</span>`}</span>`;
+  });
+  const joiner = fig.arrow ? '<span class="panel-arrow">→</span>' : "";
+  return `<div class="figure figure-panels">${inner.join(joiner)}</div>`;
+}
+
 export function renderFigure(fig: Figure): string {
   switch (fig.type) {
     case "composite":
@@ -438,6 +481,8 @@ export function renderFigure(fig: Figure): string {
       return renderChord(fig);
     case "polygon":
       return renderPolygon(fig);
+    case "panels":
+      return renderPanels(fig);
   }
 }
 
@@ -456,4 +501,9 @@ export const FIGURE_CSS = `
   .figure-image { max-width: 100%; height: auto; }
   .figure-image-missing { border: 1px dashed #bbb; color: #888; padding: 10px 16px; display: inline-block; }
   .figure svg { max-width: 100%; height: auto; }
+  .figure-panels { display: flex; align-items: center; justify-content: center; gap: 8px; flex-wrap: wrap; }
+  .figure-panels .panel { display: inline-flex; flex-direction: column; align-items: center; gap: 2px; }
+  .figure-panels .panel svg { max-width: 100%; height: 120px; width: auto; }
+  .figure-panels .panel-caption { font-size: 10pt; color: #333; }
+  .figure-panels .panel-arrow { font-size: 20pt; color: #1b2b3a; }
 `;

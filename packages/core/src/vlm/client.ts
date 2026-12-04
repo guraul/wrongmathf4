@@ -193,6 +193,41 @@ export class VlmClient {
     return RawPage.parse(extractJson(text));
   }
 
+  /**
+   * 复核一张裁剪图是否属于这道题（B 方案）。
+   *
+   * 2026-12-04 实测：模型给「3.(7)」的框，裁出来却是下一题的费用表和地铁图——
+   * 卷面上于是贴了一张与本题无关的图。这里让模型看一眼裁剪结果与题干是否对得上，
+   * 对不上就丢弃（渲染成「图略」），宁缺不错。
+   */
+  async verifyCrop(cropDataUrl: string, stem: string): Promise<boolean> {
+    const text = await this.complete([
+      {
+        role: "system",
+        content:
+          "你是图片匹配工具。判断给出的图片是否就是这道题题干里提到的那个图。" +
+          "只输出 JSON：{\"match\": true|false,\"reason\":\"一句话理由\"}",
+      },
+      {
+        role: "user",
+        content: [
+          {
+            type: "text",
+            text: `题干：${stem}\n\n问题：这张图片是不是本题题干描述的那个图（不是别的题的图、也不是纯文字）？`,
+          },
+          { type: "image_url", image_url: { url: cropDataUrl, detail: "original" } },
+        ],
+      },
+    ]);
+    try {
+      const parsed = extractJson(text) as { match?: unknown };
+      return parsed.match === true;
+    } catch {
+      // 解析不出来就当没通过：宁可缺图也不贴错图
+      return false;
+    }
+  }
+
   /** 第二轮：题干 + 图形参数 → 独立解答（不给学生答案）。 */
   async solve(questions: RawQuestion[]): Promise<Map<string, string>> {
     const answerable = questions.filter((q) => !q.subjective);

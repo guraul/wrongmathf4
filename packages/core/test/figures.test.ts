@@ -30,7 +30,7 @@ describe("多边形", () => {
       { x: 6, y: 0, label: "C" },
       { x: 0, y: 0, label: "B" },
     ],
-    segments: [{ from: 3, to: 1, dashed: false }],
+    segments: [{ from: 3, to: 1, dashed: false, hatch: false }],
     fills: [],
     texts: [{ text: "6 厘米", x: 3, y: 6.6 }],
     grid: null,
@@ -67,10 +67,10 @@ describe("多边形", () => {
       ...square,
       closed: false,
       segments: [
-        { from: 0, to: 1, dashed: false },
-        { from: 1, to: 2, dashed: false },
-        { from: 2, to: 3, dashed: false },
-        { from: 3, to: 0, dashed: false },
+        { from: 0, to: 1, dashed: false, hatch: false },
+        { from: 1, to: 2, dashed: false, hatch: false },
+        { from: 2, to: 3, dashed: false, hatch: false },
+        { from: 3, to: 0, dashed: false, hatch: false },
       ],
     });
     expect((html.match(/<path/g) ?? []).length).toBe(0);
@@ -84,9 +84,57 @@ describe("多边形", () => {
 
   it("顶点不足 3 个或索引越界时规则拦下", () => {
     expect(checkFigure({ ...square, points: square.points.slice(0, 2) }).ok).toBe(false);
-    expect(checkFigure({ ...square, segments: [{ from: 0, to: 9, dashed: false }] }).ok).toBe(false);
+    expect(checkFigure({ ...square, segments: [{ from: 0, to: 9, dashed: false, hatch: false }] }).ok).toBe(false);
     expect(checkFigure({ ...square, fills: [[0, 1, 99]] }).ok).toBe(false);
     expect(checkFigure(square).ok).toBe(true);
+  });
+});
+
+describe("多图并排", () => {
+  const left = {
+    points: [
+      { x: 0, y: 20, label: "A" },
+      { x: 10, y: 20, label: "D" },
+      { x: 20, y: 0, label: "C" },
+      { x: 0, y: 0, label: "B" },
+    ],
+    closed: true,
+    segments: [{ from: 0, to: 3, dashed: false, hatch: true }],
+    fills: [],
+    texts: [],
+    grid: null,
+    unit: "m",
+  };
+
+  it("两个图并排、各带标签、中间有箭头", () => {
+    const html = renderFigure({
+      type: "panels",
+      arrow: true,
+      items: [
+        { ...left, caption: "图 1" },
+        { ...left, caption: "图 2" },
+      ],
+    });
+    expect(html).toContain("figure-panels");
+    expect(html).toContain("图 1");
+    expect(html).toContain("图 2");
+    expect(html).toContain("→");
+    expect((html.match(/<svg/g) ?? []).length).toBe(2);
+  });
+
+  it("墙线加 hatch 后画成斜线阴影", () => {
+    const plain = renderFigure({ type: "polygon", ...left, segments: [{ from: 0, to: 3, dashed: false, hatch: false }] });
+    const hatching = renderFigure({ type: "polygon", ...left });
+    expect((hatching.match(/<line/g) ?? []).length).toBeGreaterThan((plain.match(/<line/g) ?? []).length);
+  });
+
+  it("多图里某张既无顶点也无方格纸时规则拦下", () => {
+    const broken = {
+      type: "panels" as const,
+      arrow: true,
+      items: [{ ...left, points: [], caption: "图 1" }],
+    };
+    expect(checkFigure(broken).ok).toBe(false);
   });
 });
 
