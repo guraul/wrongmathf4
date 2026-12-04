@@ -36,6 +36,11 @@ const TEMPLATE = `<!doctype html>
   #stage { position: relative; background: #fff; border-radius: 18px; overflow: hidden; box-shadow: 0 16px 36px rgba(20, 40, 70, .12); }
   svg { display: block; width: 100%; height: auto; max-height: 380px; margin: 0 auto; }
   #bar { display: flex; gap: 10px; align-items: center; padding: 12px 2px 0; flex-wrap: nowrap; }
+  @media (max-width: 400px) {
+    #bar { gap: 6px; }
+    button { padding: 6px 10px; font-size: 13px; }
+    #t { min-width: 52px; font-size: 11px; }
+  }
   @media (max-width: 520px) {
     button { padding: 7px 14px; font-size: 14px; white-space: nowrap; }
     h1 { font-size: 17px; }
@@ -44,14 +49,14 @@ const TEMPLATE = `<!doctype html>
   }
   button { font: inherit; padding: 9px 18px; border-radius: 999px; border: 1px solid #1673c4; background: #1673c4; color: #fff; cursor: pointer; }
   button.ghost { background: #fff; color: #1673c4; border-color: #b8d5ee; }
-  #seek { flex: 1; -webkit-appearance: none; appearance: none; height: 26px; background: transparent; cursor: pointer; }
+  #seek { flex: 1; min-width: 0; -webkit-appearance: none; appearance: none; height: 26px; background: transparent; cursor: pointer; }
   #seek::-webkit-slider-runnable-track { height: 8px; border-radius: 999px; background: #d8e4ef; }
   #seek::-webkit-slider-thumb { -webkit-appearance: none; width: 18px; height: 18px; margin-top: -5px; border-radius: 50%; background: #1673c4; border: 2px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,.25); }
   #seek::-moz-range-track { height: 8px; border-radius: 999px; background: #d8e4ef; }
   #seek::-moz-range-thumb { width: 16px; height: 16px; border-radius: 50%; background: #1673c4; border: 2px solid #fff; }
   #seek:focus { outline: none; }
   .ctrl-hint { color: #8195a8; font-size: 12px; }
-  #t { font-size: 13px; color: #5d7285; min-width: 80px; text-align: right; font-variant-numeric: tabular-nums; }
+  #t { font-size: 13px; color: #5d7285; flex: 0 0 auto; min-width: 80px; text-align: right; font-variant-numeric: tabular-nums; }
 </style>
 </head>
 <body>
@@ -337,6 +342,14 @@ window.addEventListener("keydown", (event) => {
   }
 });
 
+// 嵌在答案页里时，标题和题干外层已经显示过，不再重复一遍
+if (new URLSearchParams(location.search).get("embed") === "1") {
+  const heading = document.querySelector("h1");
+  if (heading) heading.remove();
+  const meta = document.querySelector(".meta");
+  if (meta) meta.remove();
+}
+
 render(0);
 syncSeek();
 setTimeout(play, 500);
@@ -345,7 +358,7 @@ setTimeout(play, 500);
 function reportHeight() {
   try {
     const app = document.getElementById("app");
-    const height = Math.ceil((app ? app.getBoundingClientRect().height : 0) + 28);
+    const height = Math.ceil((app ? app.getBoundingClientRect().height : 0) + 12);
     parent.postMessage({ type: "wrongmath-anim-height", height }, "*");
   } catch (error) {
     // 单独打开时不发也没关系

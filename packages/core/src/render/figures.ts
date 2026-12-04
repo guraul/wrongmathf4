@@ -326,3 +326,20 @@ export function renderFigure(fig: Figure): string {
       return renderChord(fig);
   }
 }
+
+/**
+ * 图形样式：复刻卷 HTML 与答案页共用。
+ *
+ * 图形是裸 `<table class="figure-table">` / `<svg>`，没有这套样式就既没边框也没居中
+ * （2026-12-04 答案页里表格挤成一列、无边框就是这个原因）。
+ */
+export const FIGURE_CSS = `
+  .figures { margin: 6px 0 10px; text-align: center; }
+  .figure-table { border-collapse: collapse; margin: 6px auto; font-size: 11pt; width: 100%; max-width: 560px; }
+  .figure-table th, .figure-table td { border: 1px solid #bbb; padding: 4px 10px; text-align: center; }
+  .figure-table th { background: #f4f4f4; font-weight: 600; }
+  .figure-table caption { caption-side: top; font-size: 11pt; padding-bottom: 4px; }
+  .figure-image { max-width: 100%; height: auto; }
+  .figure-image-missing { border: 1px dashed #bbb; color: #888; padding: 10px 16px; display: inline-block; }
+  .figure svg { max-width: 100%; height: auto; }
+`;

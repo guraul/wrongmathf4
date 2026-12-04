@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { renderFigure } from "@wrongmath/core";
+import { FIGURE_CSS, renderFigure } from "@wrongmath/core";
 import { useCallback, useEffect, useState } from "react";
 
 import type { Animation, Figure } from "@wrongmath/core";
@@ -120,10 +120,10 @@ function AnimSection({
   figures: Figure[];
   cached: Animation | null;
 }) {
-  const [animation, setAnimation] = useState<Animation | null>(cached);
-  const [open, setOpen] = useState(cached !== null);
-  // 弦图题：直接用手调模板动画（不需要模型），点一下就播
+  // 弦图题：直接用手调模板动画（不需要模型），分镜版整套不渲染
   const hasChord = figures.some((figure) => figure.type === "chord");
+  const [animation, setAnimation] = useState<Animation | null>(hasChord ? null : cached);
+  const [open, setOpen] = useState(!hasChord && cached !== null);
   const [chordOpen, setChordOpen] = useState(false);
   const [chordHeight, setChordHeight] = useState(620);
   const [busy, setBusy] = useState(false);
@@ -194,7 +194,7 @@ function AnimSection({
               : "看动画"}
         </button>
         )}
-        {open && animation !== null && (
+        {!hasChord && open && animation !== null && (
           <button
             type="button"
             disabled={busy}
@@ -212,7 +212,7 @@ function AnimSection({
           <button
             type="button"
             onClick={() => setChordOpen((value) => !value)}
-            style={{ ...styles.button, marginLeft: 10 }}
+            style={styles.button}
           >
             {chordOpen ? "收起动画" : "看动画（弦图）"}
           </button>
@@ -222,14 +222,14 @@ function AnimSection({
 
       {chordOpen && (
         <iframe
-          src={`/api/batches/${batchId}/animations/${index}/view`}
+          src={`/api/batches/${batchId}/animations/${index}/view?embed=1`}
           title={`第 ${index + 1} 题弦图动画`}
           style={{ width: "100%", height: chordHeight, border: "1px solid #cfe0ef", borderRadius: 14, marginTop: 10 }}
           sandbox="allow-scripts"
         />
       )}
 
-      {open && animation !== null && <AnimPlayer animation={animation} figures={figures} />}
+      {!hasChord && open && animation !== null && <AnimPlayer animation={animation} figures={figures} />}
     </div>
   );
 }
@@ -283,6 +283,8 @@ export default function AnswersPage({ params }: { params: { id: string } }) {
           导出讲解 PDF
         </Link>
       </p>
+
+      <style dangerouslySetInnerHTML={{ __html: FIGURE_CSS }} />
 
       <p style={styles.lead}>
         {batch.wrong.length} 道错题
