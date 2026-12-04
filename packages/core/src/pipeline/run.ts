@@ -5,6 +5,7 @@ import { transcribeWithConsensus } from "../judge/consensus.js";
 import { countRedVerifiedMarks, inspectMarks } from "../judge/ink.js";
 import { buildQuestions } from "../judge/pipeline.js";
 import { repairStems } from "../judge/stem.js";
+import { attachImageFigures } from "./images.js";
 import { upgradeTableFigures } from "../judge/tables.js";
 import { renderWorksheet, type RenderOptions } from "../render/html.js";
 import type { Question } from "../schema.js";
@@ -79,28 +80,15 @@ export async function runPage(
     { onProgress: opts.onProgress },
   );
 
-  // 画不出来的图（image 图型）在这里裁成 data URL；裁不出来就留空，渲染层会出「图略」占位。
-  // 裁完还要让模型复核一眼「这张图是不是本题的图」：2026-12-04 实测模型把下一题的图表框了进来，
-  // 卷面上就贴了张完全无关的图。
-  const questions: Question[] = await Promise.all(
-    withTables.map(async (q) => {
-      if (!q.figures.some((f) => f.type === "image")) return q;
-      const figures = await Promise.all(
-        q.figures.map(async (f) => {
-          if (f.type !== "image") return f;
-          const crop = await cropToDataUrl(img, f.box);
-          if (crop === null) return f;
-          const matched = await client.verifyCrop(crop.dataUrl, q.stem);
-          if (!matched) {
-            opts.onProgress?.(`一处裁图与题干对不上，已丢弃（${crop.width}×${crop.height}）`);
-            return f;
-          }
-          opts.onProgress?.(`一处裁图外扩 ${(crop.padding * 100).toFixed(0)}%：${crop.width}×${crop.height}`);
-          return { ...f, src: crop.dataUrl };
-        }),
-      );
-      return { ...q, figures };
-    }),
+  // 画不出来的图（image 图型）在这里裁成 data URL，并让模型复核是不是本题的图
+  const questions: Question[] = await attachImageFigures(
+    withTables,
+    async (box) => {
+      const cut = await cropToDataUrl(img, box);
+      return cut === null ? null : cut;
+    },
+    async (dataUrl, stem) => client.verifyCrop(dataUrl, stem),
+    { onProgress: opts.onProgress },
   );
 
   // 把投票与补题的来龙去脉记进 evidence，排查「为什么这题被判 none」时有据可查
