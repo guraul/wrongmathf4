@@ -140,9 +140,15 @@ function measureTable(
     );
     return Math.max(widest, 40);
   });
+  // 列宽不能简单等比缩放：长文本列会把窄列压成一个字宽（时间"9:20—10:00"竖排 10 行）。
+  // 先给每列保底宽度，剩余空间再按自然宽度比例分；列多到保底都放不下时才压到均分。
+  const minCol = Math.min(72, maxWidth / cols);
   const naturalTotal = natural.reduce((sum, value) => sum + value, 0);
-  const scale = naturalTotal > maxWidth ? maxWidth / naturalTotal : 1;
-  const widths = natural.map((value) => value * scale);
+  const spare = maxWidth - minCol * cols;
+  const widths =
+    spare <= 0
+      ? natural.map(() => maxWidth / cols)
+      : natural.map((value) => minCol + (spare * value) / naturalTotal);
 
   const rowHeights = rows.map((row) =>
     Math.max(
