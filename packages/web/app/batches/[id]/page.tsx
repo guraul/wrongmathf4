@@ -23,46 +23,6 @@ interface Batch {
   error?: string;
 }
 
-/** 直接打到局域网打印机：绕过系统打印对话框（用户系统没配打印机） */
-function PrintNowButton({ batchId }: { batchId: string }) {
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
-  const [failed, setFailed] = useState(false);
-
-  async function print(): Promise<void> {
-    setBusy(true);
-    setMessage(null);
-    setFailed(false);
-    try {
-      const res = await fetch(`/api/batches/${batchId}/print`, { method: "POST" });
-      const data = (await res.json()) as { pages?: number; accepted?: boolean; error?: string };
-      if (!res.ok) throw new Error(data.error ?? `打印失败（HTTP ${res.status}）`);
-      const pages = data.pages ?? 0;
-      setMessage(
-        data.accepted === true
-          ? `已发送 ${pages} 页，正在出纸（每页约 1 分钟，共 ${pages} 分钟）`
-          : `已打印 ${pages} 页`,
-      );
-    } catch (error) {
-      setFailed(true);
-      setMessage((error as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
-      <button type="button" onClick={() => void print()} disabled={busy} style={styles.button}>
-        {busy ? "正在发送到打印机…" : "直接打印（HP）"}
-      </button>
-      {message !== null && (
-        <span style={{ color: failed ? "#b3261e" : "#2f7d4f", fontSize: 13, maxWidth: 320 }}>{message}</span>
-      )}
-    </span>
-  );
-}
-
 export default function BatchPage({ params }: { params: { id: string } }) {
   const router = useRouter();
   const [deleting, setDeleting] = useState(false);
@@ -149,14 +109,8 @@ export default function BatchPage({ params }: { params: { id: string } }) {
       {batch.status === "done" && (
         <>
           <p style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-            <PrintNowButton batchId={batch.id} />
-            <a
-              href={`/api/batches/${batch.id}/download?inline=1&print=1`}
-              target="_blank"
-              rel="noreferrer"
-              style={styles.button}
-            >
-              打印复刻卷（A4）
+            <a href={`/api/batches/${batch.id}/pdf`} style={styles.button}>
+              下载 PDF（可打印）
             </a>
             <a
               href={`/api/batches/${batch.id}/download?inline=1`}
@@ -164,7 +118,7 @@ export default function BatchPage({ params }: { params: { id: string } }) {
               rel="noreferrer"
               style={styles.ghost}
             >
-              预览复刻卷
+              网页预览
             </a>
             <Link href={`/batches/${batch.id}/answers`} style={styles.ghost}>
               查看答案与讲解

@@ -120,7 +120,7 @@ export function renderWorksheet(questions: Question[], opts: RenderOptions = {})
 <style>${STYLE}</style>
 </head>
 <body>
-<button type="button" class="print-fab" onclick="window.print()">打印（A4）</button>
+<button type="button" class="print-fab" onclick="window.print()">保存为 PDF</button>
 <script>
 (function () {
   var params = new URLSearchParams(location.search);

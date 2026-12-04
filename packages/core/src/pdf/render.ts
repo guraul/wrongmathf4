@@ -1,0 +1,501 @@
+/**
+ * 复刻卷 PDF 生成：纯代码排版，不依赖浏览器。
+ *
+ * 为什么不走 HTML→PDF：手机（Termux）上没有 chromium/wkhtmltopdf，
+ * 服务端渲染不了 HTML；而 PDFKit 能直接画文字、线条和图片，还能嵌入中文字体。
+ *
+ * 版面与网页版（render/html.ts）保持一致：A4、14mm 边距、题目 + 图形 + 答题空白。
+ */
+import { existsSync } from "node:fs";
+import { readFile } from "node:fs/promises";
+
+import PDFDocument from "pdfkit";
+
+import type { Figure, Question } from "../schema.js";
+
+const A4 = { width: 595.28, height: 841.89 };
+/** 14mm ≈ 39.7pt，和网页版 body padding 一致 */
+const MARGIN = 40;
+const CONTENT_WIDTH = A4.width - MARGIN * 2;
+const BOTTOM = A4.height - MARGIN;
+
+/**
+ * 中文字体候选。
+ *
+ * `.ttc` 是字体集合，必须给对 family 名——给错时 PDFKit 不报错，但会退到一个
+ * 没有汉字的字体，中文变成拉丁乱码（2026-12-04 实测）。
+ * 所以每注册一个都要过 `looksLikeCjkFont` 校验。
+ */
+const FONT_CANDIDATES: Array<{ path: string; family?: string }> = [
+  // 手机（Termux / Android）：只有一个 CJK 集合字体，family 名因版本而异
+  { path: "/system/fonts/NotoSansCJK-Regular.ttc", family: "Noto Sans CJK SC" },
+  { path: "/system/fonts/NotoSansCJK-Regular.ttc", family: "NotoSansCJKsc-Regular" },
+  { path: "/system/fonts/NotoSansCJK-Regular.ttc", family: "Noto Sans CJK JP" },
+  { path: "/system/fonts/NotoSansCJK-Regular.ttc", family: "NotoSansCJKjp-Regular" },
+  // macOS 开发机
+  { path: "/System/Library/Fonts/Supplemental/Arial Unicode.ttf" },
+  { path: "/System/Library/Fonts/Supplemental/Songti.ttc", family: "STSongti-SC-Regular" },
+  { path: "/System/Library/Fonts/Supplemental/Songti.ttc", family: "STSongti-SC-Bold" },
+  { path: "/System/Library/Fonts/PingFang.ttc", family: "PingFangSC-Regular" },
+];
+
+const FONT = "cjk";
+
+/** 表格/答题区的浅色，和网页版配色一致 */
+const LINE = "#c9d6e2";
+const HEADER_FILL = "#eef4fa";
+const SHAPE_FILL = "#eaf2fb";
+const TEXT = "#1b2a3a";
+const MUTED = "#5d7285";
+
+export interface WorksheetPdfOptions {
+  /** 副标题，如日期 */
+  subtitle?: string;
+  /** 大标题 */
+  title?: string;
+}
+
+type Doc = PDFKit.PDFDocument;
+
+/**
+ * 判断注册进来的字体是不是真含汉字。
+ *
+ * 汉字宽度≈数字宽度的两倍（全角/半角）；退化成拉丁字形时比值会掉到 1 以下。
+ * 另外全角括号「（」必须和汉字同宽——2026-12-04 实测错字体就坏在这一项上。
+ */
+function looksLikeCjkFont(doc: Doc): boolean {
+  try {
+    doc.font(FONT).fontSize(12);
+    const cjk = doc.widthOfString("正");
+    const digit = doc.widthOfString("0");
+    const paren = doc.widthOfString("（");
+    if (cjk <= 0 || digit <= 0) return false;
+    if (cjk / digit < 1.4) return false;
+    return Math.abs(paren - cjk) < 0.5;
+  } catch {
+    return false;
+  }
+}
+
+/** 注册一个能显示中文的字体，返回是否成功 */
+function registerCjkFont(doc: Doc): boolean {
+  for (const candidate of FONT_CANDIDATES) {
+    if (!existsSync(candidate.path)) continue;
+    try {
+      doc.registerFont(FONT, candidate.path, candidate.family);
+      if (looksLikeCjkFont(doc)) return true;
+    } catch {
+      // 换下一个
+    }
+  }
+  return false;
+}
+
+/** 把 data URL 解成 Buffer（配图都是 base64 内联的） */
+function decodeDataUrl(src: string): Buffer | null {
+  const match = /^data:[^;]+;base64,(.*)$/s.exec(src);
+  if (match === null) return null;
+  try {
+    return Buffer.from(match[1] ?? "", "base64");
+  } catch {
+    return null;
+  }
+}
+
+/** 文字换行高度预估：PDFKit 的 heightOfString 需要先设好字号与宽度 */
+function measure(doc: Doc, text: string, width: number): number {
+  return doc.heightOfString(text, { width, lineGap: 4 });
+}
+
+// ---------------- 各类图形 ----------------
+
+/** 画表格（header 为真时首行加粗加底色） */
+function drawTable(
+  doc: Doc,
+  rows: string[][],
+  x: number,
+  y: number,
+  maxWidth: number,
+  opts: { header?: boolean; caption?: string } = {},
+): number {
+  const cols = Math.max(...rows.map((row) => row.length));
+  const cellPad = 6;
+  const fontSize = 10;
+  doc.fontSize(fontSize).font(FONT);
+
+  // 列宽：按每列最长文本量，再等比缩放到可用宽度
+  const natural = Array.from({ length: cols }, (_, col) => {
+    const widest = Math.max(
+      ...rows.map((row) => {
+        const text = row[col] ?? "";
+        return doc.widthOfString(text) + cellPad * 2;
+      }),
+    );
+    return Math.max(widest, 40);
+  });
+  const naturalTotal = natural.reduce((sum, value) => sum + value, 0);
+  const scale = naturalTotal > maxWidth ? maxWidth / naturalTotal : 1;
+  const widths = natural.map((value) => value * scale);
+
+  const rowHeights = rows.map((row) =>
+    Math.max(
+      ...Array.from({ length: cols }, (_, col) => {
+        const text = row[col] ?? "";
+        return doc.heightOfString(text, { width: (widths[col] ?? 40) - cellPad * 2, lineGap: 2 }) + cellPad * 2;
+      }),
+      22,
+    ),
+  );
+
+  let cursorY = y;
+  if (opts.caption !== undefined && opts.caption !== "") {
+    doc.fillColor(MUTED).fontSize(10).text(opts.caption, x, cursorY, { width: maxWidth });
+    cursorY += 15;
+  }
+
+  rows.forEach((row, rowIndex) => {
+    const height = rowHeights[rowIndex] ?? 22;
+    const isHeader = opts.header === true && rowIndex === 0;
+    let cursorX = x;
+
+    if (isHeader) {
+      doc.rect(x, cursorY, widths.reduce((sum, value) => sum + value, 0), height).fill(HEADER_FILL);
+    }
+
+    row.forEach((cell, col) => {
+      const width = widths[col] ?? 40;
+      doc.rect(cursorX, cursorY, width, height).lineWidth(0.7).strokeColor(LINE).stroke();
+      doc
+        .fillColor(TEXT)
+        .fontSize(fontSize)
+        .text(cell, cursorX + cellPad, cursorY + cellPad, {
+          width: width - cellPad * 2,
+          lineGap: 2,
+          // header 没有独立粗体字体，用略深颜色区分
+          continued: false,
+        });
+      cursorX += width;
+    });
+
+    cursorY += height;
+  });
+
+  return cursorY;
+}
+
+/** 数卡：一排带圆角的数字 */
+function drawCards(doc: Doc, values: string[], x: number, y: number, maxWidth: number): number {
+  const cardWidth = Math.min(70, (maxWidth - (values.length - 1) * 10) / values.length);
+  const cardHeight = 44;
+  let cursorX = x;
+
+  for (const value of values) {
+    doc.roundedRect(cursorX, y, cardWidth, cardHeight, 6).lineWidth(1).strokeColor(TEXT).stroke();
+    doc
+      .fillColor(TEXT)
+      .fontSize(16)
+      .text(value, cursorX, y + 13, { width: cardWidth, align: "center" });
+    cursorX += cardWidth + 10;
+  }
+
+  return y + cardHeight;
+}
+
+/** 除法竖式：divisor ⟌ dividend，商写在上方 */
+function drawDivision(
+  doc: Doc,
+  fig: { dividend: number; divisor: number; quotient: number; remainder: number },
+  x: number,
+  y: number,
+): number {
+  const fontSize = 16;
+  doc.fontSize(fontSize).fillColor(TEXT);
+  const divisorText = String(fig.divisor);
+  const dividendText = String(fig.dividend);
+  const divisorWidth = doc.widthOfString(divisorText);
+
+  // 商
+  doc.text(String(fig.quotient), x + divisorWidth + 10, y, { lineBreak: false });
+
+  // 除号：竖线 + 上横线
+  const boxTop = y + fontSize + 6;
+  const boxLeft = x + divisorWidth + 6;
+  const dividendWidth = doc.widthOfString(dividendText);
+  doc
+    .moveTo(boxLeft, boxTop - 6)
+    .lineTo(boxLeft, boxTop + fontSize + 8)
+    .lineTo(boxLeft + dividendWidth + 12, boxTop + fontSize + 8)
+    .lineWidth(1.4)
+    .strokeColor(TEXT)
+    .stroke();
+
+  doc.text(divisorText, x, boxTop, { lineBreak: false });
+  doc.text(dividendText, boxLeft + 6, boxTop, { lineBreak: false });
+
+  let height = fontSize + 8 + fontSize + 16;
+  if (fig.remainder > 0) {
+    doc.fontSize(12).fillColor(MUTED).text(`余 ${fig.remainder}`, x, boxTop + fontSize + 14);
+    height += 16;
+  }
+  return y + height;
+}
+
+/** 弦图：四个全等直角三角形 + 中间小正方形 */
+function drawChord(
+  doc: Doc,
+  fig: { legA: string; legB: string; unit: string },
+  x: number,
+  y: number,
+  maxWidth: number,
+): number {
+  const a = Math.max(Number(fig.legA), Number(fig.legB));
+  const b = Math.min(Number(fig.legA), Number(fig.legB));
+  const side = Math.round(Math.sqrt(a * a + b * b) * 1000) / 1000;
+  if (!Number.isFinite(side) || side <= 0) return y;
+
+  const size = Math.min(190, maxWidth);
+  const scale = size / side;
+  const originX = x + 10;
+  const originY = y + 10;
+  const p = (px: number, py: number): [number, number] => [originX + px * scale, originY + py * scale];
+
+  // 四个三角形：A(0,0) D(s,0) C(s,s) B(0,s)，相邻顶点按勾股分割
+  const v1: [number, number] = [(a * a) / side, (a * b) / side];
+  const rotate = ([px, py]: [number, number]): [number, number] => [side - py, px];
+  const v2 = rotate(v1);
+  const v3 = rotate(v2);
+  const v4 = rotate(v3);
+  const A: [number, number] = [0, 0];
+  const D: [number, number] = [side, 0];
+  const C: [number, number] = [side, side];
+  const B: [number, number] = [0, side];
+
+  const triangles: [number, number][][] = [
+    [A, v1, D],
+    [D, v2, C],
+    [C, v3, B],
+    [B, v4, A],
+  ];
+
+  doc.fillColor(SHAPE_FILL).strokeColor(TEXT).lineWidth(1.2);
+  for (const triangle of triangles) {
+    const points = triangle.map((point) => p(point[0], point[1]));
+    doc.polygon(...points).fillAndStroke(SHAPE_FILL, TEXT);
+  }
+
+  // 内正方形
+  const inner = [v1, v2, v3, v4].map((point) => p(point[0], point[1]));
+  doc.polygon(...inner).fillAndStroke("#dfe8f2", TEXT);
+
+  // 外框
+  doc.polygon(p(A[0], A[1]), p(D[0], D[1]), p(C[0], C[1]), p(B[0], B[1])).lineWidth(1.8).stroke(TEXT);
+
+  // 边长标注
+  doc.fontSize(9).fillColor("#c2410c");
+  const [lx, ly] = p(0, side / 2);
+  doc.text(`${a} ${fig.unit}`, lx - 34, ly + 6, { width: 30, align: "right" });
+  const [bx, by] = p(side / 2, side);
+  doc.text(`${b} ${fig.unit}`, bx - 20, by + 4, { width: 40, align: "center" });
+
+  doc.fontSize(9).fillColor(TEXT);
+  const [cx, cy] = p(side / 2, -0.06);
+  doc.text(`边长 ${String(side)} ${fig.unit}`, cx - 40, cy - 12, { width: 80, align: "center" });
+
+  return y + size + 20;
+}
+
+/** 组合图形：矩形/三角形/梯形按顺序叠放 */
+function drawComposite(
+  doc: Doc,
+  fig: { parts: Array<Record<string, unknown>>; unit: string },
+  x: number,
+  y: number,
+  maxWidth: number,
+): number {
+  const parts = fig.parts as Array<{ shape: string; width?: string; height: string; base?: string; top?: string; bottom?: string }>;
+  const widths = parts.map((part) =>
+    Number(part.shape === "rect" ? part.width : part.shape === "triangle" ? part.base : part.bottom),
+  );
+  const heights = parts.map((part) => Number(part.height));
+  const maxPartWidth = Math.max(...widths);
+  const scale = Math.min(1.6, (Math.min(maxWidth, 220) - 20) / Math.max(maxPartWidth, 1));
+
+  let cursorY = y;
+  doc.fillColor(SHAPE_FILL).strokeColor(TEXT).lineWidth(1.2);
+
+  parts.forEach((part, index) => {
+    const width = (widths[index] ?? 0) * scale;
+    const height = (heights[index] ?? 0) * scale;
+    const left = x + (Math.min(maxWidth, 220) - width) / 2;
+
+    if (part.shape === "rect") {
+      doc.rect(left, cursorY, width, height).fillAndStroke(SHAPE_FILL, TEXT);
+    } else if (part.shape === "triangle") {
+      doc.polygon([left, cursorY + height], [left + width, cursorY + height], [left + width / 2, cursorY])
+        .fillAndStroke(SHAPE_FILL, TEXT);
+    } else {
+      const topWidth = Number(part.top ?? part.bottom) * scale;
+      const topLeft = left + (width - topWidth) / 2;
+      doc.polygon([left, cursorY + height], [left + width, cursorY + height], [topLeft + topWidth, cursorY], [topLeft, cursorY])
+        .fillAndStroke(SHAPE_FILL, TEXT);
+    }
+
+    doc.fontSize(8).fillColor(MUTED).text(`${heights[index]} ${fig.unit}`, left + width + 4, cursorY + height / 2);
+    cursorY += height + 14;
+  });
+
+  return cursorY;
+}
+
+/** 图片：data URL 解开直接嵌入 */
+function drawImage(doc: Doc, src: string, x: number, y: number, maxWidth: number): number {
+  const buffer = decodeDataUrl(src);
+  if (buffer === null) {
+    doc.fontSize(9).fillColor(MUTED).text("（图略）", x, y);
+    return y + 14;
+  }
+  try {
+    // 先按固定宽度插入，再读回布局高度（PDFKit 会把 image 的宽高写到 _image 上）
+    const width = Math.min(maxWidth, 260);
+    doc.image(buffer, x, y, { fit: [width, 400] });
+    const placed = (doc as unknown as { _image?: { width: number; height: number } })._image;
+    const height = placed === undefined ? width * 0.6 : (placed.height / placed.width) * width;
+    return y + Math.min(height, 400) + 8;
+  } catch {
+    doc.fontSize(9).fillColor(MUTED).text("（图略）", x, y);
+    return y + 14;
+  }
+}
+
+/** 画一个图形，返回新高度 */
+function drawFigure(doc: Doc, figure: Figure, x: number, y: number, maxWidth: number): number {
+  switch (figure.type) {
+    case "table":
+      return drawTable(doc, figure.rows, x, y, maxWidth, {
+        header: figure.header,
+        caption: figure.caption,
+      });
+    case "unitTable":
+      return drawTable(doc, figure.rows, x, y, maxWidth, { header: true });
+    case "cards":
+      return drawCards(doc, figure.values, x, y, maxWidth);
+    case "division":
+      return drawDivision(doc, figure, x, y);
+    case "chord":
+      return drawChord(doc, figure, x, y, maxWidth);
+    case "composite":
+      return drawComposite(doc, figure as never, x, y, maxWidth);
+    case "image":
+      return drawImage(doc, figure.src ?? "", x, y, maxWidth);
+    default:
+      return y;
+  }
+}
+
+// ---------------- 文档主体 ----------------
+
+/**
+ * 生成复刻卷 PDF。
+ *
+ * 传入的 questions 按顺序排版；放不下就自动分页，页码在页脚。
+ */
+export async function renderWorksheetPdf(
+  questions: Question[],
+  options: WorksheetPdfOptions = {},
+): Promise<Buffer> {
+  const doc = new PDFDocument({
+    size: "A4",
+    margins: { top: MARGIN, bottom: MARGIN, left: MARGIN, right: MARGIN },
+    bufferPages: true,
+    info: { Title: options.title ?? "错题重做卷", Creator: "WrongMath" },
+  });
+
+  const chunks: Buffer[] = [];
+  doc.on("data", (chunk: Buffer) => chunks.push(chunk));
+  const done = new Promise<Buffer>((resolve) => {
+    doc.on("end", () => resolve(Buffer.concat(chunks)));
+  });
+
+  if (!registerCjkFont(doc)) {
+    throw new Error("找不到可用的中文字体，PDF 会显示成方框，请检查系统字体");
+  }
+
+  let y = MARGIN;
+
+  // 标题
+  doc.font(FONT).fontSize(20).fillColor(TEXT).text(options.title ?? "错题重做卷", MARGIN, y);
+  y += 28;
+  doc
+    .fontSize(10)
+    .fillColor(MUTED)
+    .text(`共 ${questions.length} 题${options.subtitle === undefined ? "" : ` · ${options.subtitle}`}`, MARGIN, y);
+  y += 22;
+
+  for (const [index, question] of questions.entries()) {
+    // 题号沿用卷面原文（如「3.(1)」），不再套一层括号，否则会出现「（(10)①）」
+    const label = question.originalNo.trim();
+    const stem = `${index + 1}. ${label === "" ? "" : `${label} `}${question.stem}`;
+
+    doc.font(FONT).fontSize(12).fillColor(TEXT);
+    const stemHeight = measure(doc, stem, CONTENT_WIDTH);
+    const figures = question.figures ?? [];
+
+    // 题号 + 题干
+    if (y + stemHeight > BOTTOM - 60) {
+      doc.addPage();
+      y = MARGIN;
+    }
+    doc.text(stem, MARGIN, y, { width: CONTENT_WIDTH, lineGap: 4 });
+    y += stemHeight + 6;
+
+    // 图形
+    for (const figure of figures) {
+      const estimate = 120;
+      if (y + estimate > BOTTOM - 50) {
+        doc.addPage();
+        y = MARGIN;
+      }
+      const nextY = drawFigure(doc, figure, MARGIN + 6, y, CONTENT_WIDTH - 12);
+      y = Math.max(nextY, y) + 6;
+    }
+
+    // 答题空白：两条淡色横线。放不下就只在当前页画够用的行数，不为空白硬开新页
+    const answerHeight = 56;
+    const available = BOTTOM - y;
+    if (available < 30) {
+      doc.addPage();
+      y = MARGIN;
+    }
+    doc.lineWidth(0.7).strokeColor(LINE);
+    for (let line = 0; line < 2; line++) {
+      const lineY = y + 22 + line * 24;
+      doc.moveTo(MARGIN, lineY).lineTo(A4.width - MARGIN, lineY).stroke();
+    }
+    y += answerHeight + 10;
+  }
+
+  // 页脚页码
+  const range = doc.bufferedPageRange();
+  for (let pageIndex = range.start; pageIndex < range.start + range.count; pageIndex++) {
+    doc.switchToPage(pageIndex);
+    // 页脚写在正文下边距之外：把该页下边距清零，否则 PDFKit 会认为放不下、自动再加一页
+    doc.page.margins.bottom = 0;
+    doc
+      .fontSize(9)
+      .fillColor(MUTED)
+      .text(`第 ${pageIndex + 1} / ${range.count} 页`, MARGIN, A4.height - MARGIN + 8, {
+        width: CONTENT_WIDTH,
+        align: "center",
+        lineBreak: false,
+      });
+  }
+
+  doc.end();
+  return done;
+}
+
+/** 从文件读字体的备用入口（部署环境把字体放到数据目录时用） */
+export async function loadFontFromPath(path: string): Promise<Buffer | null> {
+  if (!existsSync(path)) return null;
+  return readFile(path);
+}
