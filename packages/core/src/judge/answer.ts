@@ -19,50 +19,14 @@ const UNIT_ALIASES: Array<[RegExp, string]> = [
 ];
 
 /**
- * 尾部量词/单位：`40 个`、`3 本`、`5 次`。
+ * 尾部**无量纲计数词**：`40 个`、`3 本`、`5 次`。
  *
  * 学生答「40」、模型答「40 个」时旧逻辑判成不同（2026-12-04 实测假错题）。
- * 长的写在前面，避免「厘米」被「米」先吃掉。
+ * 这里**只收计数词**，不收量纲单位：
+ * 量纲（元/角/分/厘米/米/秒…）一旦剥掉，`5元` 与 `5角`、`14分` 与 `14秒` 都会判成相等
+ * （2026-12-04 评审抓到的 blocker）。带单位的换算由 UNIT_ALIASES 负责。
  */
-const MEASURE_WORDS = [
-  "平方米",
-  "平方厘米",
-  "平方分米",
-  "平方千米",
-  "立方米",
-  "立方厘米",
-  "千克",
-  "厘米",
-  "分米",
-  "毫米",
-  "千米",
-  "公顷",
-  "分钟",
-  "小时",
-  "毫升",
-  "摄氏度",
-  "个",
-  "本",
-  "人",
-  "次",
-  "只",
-  "张",
-  "条",
-  "棵",
-  "支",
-  "元",
-  "角",
-  "分",
-  "米",
-  "克",
-  "吨",
-  "秒",
-  "升",
-  "度",
-  "天",
-  "岁",
-  "倍",
-];
+const COUNT_WORDS = ["个", "本", "人", "次", "只", "张", "条", "棵", "支", "天", "岁", "倍", "位", "份", "道"];
 
 export function normalizeAnswer(input: string): string {
   let s = input.trim();
@@ -89,14 +53,13 @@ export function normalizeAnswer(input: string): string {
   let trimmed = true;
   while (trimmed) {
     trimmed = false;
-    for (const word of MEASURE_WORDS) {
-      // 「200m/分」这种速度单位不能剥（剥完变成 200m/），分母位置的量词一律保留
-      const before = s[s.length - word.length - 1];
-      if (s.length > word.length && s.endsWith(word) && before !== "/") {
-        s = s.slice(0, -word.length);
-        trimmed = true;
-        break;
-      }
+    for (const word of COUNT_WORDS) {
+      if (s.length <= word.length || !s.endsWith(word)) continue;
+      // 「200m/分」这类分母位置不剥（虽然这里只收计数词，仍留着防以后误加量纲词）
+      if (s.charAt(s.length - word.length - 1) === "/") continue;
+      s = s.slice(0, -word.length);
+      trimmed = true;
+      break;
     }
   }
 
@@ -157,6 +120,12 @@ export function compareAnswers(student: string | null, solver: string | null): C
     return match?.[1]?.length ?? 0;
   };
   const precision = Math.min(precisionOf(student), precisionOf(solver));
-  const tolerance = 0.5 * 10 ** -precision;
-  return Math.abs(pa.value - pb.value) < tolerance ? "equal" : "differ";
+  const finest = Math.max(precisionOf(student), precisionOf(solver));
+  /*
+   * 只在「一边是整数、另一边有 2 位以上小数」时放宽：那是模型小数运算的尾巴
+   * （14 vs 14.075）。容差封顶 0.1，避免把 3 vs 3.4、12 vs 12.4 这类真错判成相同
+   * ——2026-12-04 评审实测过这两种误判。
+   */
+  if (precision > 0 || finest < 2) return "differ";
+  return Math.abs(pa.value - pb.value) < 0.1 ? "equal" : "differ";
 }

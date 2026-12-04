@@ -84,6 +84,17 @@ describe("量词与精度（2026-12-04 假错题回归）", () => {
     expect(compareAnswers("3.4", "3.45")).toBe("differ");
   });
 
+  it("整数 vs 一位小数是真错，不能容差吞掉", () => {
+    expect(compareAnswers("3", "3.4")).toBe("differ");
+    expect(compareAnswers("12", "12.4")).toBe("differ");
+  });
+
+  it("量纲不同的答案不能判等（只剥计数词）", () => {
+    expect(compareAnswers("5元", "5角")).toBe("differ");
+    expect(compareAnswers("5分", "5角")).toBe("differ");
+    expect(compareAnswers("14分", "14秒")).toBe("differ");
+  });
+
   it("分数不被精度规则吞掉", () => {
     expect(compareAnswers("1/5", "1/4")).toBe("differ");
     expect(compareAnswers("1/5", "1/5")).toBe("equal");
