@@ -1,7 +1,7 @@
 # ARCHITECTURE.md — 管线与判定
 
-> 最后更新: 2026-12-03 | commit: `51646e6`
-> 覆盖路径: `packages/core/src/schema.ts`, `packages/core/src/ingest/pixels.ts`, `packages/core/src/ingest/io.ts`, `packages/core/src/judge/verdict.ts`, `packages/core/src/judge/answer.ts`, `packages/core/src/judge/consensus.ts`, `packages/core/src/pipeline/run.ts`, `packages/core/src/render/html.ts`, `packages/core/src/render/figures.ts`, `packages/core/src/vlm/client.ts`
+> 最后更新: 2026-12-04 | commit: `2e5a5e5`
+> 覆盖路径: `packages/core/src/schema.ts`, `packages/core/src/ingest/pixels.ts`, `packages/core/src/ingest/io.ts`, `packages/core/src/judge/**`, `packages/core/src/pipeline/run.ts`, `packages/core/src/render/html.ts`, `packages/core/src/render/figures.ts`, `packages/core/src/vlm/client.ts`
 
 ## 五段管线
 
@@ -67,7 +67,9 @@
 （它的 modalities 含 jpeg/png/webp，图片链路可用），备用 DeepSeek 官方 `deepseek-flash`。
 
 两次调用共用同一个客户端：第一次给图（`detail: "original"`，`low` 会把图压到 512×512 把小字磨掉），
-第二次只给题干与图形参数。对外失败一律抛出、不静默降级——判定宁可停，不可拿错结果继续。
+第二次只给题干与图形参数。客户端另开了通用文本对话出口 `chat(messages)`（`ChatMessage` 已导出）——
+讲解生成、表格抽回、答案页追问都走它，超时与 key 和转写同一套。对外失败一律抛出、不静默降级——
+判定宁可停，不可拿错结果继续。
 
 ### 图形的口径
 
@@ -95,7 +97,11 @@
 - 纯函数：不读盘、不取时间，同一输入两次渲染字节相同（`test/render.test.ts` 有断言）
 - 题干来自模型转写，必须 `escapeHtml` 后再拼进文档
 - 图形由 `render/figures.ts` 按参数出 SVG（`table` 出 HTML 表格、`image` 出内联 `<img>`，见下节）
-- 打印样式：`break-inside: avoid` 保证一道题不被切成两页
+- 填空线不输出下划线字符：题干里连续的 `_` / `＿` 换成带下边框的 `.blank` span，打印宽度稳定不断线
+- 打印样式：`break-inside: avoid` 保证一道题不被切成两页；`@page` 边距归零、版心交给 body 的 14mm padding，
+  浏览器直印与「渲成 A4 图再发打印机」两条路版心一致
+- 屏幕上有浮动「打印」按钮（纸上不出现）：嵌在批次页 iframe 里（`?embed=1`）自动隐藏，
+  `?print=1` 进页面直接调起 `window.print()`
 
 ### ingest 的具体口径
 
@@ -214,11 +220,16 @@
 `image` 的 `box` 与 `markBox` 同一坐标系（归一化 0–1，原点左上）；裁不出来时渲染「图略」占位，
 不静默丢图——复刻卷少一张图，孩子就没法做题，必须肉眼可见。
 
+表格题还有道兜底：同一张表不同轮次会一个 `table` 一个 `image`（模型判断抖动，提示词保证不了），
+所以判定之后、裁图之前跑 `judge/tables.ts` 的 `upgradeTableFigures`——题干命中「下表 / 价格表 / 统计表」
+这类措辞、图型却是 `image` 的，再调一次模型把它抽成结构化 `table`（每页最多 3 次）；
+抽取失败就保留原图，不让页面变差。成功时进度日志记「第 X 题的表格已从截图重抽成结构化表格」。
+
 裁图留边距 + 按边外扩（`ingest/io.ts` 的 `cropToDataUrl`）：模型给的框往往贴着图走，外框线正好压在裁剪边上就会被切断
-（2026-12-02 第 9 题丢了一条边）。先统一外扩 2% 页宽；再沿每条裁剪边看 2px 带内的**最长连续深色段**，
+（2026-12-02 第 9 题丢了一条边）。先统一外扩 1% 页宽；再沿每条裁剪边看 2px 带内的**最长连续深色段**，
 内侧、外侧都查（边框线可能整条落在裁剪线外 1–2px，第 10 题②的价格表左框就这么丢的），
 连续段 ≥40px 才算被切断——线是连续的，邻题散落文字是短笔画，不会误触发。
-只把被切断的那条边按 2% → 4% → 8% → 12% 逐级外扩（单边上限 12%），其它边不动，
+只把被切断的那条边逐级翻倍外扩（1% → 2% → 4% → 8%，单边硬上限 12%），其它边不动，
 避免为了补一条边把旁边题目的文字拉进来。返回 `{dataUrl, width, height, padding}`，
 `pipeline/run.ts` 把外扩比例写进进度日志；提示词也要求模型「宁大勿小」。
 

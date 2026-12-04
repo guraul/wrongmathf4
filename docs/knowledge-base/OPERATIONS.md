@@ -1,6 +1,6 @@
 # OPERATIONS.md — 运行、部署与踩坑
 
-> 最后更新: 2026-12-03 | commit: `51646e6`
+> 最后更新: 2026-12-04 | commit: `2e5a5e5`
 > 覆盖路径: `packages/web/next.config.mjs`, `packages/web/lib/store.ts`, `packages/web/lib/worker.ts`, `.dsh/pipeline.json`, `pnpm-workspace.yaml`, `packages/core/src/ingest/io.ts`, `packages/core/src/pipeline/run.ts`, `packages/core/src/cli/mask.ts`
 
 ## 环境变量
@@ -12,6 +12,7 @@
 | `DEEPSEEK_API_KEY` | 无 | 备用：DeepSeek 官方接口 |
 | `WM_PROVIDER` | 自动 | 强制指定 `opencode-go` / `deepseek`，写了不存在的值直接报错 |
 | `WRONGMATH_DATA_DIR` | 仓根 `data/` | 上传件与产物根目录（`packages/web/lib/store.ts` 读它） |
+| `WM_PRINT_AGENT` | 无 | 打印代理地址（如 `http://192.168.0.104:19500`），网页「直接打印」用 |
 
 模型提供方与 key 的对应关系：
 
@@ -88,8 +89,14 @@ WRONGMATH_DATA_DIR=/tmp/wm pnpm dev   # 换数据目录
 ```
 
 `.env` 按候选路径加载：`envCandidates()`（`packages/web/lib/store.ts`）= 仓库根 + 从 cwd 向上最多
-4 层中含 `package.json` 的目录，`packages/web/lib/worker.ts` 在批次开始处理时逐个 `loadEnv`
-（先到先得）——Next 默认只读 `packages/web/` 下的 `.env`，不加这一步会找不到 key。
+4 层中含 `package.json` 的目录，先到先得——Next 默认只读 `packages/web/` 下的 `.env`，不加这一步会找不到 key。
+统一入口是 `loadEnvFromCandidates()`（同文件）：批次处理与按题生成动画共用的 `createClient()`
+（`packages/web/lib/worker.ts`）、打印接口（`app/api/batches/[id]/print/route.ts`）都调它；
+答案页对话接口自己逐个 `loadEnv`（`app/api/batches/[id]/chat/route.ts`）。
+
+批次跑完会**逐题生成讲解**（进度日志「生成讲解 n/m」），单题失败只记日志、占 `null`，
+不阻断批次；服务重启后首个批次请求会自动接回被中断的批次（`worker.ts` 的 `ensureRecovered()`，
+进度日志「服务重启过，这个批次被中断，已自动重新排队」）。
 
 ## 知识库 stamp 的语义
 
@@ -126,6 +133,9 @@ WRONGMATH_DATA_DIR=/tmp/wm pnpm dev   # 换数据目录
 - **图片不要预先缩小**：V1 把图缩到 2000px 宽导致小字糊掉，V2 改成放大 2–3 倍再送模型。
 - **`low` 档位会压到 512×512**：模型接口的 `detail` 必须用 `original`，否则 10px 的字直接不可读。
 - **批次进度里的「一处裁图外扩 N%」不是报错**：`image` 图型裁原图时按边检外框线（`packages/core/src/ingest/io.ts` 的 `cropToDataUrl`），检出被切断就逐级外扩重裁，外扩比例由 `packages/core/src/pipeline/run.ts` 写进进度日志；复刻卷里出现「图略」占位才是裁图失败（框越界或过小）。
+- **进度里的「第 X 题的表格已从截图重抽成结构化表格」不是报错**：题干指向下表、图型却是 `image` 时，`run.ts` 会调 `judge/tables.ts` 兜底抽回（每页最多 3 次），失败保留原图。
+- **讲解生成失败不影响批次**：进度日志出现「讲解生成失败（题号）」只代表这题的家长版讲解占 `null`，批次照常完成。
+- **答案页动画首次点开要等**：按题生成（通常 8–20 秒，90 秒超时快速失败），生成后缓存进 `batch.json` 的 `animations`，再点秒开；「看动画」按钮点了没反应先看服务端日志。
 - **Android 上 `ps` 看不到进程命令行**：要杀掉占端口的进程，先从 `/proc/net/tcp` 取 socket inode，
   再扫 `/proc/*/fd` 找持有者。`/tmp` 在 Termux 里不可写，临时文件放 `$HOME`。
 
