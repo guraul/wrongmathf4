@@ -18,6 +18,52 @@ const UNIT_ALIASES: Array<[RegExp, string]> = [
   [/度|°/g, "deg"],
 ];
 
+/**
+ * 尾部量词/单位：`40 个`、`3 本`、`5 次`。
+ *
+ * 学生答「40」、模型答「40 个」时旧逻辑判成不同（2026-12-04 实测假错题）。
+ * 长的写在前面，避免「厘米」被「米」先吃掉。
+ */
+const MEASURE_WORDS = [
+  "平方米",
+  "平方厘米",
+  "平方分米",
+  "平方千米",
+  "立方米",
+  "立方厘米",
+  "千克",
+  "厘米",
+  "分米",
+  "毫米",
+  "千米",
+  "公顷",
+  "分钟",
+  "小时",
+  "毫升",
+  "摄氏度",
+  "个",
+  "本",
+  "人",
+  "次",
+  "只",
+  "张",
+  "条",
+  "棵",
+  "支",
+  "元",
+  "角",
+  "分",
+  "米",
+  "克",
+  "吨",
+  "秒",
+  "升",
+  "度",
+  "天",
+  "岁",
+  "倍",
+];
+
 export function normalizeAnswer(input: string): string {
   let s = input.trim();
 
@@ -38,6 +84,21 @@ export function normalizeAnswer(input: string): string {
 
   // 去掉常见的尾巴：句号、分号（归一化后的半角 . 也算）
   s = s.replace(/[。；;.]+$/g, "");
+
+  // 去掉尾部量词：`40个` → `40`、`14厘米` → `14cm`（单位别名已先转过，这里兜中文量词）
+  let trimmed = true;
+  while (trimmed) {
+    trimmed = false;
+    for (const word of MEASURE_WORDS) {
+      // 「200m/分」这种速度单位不能剥（剥完变成 200m/），分母位置的量词一律保留
+      const before = s[s.length - word.length - 1];
+      if (s.length > word.length && s.endsWith(word) && before !== "/") {
+        s = s.slice(0, -word.length);
+        trimmed = true;
+        break;
+      }
+    }
+  }
 
   return s.toLowerCase();
 }
@@ -81,5 +142,21 @@ export function compareAnswers(student: string | null, solver: string | null): C
   if (pa.unit !== null && pb.unit !== null && pa.unit !== pb.unit) return "differ";
 
   const scale = Math.max(Math.abs(pa.value), Math.abs(pb.value), 1);
-  return Math.abs(pa.value - pb.value) <= REL_TOL * scale ? "equal" : "differ";
+  if (Math.abs(pa.value - pb.value) <= REL_TOL * scale) return "equal";
+
+  /*
+   * 精度对齐：一边是整数、另一边带多位小数时，按「学生写到几位就比到几位」判。
+   *
+   * 2026-12-04 实测：四盆水仙平均高度，学生答 14（对的），模型算成 14.075 厘米，
+   * 直接比数值就判成「不一致」→ 假错题。这里把两边都四舍五入到较粗的精度再比，
+   * 差必须小于该精度的一半（14 vs 14.075 → 0.075 < 0.5 ✓；3.4 vs 3.45 仍判不同）。
+   */
+  const precisionOf = (text: string): number => {
+    const normalized = normalizeAnswer(text);
+    const match = normalized.match(/^-?\d+(?:\.(\d+))?/);
+    return match?.[1]?.length ?? 0;
+  };
+  const precision = Math.min(precisionOf(student), precisionOf(solver));
+  const tolerance = 0.5 * 10 ** -precision;
+  return Math.abs(pa.value - pb.value) < tolerance ? "equal" : "differ";
 }
