@@ -114,8 +114,18 @@ describe("图形继承", () => {
     expect(repaired.figuresInherited).toEqual(["二.2(2)"]);
   });
 
+  it("用「这个等腰梯形」指代图形时也继承", () => {
+    const page = build(
+      ["在右图中画出一个等腰梯形", "将这个等腰梯形分割成一个平行四边形和一个三角形"],
+      [gridFigure, null],
+    );
+    const repaired = repairStems(page);
+    expect(repaired.page.questions[1]?.figures).toHaveLength(1);
+    expect(repaired.figuresInherited).toEqual(["二.2(2)"]);
+  });
+
   it("题干没提图就不继承，避免张冠李戴", () => {
-    const page = build(["在右图中画出一个等腰梯形", "这个梯形的面积是多少"], [gridFigure, null]);
+    const page = build(["在右图中画出一个等腰梯形", "梯形的面积公式是什么"], [gridFigure, null]);
     const repaired = repairStems(page);
     expect(repaired.page.questions[1]?.figures).toHaveLength(0);
     expect(repaired.figuresInherited).toEqual([]);

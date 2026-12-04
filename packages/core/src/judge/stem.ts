@@ -34,8 +34,15 @@ export interface StemRepair {
   figuresInherited: string[];
 }
 
-/** 题干里提到图，才有资格继承图形；没提图却继承等于给孩子看错图 */
-const MENTIONS_FIGURE = /如图|图中|右图|该图|这个图|下图|上图|见图/;
+/**
+ * 题干里提到图，才有资格继承图形；没提图却继承等于给孩子看错图。
+ *
+ * 除了「如图/图中」，还要认**指示代词指代图形**的写法：
+ * 「将这个等腰梯形分割成…」「这个三角形的面积是…」——小学卷小问里非常常见
+ * （2026-12-04 实测：只写「这个等腰梯形」时旧正则不匹配，图没继承上）。
+ */
+const MENTIONS_FIGURE =
+  /如图|图中|右图|左图|该图|此图|这个图|下图|上图|见图|这个(?:等腰)?(?:梯形|三角形|长方形|正方形|平行四边形|圆|图形)/;
 
 export function repairStems(page: RawPage): StemRepair {
   const inherited: string[] = [];
