@@ -35,6 +35,9 @@ export async function runPage(
   if (repaired.inherited.length > 0) {
     opts.onProgress?.(`${repaired.inherited.length} 道题沿用了大题公共题干`);
   }
+  if (repaired.figuresInherited.length > 0) {
+    opts.onProgress?.(`${repaired.figuresInherited.length} 道题沿用了同大题的图形`);
+  }
   opts.onProgress?.(`采用 ${consensus.runs} 轮投票结果，共 ${repaired.page.questions.length} 题`);
 
   const solver = await client.solve(repaired.page.questions);
@@ -99,6 +102,7 @@ export async function runPage(
     const evidence: Record<string, unknown> = { ...q.evidence };
     if (verdict !== undefined && verdict.votes.includes("unread")) evidence.markUnread = true;
     if (repaired.inherited.includes(q.originalNo)) evidence.stemInherited = true;
+    if (repaired.figuresInherited.includes(q.originalNo)) evidence.figuresInherited = true;
     if (inspected.report.emptyBoxes.includes(q.originalNo)) evidence.markEmptyBox = true;
     if (inspected.report.noBox.includes(q.originalNo)) evidence.markNoBox = true;
     if (inspected.report.noRedInk.includes(q.originalNo)) evidence.markNoRedInk = true;
