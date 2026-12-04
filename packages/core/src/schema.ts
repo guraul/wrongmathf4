@@ -161,6 +161,8 @@ export const PolygonSegment = z.object({
   from: z.number().int().nonnegative(),
   to: z.number().int().nonnegative(),
   dashed: z.boolean().default(false),
+  /** 靠墙的一条边：渲染成加粗 + 斜线阴影，孩子才知道那边不用围篱笆 */
+  hatch: z.boolean().default(false),
 });
 
 /** 自由文字标注：边长（"6 厘米"）、面积（"300 m²"）、顶点外的补充说明 */
@@ -191,6 +193,25 @@ export const PolygonFigure = z.object({
   unit: z.string().default("cm"),
 });
 
+/**
+ * 多图并排：题干里「图 1」「图 2」各画一个，中间一个箭头（如「扩建前 → 扩建后」）。
+ *
+ * 单张 polygon 表达不了两个图的关系；裁图又会把两者糊成一张带手写批注的照片
+ * （2026-12-04 实测：3.(7) 的框还张冠李戴到了下一题）。
+ * 每个 panel 就是一份 polygon 参数，渲染时并排、等比缩放、底部标「图 1 / 图 2」。
+ */
+export const PanelItem = PolygonFigure.omit({ type: true }).extend({
+  /** 图下方标签，如「图 1」；空字符串不标 */
+  caption: z.string().default(""),
+});
+
+export const PanelsFigure = z.object({
+  type: z.literal("panels"),
+  items: z.array(PanelItem).min(1).max(3),
+  /** 图之间是否画箭头（扩建、变化类题目通常是） */
+  arrow: z.boolean().default(true),
+});
+
 export const Figure = z.discriminatedUnion("type", [
   CompositeFigure,
   DivisionFigure,
@@ -200,6 +221,7 @@ export const Figure = z.discriminatedUnion("type", [
   ImageFigure,
   ChordFigure,
   PolygonFigure,
+  PanelsFigure,
 ]);
 
 // ---------- 题目 / 页面 / 批次 ----------
@@ -272,6 +294,7 @@ export type ImageFigure = z.infer<typeof ImageFigure>;
 export type Figure = Exclude<z.infer<typeof Figure>, { type: "image" }> | ImageFigure;
 export type CompositeFigure = z.infer<typeof CompositeFigure>;
 export type PolygonFigure = z.infer<typeof PolygonFigure>;
+export type PanelsFigure = z.infer<typeof PanelsFigure>;
 export type DivisionFigure = z.infer<typeof DivisionFigure>;
 export type Question = z.infer<typeof Question>;
 export type Page = z.infer<typeof Page>;
