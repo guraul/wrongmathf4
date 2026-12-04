@@ -55,7 +55,7 @@
 
 ```
 wrongmathf4/
-├── package.json              # 根脚本：test / test:watch / typecheck / dev / build / start / mask / judge / render / print-agent
+├── package.json              # 根脚本：test / test:watch / typecheck / dev / build / start / mask / judge / render
 ├── pnpm-workspace.yaml       # 工作区定义 + 构建白名单（allowBuilds）
 ├── tsconfig.base.json        # 共享编译选项
 ├── vitest.config.ts          # 测试入口（packages/*/test）
@@ -99,7 +99,7 @@ wrongmathf4/
 | 离线复算判定 | `pnpm judge --replay <RawPage.json> --mask <图片>` |
 | 渲染复刻卷 | `pnpm render <questions.json> <输出.html>` |
 | 起界面 | `pnpm dev`（http://localhost:19238） |
-| 起打印代理 | `pnpm print-agent`（监听 :19500，见 OPERATIONS） |
+| 导出复刻卷 PDF | 网页「下载 PDF（可打印）」，见 OPERATIONS |
 | 类型检查 | `pnpm typecheck` |
 | 本地起界面 | `pnpm dev`（端口见 OPERATIONS） |
 | 建任务分支 | `scripts/pipeline/new-task.sh <issue号>` |

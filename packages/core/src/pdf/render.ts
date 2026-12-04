@@ -10,6 +10,7 @@ import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 
 import PDFDocument from "pdfkit";
+import sharp from "sharp";
 
 import type { Figure, Question } from "../schema.js";
 
@@ -110,14 +111,20 @@ function measure(doc: Doc, text: string, width: number): number {
 // ---------------- 各类图形 ----------------
 
 /** 画表格（header 为真时首行加粗加底色） */
-function drawTable(
+interface TableMetrics {
+  widths: number[];
+  rowHeights: number[];
+  captionHeight: number;
+  totalHeight: number;
+}
+
+/** 只量不画：列宽、每行高度、总高度。分页要靠它，否则长表会画出页外 */
+function measureTable(
   doc: Doc,
   rows: string[][],
-  x: number,
-  y: number,
   maxWidth: number,
-  opts: { header?: boolean; caption?: string } = {},
-): number {
+  opts: { caption?: string } = {},
+): TableMetrics {
   const cols = Math.max(...rows.map((row) => row.length));
   const cellPad = 6;
   const fontSize = 10;
@@ -147,10 +154,31 @@ function drawTable(
     ),
   );
 
+  const captionHeight = opts.caption === undefined || opts.caption === "" ? 0 : 15;
+  const totalHeight =
+    captionHeight + rowHeights.reduce((sum, value) => sum + value, 0);
+
+  return { widths, rowHeights, captionHeight, totalHeight };
+}
+
+function drawTable(
+  doc: Doc,
+  rows: string[][],
+  x: number,
+  y: number,
+  maxWidth: number,
+  opts: { header?: boolean; caption?: string } = {},
+): number {
+  const cellPad = 6;
+  const fontSize = 10;
+  doc.fontSize(fontSize).font(FONT);
+  const metrics = measureTable(doc, rows, maxWidth, opts);
+  const { widths, rowHeights } = metrics;
+
   let cursorY = y;
   if (opts.caption !== undefined && opts.caption !== "") {
     doc.fillColor(MUTED).fontSize(10).text(opts.caption, x, cursorY, { width: maxWidth });
-    cursorY += 15;
+    cursorY += metrics.captionHeight;
   }
 
   rows.forEach((row, rowIndex) => {
@@ -367,6 +395,52 @@ function drawImage(doc: Doc, src: string, x: number, y: number, maxWidth: number
   }
 }
 
+/**
+ * 只量不画：返回该图形在当前宽度下要占多少高度。
+ *
+ * 之前用固定 estimate=120 估分页，弦图（约 210）、图片（可达 400+）、长表格
+ * 都远超估值 → 被画出页外且不报错（2026-12-04 评审抓到的静默截断）。
+ */
+async function measureFigure(doc: Doc, figure: Figure, maxWidth: number): Promise<number> {
+  switch (figure.type) {
+    case "table":
+      return measureTable(doc, figure.rows, maxWidth, { caption: figure.caption }).totalHeight;
+    case "unitTable":
+      return measureTable(doc, figure.rows, maxWidth, {}).totalHeight;
+    case "cards":
+      return 44;
+    case "division": {
+      const base = 16 + 8 + 16 + 16;
+      return base + (figure.remainder > 0 ? 16 : 0);
+    }
+    case "chord":
+      return Math.min(190, maxWidth) + 20;
+    case "composite": {
+      const parts = figure.parts as Array<{ width?: string; height: string; base?: string; bottom?: string; shape: string }>;
+      const widths = parts.map((part) =>
+        Number(part.shape === "rect" ? part.width : part.shape === "triangle" ? part.base : part.bottom),
+      );
+      const heights = parts.map((part) => Number(part.height));
+      const scale = Math.min(1.6, (Math.min(maxWidth, 220) - 20) / Math.max(...widths, 1));
+      return heights.reduce((sum, value) => sum + value * scale + 14, 0);
+    }
+    case "image": {
+      const buffer = decodeDataUrl(figure.src ?? "");
+      if (buffer === null) return 14;
+      try {
+        const meta = await sharp(buffer).metadata();
+        const width = Math.min(maxWidth, 260);
+        const height = ((meta.height ?? width) / (meta.width ?? width)) * width;
+        return Math.min(height, 400) + 8;
+      } catch {
+        return Math.min(maxWidth, 260) * 0.75 + 8;
+      }
+    }
+    default:
+      return 0;
+  }
+}
+
 /** 画一个图形，返回新高度 */
 function drawFigure(doc: Doc, figure: Figure, x: number, y: number, maxWidth: number): number {
   switch (figure.type) {
@@ -448,12 +522,13 @@ export async function renderWorksheetPdf(
     doc.text(stem, MARGIN, y, { width: CONTENT_WIDTH, lineGap: 4 });
     y += stemHeight + 6;
 
-    // 图形
+    // 图形：先量真实高度，放不下就换页（写死估值会把图画出页外）
     for (const figure of figures) {
-      const estimate = 120;
-      if (y + estimate > BOTTOM - 50) {
+      const height = await measureFigure(doc, figure, CONTENT_WIDTH - 12);
+      if (y + height > BOTTOM) {
         doc.addPage();
         y = MARGIN;
+        // 图本身比整页还高时只能硬画，至少保证从页顶开始
       }
       const nextY = drawFigure(doc, figure, MARGIN + 6, y, CONTENT_WIDTH - 12);
       y = Math.max(nextY, y) + 6;
@@ -462,7 +537,7 @@ export async function renderWorksheetPdf(
     // 答题空白：两条淡色横线。放不下就只在当前页画够用的行数，不为空白硬开新页
     const answerHeight = 56;
     const available = BOTTOM - y;
-    if (available < 30) {
+    if (available < answerHeight) {
       doc.addPage();
       y = MARGIN;
     }

@@ -44,8 +44,8 @@ async function walk(name, req) {
   if (seen.has(name)) return;
   const dir = await resolveDir(name, req);
   if (dir === null) {
-    console.warn(`[copy-pdf-assets] 解析不到 ${name}，跳过`);
-    return;
+    // 复制不全会让部署后的 /pdf 路由 500，宁可构建失败
+    throw new Error(`[copy-pdf-assets] 解析不到依赖 ${name}，standalone 会缺文件`);
   }
   const pkg = JSON.parse(await readFile(join(dir, "package.json"), "utf8"));
   seen.set(name, dir);
@@ -56,6 +56,7 @@ async function walk(name, req) {
 }
 
 await walk("pdfkit", webRequire);
+if (seen.size < 2) throw new Error("[copy-pdf-assets] 依赖图异常（只解析到 pdfkit 自己）");
 console.log(`[copy-pdf-assets] 需要复制 ${seen.size} 个包`);
 
 for (const [name, dir] of seen) {
@@ -71,5 +72,15 @@ await rm(join(standaloneModules, "..", "packages", "web", "node_modules", "pdfki
   recursive: true,
   force: true,
 });
+
+// 从 standalone 里真实 require 一次，确认能跑
+const standaloneRequire = createRequire(join(standaloneModules, "..", "package.json"));
+try {
+  const pdfkitPath = standaloneRequire.resolve("pdfkit");
+  createRequire(pdfkitPath)("pdfkit");
+  console.log("[copy-pdf-assets] smoke require 通过");
+} catch (error) {
+  throw new Error(`[copy-pdf-assets] standalone 里 require('pdfkit') 失败：${error.message}`);
+}
 
 console.log("[copy-pdf-assets] 完成");
