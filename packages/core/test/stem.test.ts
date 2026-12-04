@@ -76,3 +76,59 @@ describe("题干补全", () => {
     expect(result.inherited).toEqual([]);
   });
 });
+describe("图形继承", () => {
+  const gridFigure = {
+    type: "polygon" as const,
+    closed: false,
+    unit: "dm",
+    points: [],
+    segments: [],
+    fills: [],
+    texts: [],
+    grid: { cell: 1, cols: 12, rows: 7 },
+  };
+
+  const build = (stems: string[], figures: Array<typeof gridFigure | null>) => ({
+    questions: stems.map((stem, index) => ({
+      originalNo: `二.2(${index + 1})`,
+      kind: "geometry" as const,
+      stem,
+      figures: figures[index] === null ? [] : [gridFigure],
+      teacherMark: "wrong" as const,
+      studentAnswer: null,
+      solverAnswer: null,
+      annotationError: null,
+      markNote: "",
+      markBox: null,
+      subjective: false,
+    })),
+  });
+
+  it("题干提到「图中」且本题无图时，继承同大题前一题的图", () => {
+    const page = build(
+      ["在右图中画出一个等腰梯形", "请将这个等腰梯形照图中的样子分割成两部分"],
+      [gridFigure, null],
+    );
+    const repaired = repairStems(page);
+    expect(repaired.page.questions[1]?.figures).toHaveLength(1);
+    expect(repaired.figuresInherited).toEqual(["二.2(2)"]);
+  });
+
+  it("题干没提图就不继承，避免张冠李戴", () => {
+    const page = build(["在右图中画出一个等腰梯形", "这个梯形的面积是多少"], [gridFigure, null]);
+    const repaired = repairStems(page);
+    expect(repaired.page.questions[1]?.figures).toHaveLength(0);
+    expect(repaired.figuresInherited).toEqual([]);
+  });
+
+  it("不跨大题继承", () => {
+    const page = {
+      questions: [
+        { ...build(["在右图中画出一个梯形"], [gridFigure]).questions[0]!, originalNo: "一.1" },
+        { ...build(["如图，求面积"], [null]).questions[0]!, originalNo: "二.1" },
+      ],
+    };
+    const repaired = repairStems(page);
+    expect(repaired.page.questions[1]?.figures).toHaveLength(0);
+  });
+});
