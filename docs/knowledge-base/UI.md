@@ -43,7 +43,7 @@
 | `color.text` | `#1a1a1a` | 正文、标题 |
 | `color.textSecondary` | `#66665f` | 页面说明文字（`styles.lead`） |
 | `color.textMuted` | `#8a8a82` | 辅助小字、时间、题号注释（`styles.muted`） |
-| `color.textDisabled` | `#b9b9b2` | 禁用文字（placeholder 颜色的目标值，尚未用 `::placeholder` 落地，见 §11） |
+| `color.textDisabled` | `#b9b9b2` | 禁用文字；placeholder 不用它（见 §7.4，实际用 `color.textMuted`） |
 
 ### 2.3 语义色
 
@@ -190,8 +190,8 @@
 
 - **场景**：追问输入、以后的搜索框。
 - **视觉**：白底，1px `#dcdcd8`，圆角 8，最小高 44，上下内边距 8、左右 12，**字号 16px**，
-  placeholder 目标色是 `#b9b9b2`（`color.textDisabled`，需要 `::placeholder` 规则，尚未落地）。
-- **交互态**：focus 描边转 `#1b6ac9`（只换边框，不加光环，安静）；disabled 底 `#fafaf8`、字 `#b9b9b2`；
+  placeholder 色是 `color.textMuted`（`#66665f`），由 `.wm-input::placeholder` 规则提供。
+- **交互态**：hover 描边转 `color.textMuted`；focus 描边转 `color.primary` 并加 3px `color.border` 光环；disabled 底 `#fafaf8`、字 `#b9b9b2`；
   错误态描边 `#b3261e`，错误文案 13px 红字贴在下方。
 
 ### 7.5 卡片 `styles.card`
