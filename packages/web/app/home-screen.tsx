@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import { elapsedHint, useElapsed } from "../lib/use-elapsed";
 
 import { statusBadge, statusLabel, styles, tokens } from "../lib/ui";
-import { SUBJECT_OPTIONS } from "../lib/subject";
+import { sameSubjectSearch, subjectSearchFor, SUBJECT_OPTIONS } from "../lib/subject";
 
 interface PageRecord {
   name: string;
@@ -54,13 +54,10 @@ export default function HomeScreen({ initialSubject = "math" }: HomeScreenProps)
 
   // 切换学科时把选择写进 URL：刷新、返回都还能落回同一个学科，且不触发整页跳转
   useEffect(() => {
+    // 当前查询串已经表达同一个学科就不要动：直达 /?subject=math 不会被改写成 /
+    if (sameSubjectSearch(window.location.search, subjectSearchFor(subject))) return;
     const url = new URL(window.location.href);
-    const current = url.searchParams.get("subject");
-    const wanted = subject === "english" ? "english" : null;
-    // 已经是目标值就不要动 URL：直达 /?subject=math 时不会把参数抹掉，也不产生多余历史
-    if (current === wanted) return;
-    if (wanted === null) url.searchParams.delete("subject");
-    else url.searchParams.set("subject", wanted);
+    url.search = subjectSearchFor(subject);
     window.history.replaceState(null, "", url);
   }, [subject]);
 

@@ -5,3 +5,23 @@ export const SUBJECT_OPTIONS = [
 ] as const;
 
 export type SubjectId = (typeof SUBJECT_OPTIONS)[number]["id"];
+
+/**
+ * 学科对应的 URL 查询参数。
+ *
+ * 数学是默认值，URL 里不带参数；英语带 `subject=english`。
+ * 兼容手工输入 `subject=math`：视同默认，不主动改写。
+ */
+export function subjectSearchFor(subject: SubjectId): string {
+  return subject === "english" ? "?subject=english" : "";
+}
+
+/** 当前查询串落在哪个学科：只有 `english` 算英语，其它（含空、math）都按数学 */
+export function subjectFromSearch(search: string): SubjectId {
+  return new URLSearchParams(search).get("subject") === "english" ? "english" : "math";
+}
+
+/** 两个查询串是否表达同一个学科选择（用来避免不必要地改写 URL） */
+export function sameSubjectSearch(a: string, b: string): boolean {
+  return subjectFromSearch(a) === subjectFromSearch(b);
+}
