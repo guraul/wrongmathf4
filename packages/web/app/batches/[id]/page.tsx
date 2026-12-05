@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 
+import { SubjectTabs } from "../../../lib/subject-tabs";
 import { statusBadge, statusColor, statusLabel, styles, tokens } from "../../../lib/ui";
 
 interface Question {
@@ -67,13 +68,14 @@ export default function BatchPage({ params }: { params: { id: string } }) {
         if (res.status === 409) throw new Error(data.error ?? "批次正在处理中，等它跑完再删");
         throw new Error(data.error ?? `删除失败（HTTP ${res.status}）`);
       }
-      router.push("/");
+      // 删完回自己的学科列表，不要把人从英语带到数学
+      router.push(batch?.subject === "english" ? "/english" : "/math");
     } catch (error) {
       // 手机上一屏就能看到错误，不弹 alert 打断
       setDeleteError(`删除失败：${(error as Error).message}`);
       setDeleting(false);
     }
-  }, [params.id, router]);
+  }, [params.id, router, batch?.subject]);
 
   useEffect(() => {
     void refresh();
@@ -88,9 +90,9 @@ export default function BatchPage({ params }: { params: { id: string } }) {
       <main style={styles.page}>
         <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: tokens.space[4] }}>
           <p style={styles.muted}>批次 {params.id} 不存在。</p>
-          <Link href="/" className="wm-interactive wm-secondary"
+          <Link href="/math" className="wm-interactive wm-secondary"
               style={styles.ghost}>
-            返回
+            返回列表
           </Link>
         </div>
       </main>
@@ -113,11 +115,16 @@ export default function BatchPage({ params }: { params: { id: string } }) {
   return (
     <main style={styles.page}>
       <p style={styles.backRow}>
-        <Link href="/" className="wm-interactive wm-secondary"
-              style={styles.ghost}>
-          ← 返回
+        <Link
+          href={`/${batch.subject === "english" ? "english" : "math"}`}
+          className="wm-interactive wm-secondary"
+          style={styles.ghost}
+        >
+          ← 返回列表
         </Link>
       </p>
+
+      <SubjectTabs current={batch.subject === "english" ? "english" : "math"} />
 
       <h1 style={styles.h1}>{batch.id}</h1>
       <div style={styles.statusRow}>

@@ -318,7 +318,10 @@ export default function AnswersPage({ params }: { params: { id: string } }) {
       <h1 style={styles.h1}>答案与讲解</h1>
       <div style={styles.statusRow}>
         <span style={statusBadge(batch.status)}>{statusLabel(batch.status)}</span>
-        <span style={styles.muted}>{batch.wrong.length} 道错题</span>
+        <span style={styles.muted}>
+          {batch.wrong.length} 道错题
+          {batch.subject === "english" ? " · 英语" : ""}
+        </span>
       </div>
 
       <Link href={`/batches/${params.id}/answers/print`} className="wm-interactive wm-primary"

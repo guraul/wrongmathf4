@@ -353,6 +353,16 @@ rg -n 'fontSize:\s*[0-9]|lineHeight:\s*[0-9]|fontWeight:\s*[0-9]|borderRadius:\s
 pnpm typecheck && pnpm test && pnpm build
 ```
 
+## 10.5 学科入口与 tab
+
+- 入口路径：`/math`、`/english`（`/` 重定向到 `/math`，未知学科 404）
+- 页头常驻学科 tab（`lib/subject-tabs.tsx`）：两个 tab 一直在，当前学科用白底 + 半粗字突出，
+  容器是浅灰圆角条；不要做成下拉或隐藏入口
+- 列表按学科过滤（`GET /api/batches?subject=`），上传表单携带 `subject`
+- 批次/答案页的学科标识来自批次自身的 `subject` 字段，不靠 URL 猜；
+  英语批次不渲染「看动画」入口
+- 历史链接 `/batches/[id]` 保持可用，页面照常按批次学科渲染
+
 ## 11. 当前落地状态
 
 - **第一阶段·已落地**：`tokens`（颜色 / 字体 / 间距 / 圆角 / 阴影）+ `styles` 全部改成基于 token；
