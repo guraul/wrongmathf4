@@ -347,20 +347,22 @@ rg -n '#[0-9a-fA-F]{3,8}\b|rgba?\(' packages/web/app --glob '*.{ts,tsx}'
 
 # 三个改造页里不该有数字字号 / 行高 / 字重 / 圆角 / 间距字面量（预期输出为空）
 rg -n 'fontSize:\s*[0-9]|lineHeight:\s*[0-9]|fontWeight:\s*[0-9]|borderRadius:\s*[0-9]|(padding|margin|gap)[A-Za-z]*:\s*"?[0-9]' \
-  packages/web/app/page.tsx 'packages/web/app/batches/[id]/page.tsx' 'packages/web/app/batches/[id]/answers/page.tsx'
+  packages/web/app/home-screen.tsx 'packages/web/app/batches/[id]/page.tsx' 'packages/web/app/batches/[id]/answers/page.tsx'
 
 # 门禁
 pnpm typecheck && pnpm test && pnpm build
 ```
 
-## 10.5 学科入口与 tab
+## 10.5 学科入口（选择块，不是 tab）
 
-- 入口路径：`/math`、`/english`（`/` 重定向到 `/math`，未知学科 404）
-- 页头常驻学科 tab（`lib/subject-tabs.tsx`）：两个 tab 一直在，当前学科用白底 + 半粗字突出，
-  容器是浅灰圆角条；不要做成下拉或隐藏入口
-- 列表按学科过滤（`GET /api/batches?subject=`），上传表单携带 `subject`
+- 首页只有一个入口 `/`：表单里第一组是「学科」，两张选项卡（数学 / 英语），
+  样式与「卷子类型」完全一致——单选圆点 + 标题 + 一行说明，选中项描边加粗、底色变浅
+- 选中学科后同页联动：标题「上传数学/英语卷子」、上传携带 `subject`、
+  历史批次只列该学科（`GET /api/batches?subject=`）；不跳路由、不刷新页面
+- 学科写进 URL 查询参数（`/?subject=english`），刷新/收藏仍落在同一学科；
+  旧链接 `/math`、`/english` 重定向到对应查询参数
 - 批次/答案页的学科标识来自批次自身的 `subject` 字段，不靠 URL 猜；
-  英语批次不渲染「看动画」入口
+  英语批次不渲染「看动画」入口；返回列表时带上对应 `?subject=`
 - 历史链接 `/batches/[id]` 保持可用，页面照常按批次学科渲染
 
 ## 11. 当前落地状态

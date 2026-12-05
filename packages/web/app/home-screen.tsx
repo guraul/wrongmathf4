@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import { elapsedHint, useElapsed } from "../lib/use-elapsed";
 
 import { statusBadge, statusLabel, styles, tokens } from "../lib/ui";
-import { SubjectTabs } from "../lib/subject-tabs";
+import { sameSubjectSearch, subjectSearchFor, SUBJECT_OPTIONS } from "../lib/subject";
 
 interface PageRecord {
   name: string;
@@ -32,11 +32,12 @@ function shortTime(iso: string): string {
 const MAX_FILES = 5;
 
 interface HomeScreenProps {
-  /** 学科入口：math / english，缺省数学（老链接） */
-  subject?: "math" | "english";
+  /** 初始学科（来自 ?subject=），之后由页面内的选择块控制 */
+  initialSubject?: "math" | "english";
 }
 
-export default function HomeScreen({ subject = "math" }: HomeScreenProps) {
+export default function HomeScreen({ initialSubject = "math" }: HomeScreenProps) {
+  const [subject, setSubject] = useState<"math" | "english">(initialSubject);
   const [batches, setBatches] = useState<BatchSummary[]>([]);
   const [uploading, setUploading] = useState(false);
   const [message, setMessage] = useState("");
@@ -49,6 +50,15 @@ export default function HomeScreen({ subject = "math" }: HomeScreenProps) {
     if (!res.ok) return;
     const data = (await res.json()) as { batches: BatchSummary[] };
     setBatches(data.batches);
+  }, [subject]);
+
+  // 切换学科时把选择写进 URL：刷新、返回都还能落回同一个学科，且不触发整页跳转
+  useEffect(() => {
+    // 当前查询串已经表达同一个学科就不要动：直达 /?subject=math 不会被改写成 /
+    if (sameSubjectSearch(window.location.search, subjectSearchFor(subject))) return;
+    const url = new URL(window.location.href);
+    url.search = subjectSearchFor(subject);
+    window.history.replaceState(null, "", url);
   }, [subject]);
 
   useEffect(() => {
@@ -123,7 +133,6 @@ export default function HomeScreen({ subject = "math" }: HomeScreenProps) {
   return (
     <main style={styles.page}>
       <p style={styles.brand}>WrongMath</p>
-      <SubjectTabs current={subject} />
       <h1 style={styles.h1}>上传{subject === "english" ? "英语" : "数学"}卷子，生成重做卷</h1>
       <p style={styles.lead}>上传作业照片，自动挑出老师打了叉的题，整理成可打印、可重做的卷子。</p>
 
@@ -131,6 +140,34 @@ export default function HomeScreen({ subject = "math" }: HomeScreenProps) {
         onSubmit={upload}
         style={{ ...styles.card, display: "flex", flexDirection: "column", gap: tokens.space[5] }}
       >
+        <fieldset style={styles.fieldset}>
+          <legend style={styles.fieldLabel}>学科</legend>
+          <div style={{ display: "flex", flexDirection: "column", gap: tokens.space[2] }}>
+            {SUBJECT_OPTIONS.map((option) => {
+              const active = subject === option.id;
+              return (
+                <label
+                  key={option.id}
+                  style={{ ...styles.option, ...(active ? styles.optionActive : null) }}
+                >
+                  <input
+                    type="radio"
+                    name="subject"
+                    value={option.id}
+                    checked={active}
+                    onChange={() => setSubject(option.id)}
+                    style={styles.radio}
+                  />
+                  <span>
+                    <span style={styles.optionTitle}>{option.label}</span>
+                    <span style={styles.optionHint}>{option.hint}</span>
+                  </span>
+                </label>
+              );
+            })}
+          </div>
+        </fieldset>
+
         <fieldset style={styles.fieldset}>
           <legend style={styles.fieldLabel}>卷子类型</legend>
           <div style={{ display: "flex", flexDirection: "column", gap: tokens.space[2] }}>
