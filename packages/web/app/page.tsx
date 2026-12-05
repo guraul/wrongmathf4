@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
+import { elapsedHint, useElapsed } from "../lib/use-elapsed";
 
 import { statusBadge, statusLabel, styles, tokens } from "../lib/ui";
 
@@ -55,6 +56,7 @@ export default function Home() {
 
   const [mode, setMode] = useState<"graded" | "ungraded">("graded");
   const [fileIssue, setFileIssue] = useState("");
+  const uploadSeconds = useElapsed(uploading);
   
   /** 选完立刻校验，错误提示贴在「卷子照片」这一块，不等到提交 */
   function checkFiles(files: File[]): string {
@@ -183,7 +185,7 @@ export default function Home() {
             className="wm-interactive wm-primary"
             style={{ ...styles.button, ...(uploading ? styles.disabled : null) }}
           >
-            {uploading ? "上传中…" : "开始处理"}
+            {uploading ? `上传中…${elapsedHint(uploadSeconds)}` : "开始处理"}
           </button>
           {message !== "" && (
             <p style={messageTone === "error" ? styles.errorText : styles.notice}>{message}</p>

@@ -97,7 +97,7 @@ export default function AnimPlayer({ animation, figures }: Props) {
 
   return (
     <div style={boxStyle}>
-      <div style={{ display: "flex", gap: 14, flexWrap: "wrap" }}>
+      <div style={{ display: "flex", gap: tokens.space[3], flexWrap: "wrap" }}>
         <div style={stageStyle}>
           {step?.showFigure === true && figureHtml !== null ? (
             <div
@@ -109,12 +109,12 @@ export default function AnimPlayer({ animation, figures }: Props) {
             // eslint-disable-next-line @next/next/no-img-element
             <img src={imageFigure.src} alt={imageFigure.alt} style={{ maxWidth: "100%" }} />
           ) : (
-            <div style={{ display: "flex", flexDirection: "column", gap: 14, alignItems: "center", color: tokens.color.text, padding: "0 10px" }}>
-              <div style={{ fontSize: 22, fontWeight: 700, lineHeight: 1.5, textAlign: "center" }}>
+            <div style={{ display: "flex", flexDirection: "column", gap: tokens.space[3], alignItems: "center", color: tokens.color.text, padding: `0 ${tokens.space[3]}px` }}>
+              <div style={{ fontSize: tokens.font.size.xl, fontWeight: tokens.font.weight.bold, lineHeight: tokens.font.lineHeight.snug, textAlign: "center" }}>
                 {step?.caption ?? ""}
               </div>
               {step !== undefined && step.sub !== "" && (
-                <div style={{ fontSize: 15, color: tokens.color.textSecondary, lineHeight: 1.6, textAlign: "center" }}>{step.sub}</div>
+                <div style={{ fontSize: tokens.font.size.base, color: tokens.color.textSecondary, lineHeight: tokens.font.lineHeight.normal, textAlign: "center" }}>{step.sub}</div>
               )}
               <div style={{ display: "flex", gap: 6, marginTop: "auto" }}>
                 {animation.steps.map((_, i) => (
@@ -123,7 +123,7 @@ export default function AnimPlayer({ animation, figures }: Props) {
                     style={{
                       width: 7,
                       height: 7,
-                      borderRadius: 4,
+                      borderRadius: tokens.radius.pill,
                       background: i <= stepIndex ? tokens.color.info : tokens.color.infoBorder,
                     }}
                   />
@@ -135,18 +135,18 @@ export default function AnimPlayer({ animation, figures }: Props) {
 
         <div style={panelStyle}>
           {(step?.title ?? "") === "" && (step?.formula ?? "") === "" && (step?.note ?? "") === "" && (
-            <div style={{ fontSize: 14, color: tokens.color.textMuted, lineHeight: 1.6 }}>这一步没有公式，看字幕听讲解</div>
+            <div style={{ fontSize: tokens.font.size.base, color: tokens.color.textMuted, lineHeight: tokens.font.lineHeight.normal }}>这一步没有公式，看字幕听讲解</div>
           )}
-          <div style={{ fontSize: 15, fontWeight: 700, color: tokens.color.info, minHeight: 22 }}>{step?.title ?? ""}</div>
-          <div style={{ fontSize: 21, fontWeight: 700, lineHeight: 1.4, minHeight: 30 }}>{step?.formula ?? ""}</div>
-          <div style={{ fontSize: 14, color: tokens.color.textSecondary, lineHeight: 1.6 }}>{step?.note ?? ""}</div>
+          <div style={{ fontSize: tokens.font.size.base, fontWeight: tokens.font.weight.bold, color: tokens.color.info, minHeight: 22 }}>{step?.title ?? ""}</div>
+          <div style={{ fontSize: tokens.font.size.xl, fontWeight: tokens.font.weight.bold, lineHeight: tokens.font.lineHeight.tight, minHeight: 30 }}>{step?.formula ?? ""}</div>
+          <div style={{ fontSize: tokens.font.size.base, color: tokens.color.textSecondary, lineHeight: tokens.font.lineHeight.normal }}>{step?.note ?? ""}</div>
           {answerOn && (
             <div style={answerStyle}>
-              <div style={{ color: tokens.color.warning, fontWeight: 700, fontSize: 14 }}>答案</div>
-              {animation.answer.primary !== "" && <div style={{ fontWeight: 700 }}>{animation.answer.primary}</div>}
-              {animation.answer.secondary !== "" && <div style={{ fontWeight: 700 }}>{animation.answer.secondary}</div>}
+              <div style={{ color: tokens.color.warning, fontWeight: tokens.font.weight.bold, fontSize: tokens.font.size.base }}>答案</div>
+              {animation.answer.primary !== "" && <div style={{ fontWeight: tokens.font.weight.bold }}>{animation.answer.primary}</div>}
+              {animation.answer.secondary !== "" && <div style={{ fontWeight: tokens.font.weight.bold }}>{animation.answer.secondary}</div>}
               {animation.answer.hint !== "" && (
-                <div style={{ color: tokens.color.warning, fontSize: 13, marginTop: 4 }}>{animation.answer.hint}</div>
+                <div style={{ color: tokens.color.warning, fontSize: tokens.font.size.sm, marginTop: tokens.space[1] }}>{animation.answer.hint}</div>
               )}
             </div>
           )}
@@ -154,13 +154,13 @@ export default function AnimPlayer({ animation, figures }: Props) {
       </div>
 
       <div style={subsStyle}>
-        <div style={{ fontSize: 19, fontWeight: 700 }}>{step?.caption ?? ""}</div>
+        <div style={{ fontSize: tokens.font.size.lg, fontWeight: tokens.font.weight.bold }}>{step?.caption ?? ""}</div>
         {step !== undefined && step.sub !== "" && (
-          <div style={{ fontSize: 14, color: tokens.color.textDisabled, marginTop: 3 }}>{step.sub}</div>
+          <div style={{ fontSize: tokens.font.size.base, color: tokens.color.textDisabled, marginTop: tokens.space[1] }}>{step.sub}</div>
         )}
       </div>
 
-      <div style={{ display: "flex", gap: 10, alignItems: "center", marginTop: 12 }}>
+      <div style={{ display: "flex", gap: tokens.space[2], alignItems: "center", marginTop: tokens.space[3] }}>
         <button type="button" onClick={() => (playing ? pause() : play())} style={buttonStyle}>
           {playing ? "暂停" : "播放"}
         </button>
@@ -189,7 +189,7 @@ export default function AnimPlayer({ animation, figures }: Props) {
           style={{ flex: 1, accentColor: tokens.color.info }}
           aria-label="动画进度"
         />
-        <span style={{ fontSize: 13, color: tokens.color.textSecondary, fontVariantNumeric: "tabular-nums", minWidth: 78, textAlign: "right" }}>
+        <span style={{ fontSize: tokens.font.size.sm, color: tokens.color.textSecondary, fontVariantNumeric: "tabular-nums", minWidth: 78, textAlign: "right" }}>
           {elapsed.toFixed(1)} / {duration.toFixed(1)}s
         </span>
       </div>
@@ -198,10 +198,10 @@ export default function AnimPlayer({ animation, figures }: Props) {
 }
 
 const boxStyle = {
-  marginTop: 12,
+  marginTop: tokens.space[3],
   border: `1px solid ${tokens.color.border}`,
-  borderRadius: 14,
-  padding: 16,
+  borderRadius: tokens.radius.md,
+  padding: tokens.space[4],
   background: tokens.color.sunken,
 } as const;
 
@@ -214,9 +214,9 @@ const stageStyle = {
   alignItems: "center",
   justifyContent: "center",
   background: tokens.color.surface,
-  borderRadius: 12,
+  borderRadius: tokens.radius.md,
   border: `1px solid ${tokens.color.border}`,
-  padding: 12,
+  padding: tokens.space[3],
 } as const;
 
 const panelStyle = {
@@ -224,38 +224,38 @@ const panelStyle = {
   minWidth: 0,
   display: "flex",
   flexDirection: "column",
-  gap: 8,
+  gap: tokens.space[2],
   background: tokens.color.infoSoft,
   border: `1px solid ${tokens.color.infoBorder}`,
-  borderRadius: 12,
-  padding: 14,
+  borderRadius: tokens.radius.md,
+  padding: tokens.space[3],
 } as const;
 
 const answerStyle = {
   marginTop: "auto",
   background: tokens.color.warningSoft,
   border: `1px solid ${tokens.color.warningBorder}`,
-  borderRadius: 10,
-  padding: "8px 10px",
-  fontSize: 14,
-  lineHeight: 1.6,
+  borderRadius: tokens.radius.sm,
+  padding: `${tokens.space[2]}px ${tokens.space[3]}px`,
+  fontSize: tokens.font.size.base,
+  lineHeight: tokens.font.lineHeight.normal,
 } as const;
 
 const subsStyle = {
-  marginTop: 12,
+  marginTop: tokens.space[3],
   background: tokens.color.primary,
-  borderRadius: 12,
-  padding: "10px 14px",
+  borderRadius: tokens.radius.md,
+  padding: `${tokens.space[3]}px ${tokens.space[3]}px`,
   color: tokens.color.onPrimary,
   minHeight: 56,
 } as const;
 
 const buttonStyle = {
-  padding: "7px 14px",
-  borderRadius: 999,
+  padding: `${tokens.space[2]}px ${tokens.space[3]}px`,
+  borderRadius: tokens.radius.pill,
   border: `1px solid ${tokens.color.info}`,
   background: tokens.color.info,
   color: tokens.color.onPrimary,
   cursor: "pointer",
-  fontSize: 14,
+  fontSize: tokens.font.size.base,
 } as const;
