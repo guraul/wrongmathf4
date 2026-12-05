@@ -127,6 +127,7 @@ export async function runPage(
     foundClusters,
     redVerifiedMarks,
     mode,
+    compare: profile.compareAnswers,
   });
 
   if (mode === "ungraded") {

@@ -1,5 +1,5 @@
 import type { TeacherMark, Verdict } from "../schema.js";
-import { compareAnswers } from "./answer.js";
+import { compareAnswers, type CompareResult } from "./answer.js";
 import type { RuleCheck } from "./rules.js";
 
 /**
@@ -14,6 +14,8 @@ import type { RuleCheck } from "./rules.js";
  */
 
 export interface JudgeInput {
+  /** 答案比对；缺省用数学规则，按学科接入时由 profile 注入 */
+  compare?: (student: string | null, solver: string | null) => CompareResult;
   teacherMark: TeacherMark;
   subjective: boolean;
   studentAnswer: string | null;
@@ -123,7 +125,8 @@ export function decide(input: JudgeInput): JudgeResult {
     };
   }
 
-  const cmp = compareAnswers(studentAnswer, solverAnswer);
+  const compare = input.compare ?? compareAnswers;
+  const cmp = compare(studentAnswer, solverAnswer);
 
   if (cmp === "equal") {
     return {

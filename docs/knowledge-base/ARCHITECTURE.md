@@ -20,7 +20,9 @@
 
 - `transcribe`：转写的 system / 已批改 user / 未批改 user
 - `solve` + `explain`：求解与讲解的角色设定
-- `compareAnswers`：答案比对——数学带单位换算、量词剥离、小数精度；英语做大小写与标点归一
+- `compareAnswers`：答案比对——数学带单位换算、量词剥离、小数精度；英语做大小写与标点归一。
+  `runPage` 把它注入 `buildQuestions` → `decide`，判分不再直接引用数学函数
+- `review`：未批改卷复核（`judgeAnswer`）与答案页追问的口吻
 - `animation` / `figures`：英语首版不做动画、不开几何图
 
 `getSubjectProfile(id)` 是唯一入口，缺省数学；学科没接入时**显式抛错**，

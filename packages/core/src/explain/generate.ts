@@ -1,7 +1,7 @@
 import { Explanation, type Question } from "../schema.js";
 import { extractJson, type ChatMessage, type VlmClient } from "../vlm/client.js";
 
-import { getSubjectProfile, type SubjectProfile } from "../subject/index.js";
+import { mathProfile, type SubjectProfile } from "../subject/index.js";
 
 import { buildExplainMessages } from "./prompt.js";
 
@@ -14,9 +14,10 @@ import { buildExplainMessages } from "./prompt.js";
 export async function generateExplanation(
   client: VlmClient,
   question: Question,
-  profile: SubjectProfile = getSubjectProfile("math"),
+  profile: SubjectProfile = mathProfile,
 ): Promise<Explanation> {
-  const messages = /** 学科配置目前只换角色设定，数学口吻之外还没接入英文 */ buildExplainMessages(question, profile.explain);
+  // 学科差异目前只在角色设定（system）上；题目与答案的拼接方式两个学科共用
+  const messages = buildExplainMessages(question, profile.explain);
 
   // 模型偶尔吐坏 JSON（漏逗号、多余括号）。给了 response_format 也保不齐有网关忽略的情况，
   // 所以解析失败再要一遍——一次重试能救回绝大多数，仍失败才往上抛。

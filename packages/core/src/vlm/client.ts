@@ -249,14 +249,15 @@ export class VlmClient {
    * 再让它单独审一遍学生的答案——这次只判断「学生写的这个数对不对」，
    * 重新算一遍往往就发现了自己的算术错误。
    */
-  async judgeAnswer(stem: string, studentAnswer: string): Promise<boolean | null> {
+  async judgeAnswer(
+    stem: string,
+    studentAnswer: string,
+    profile: SubjectProfile = getSubjectProfile("math"),
+  ): Promise<boolean | null> {
     const text = await this.complete([
       {
         role: "system",
-        content:
-          "你是小学数学老师，负责批改一道题。请自己把题目完整算一遍，再判断学生写的答案对不对" +
-          "（单位、格式差异不算错，只要数值对）。只输出 JSON：" +
-          '{"correct": true|false, "correctAnswer": "你算出的正确答案", "reason": "一句话"}',
+        content: profile.review.judgeAnswerSystem,
       },
       {
         role: "user",

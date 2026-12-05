@@ -1,5 +1,6 @@
 import { mathProfile } from "./math.js";
 
+import { SUBJECTS } from "./types.js";
 import type { SubjectId, SubjectProfile } from "./types.js";
 
 export * from "./types.js";
@@ -15,8 +16,14 @@ const PROFILES: Partial<Record<SubjectId, SubjectProfile>> = {
   math: mathProfile,
 };
 
+/** 是否是合法学科 id（english 也合法，只是可能还没注册配置） */
 export function isSubjectId(value: string): value is SubjectId {
-  return value in PROFILES;
+  return (SUBJECTS as readonly string[]).includes(value);
+}
+
+/** 配置是否已经落地（英文接入前返回 false） */
+export function hasSubjectProfile(id: SubjectId): boolean {
+  return PROFILES[id] !== undefined;
 }
 
 export function getSubjectProfile(id: SubjectId | undefined): SubjectProfile {

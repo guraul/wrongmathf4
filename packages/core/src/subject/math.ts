@@ -1,6 +1,13 @@
-import { EXPLAIN_SYSTEM } from "../explain/prompt.js";
+import { CHAT_SYSTEM, EXPLAIN_SYSTEM } from "../explain/prompt.js";
 import { compareAnswers } from "../judge/answer.js";
-import { solveSystem, solveUser, TRANSCRIBE_SYSTEM, TRANSCRIBE_USER, TRANSCRIBE_USER_UNGRADED } from "../vlm/prompt.js";
+import {
+  JUDGE_ANSWER_SYSTEM,
+  solveSystem,
+  solveUser,
+  TRANSCRIBE_SYSTEM,
+  TRANSCRIBE_USER,
+  TRANSCRIBE_USER_UNGRADED,
+} from "../vlm/prompt.js";
 
 import type { SubjectProfile } from "./types.js";
 
@@ -21,6 +28,10 @@ export const mathProfile: SubjectProfile = {
   solve: {
     system: solveSystem,
     user: solveUser,
+  },
+  review: {
+    judgeAnswerSystem: JUDGE_ANSWER_SYSTEM,
+    chatSystem: CHAT_SYSTEM,
   },
   explain: {
     system: EXPLAIN_SYSTEM,

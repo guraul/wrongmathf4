@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { EXPLAIN_SYSTEM } from "../src/explain/prompt.js";
 import { compareAnswers } from "../src/judge/answer.js";
-import { getSubjectProfile, isSubjectId, mathProfile } from "../src/subject/index.js";
+import { getSubjectProfile, hasSubjectProfile, isSubjectId, mathProfile } from "../src/subject/index.js";
 import { solveSystem, TRANSCRIBE_SYSTEM, TRANSCRIBE_USER, TRANSCRIBE_USER_UNGRADED } from "../src/vlm/prompt.js";
 
 describe("学科配置（数学）", () => {
@@ -30,8 +30,11 @@ describe("学科配置（数学）", () => {
   });
 
   it("英文还没接入时显式报错，不静默按数学处理", () => {
+    // english 是合法学科 id，但配置还没落地
     expect(isSubjectId("math")).toBe(true);
-    expect(isSubjectId("english")).toBe(false);
+    expect(isSubjectId("english")).toBe(true);
+    expect(isSubjectId("physics")).toBe(false);
+    expect(hasSubjectProfile("english")).toBe(false);
     expect(() => getSubjectProfile("english")).toThrow(/还没有接入/);
   });
 });

@@ -30,6 +30,11 @@ export interface SubjectProfile {
     system: () => string;
     user: (questions: RawQuestion[]) => string;
   };
+  /** 未批改卷的「复核学生答案」提示词，以及答案页追问的口吻 */
+  review: {
+    judgeAnswerSystem: string;
+    chatSystem: string;
+  };
   explain: {
     system: string;
     /** 讲解里对单题追加的补充要求（数学讲公式、英语讲语法点） */
