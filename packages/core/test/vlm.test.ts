@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
+import { RawPage } from "../src/vlm/parse.js";
+
 import { extractJson, VlmClient } from "../src/vlm/client.js";
 
 describe("回包解析", () => {
@@ -218,5 +220,25 @@ describe("结构化调用方仍要 JSON", () => {
     const client = new VlmClient({ apiKey: "k", fetchImpl });
     await client.chat([{ role: "user", content: "讲解" }], { json: true });
     expect(requestBody(fetchImpl).response_format).toEqual({ type: "json_object" });
+  });
+});
+
+
+describe("RawPage 解析：section 容错", () => {
+  it("模型把 section 回成 null 时不影响整体解析", () => {
+    const page = RawPage.parse({
+      questions: [
+        {
+          originalNo: "1",
+          kind: "choice",
+          section: null,
+          stem: "She ____ to school.",
+          figures: [],
+          teacherMark: "right",
+          studentAnswer: "B",
+        },
+      ],
+    });
+    expect(page.questions[0]?.section).toBeNull();
   });
 });

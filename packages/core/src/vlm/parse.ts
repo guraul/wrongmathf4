@@ -46,7 +46,7 @@ export const RawQuestion = z.object({
    * 这道题所属大题的标题原文（如「Part 1 Listening」「II. Listen and judge」）。
    * 英语用来按大题整段排除（听力、写作）；数学用不到，缺省空串。
    */
-  section: z.string().optional(),
+  section: z.string().nullish(),
   stem: text(),
   figures: figuresLoose,
   /**

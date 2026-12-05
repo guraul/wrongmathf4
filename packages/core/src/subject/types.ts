@@ -48,7 +48,7 @@ export interface SubjectProfile {
    * 英语用来排除听力（无音频）、图片题（无题干）、写作（主观）；
    * 被排除的题不参与判错，只在「未收录说明」里带理由出现。
    */
-  excludeReason?: (question: { section?: string; stem: string; subjective: boolean }) => string | null;
+  excludeReason?: (question: { section?: string | null; stem: string; subjective: boolean }) => string | null;
   /** graded 模式下能否用「求解 vs 学生作答」兜底判错（数学可以，英语不行——听力题求解靠猜） */
   solverFallback: boolean;
   /** 是否生成讲解动画（英语首版不做） */
