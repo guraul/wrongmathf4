@@ -137,14 +137,14 @@ export default function AnimPlayer({ animation, figures }: Props) {
           {(step?.title ?? "") === "" && (step?.formula ?? "") === "" && (step?.note ?? "") === "" && (
             <div style={{ fontSize: tokens.font.size.base, color: tokens.color.textMuted, lineHeight: tokens.font.lineHeight.normal }}>这一步没有公式，看字幕听讲解</div>
           )}
-          <div style={{ fontSize: tokens.font.size.base, fontWeight: tokens.font.weight.bold, color: tokens.color.info, minHeight: tokens.space[5] }}>{step?.title ?? ""}</div>
-          <div style={{ fontSize: tokens.font.size.xl, fontWeight: tokens.font.weight.bold, lineHeight: tokens.font.lineHeight.tight, minHeight: tokens.space[7] }}>{step?.formula ?? ""}</div>
+          <div style={{ fontSize: tokens.font.size.base, fontWeight: tokens.font.weight.bold, color: tokens.color.info, minHeight: 22 }}>{step?.title ?? ""}</div>
+          <div style={{ fontSize: tokens.font.size.xl, fontWeight: tokens.font.weight.bold, lineHeight: tokens.font.lineHeight.tight, minHeight: 30 }}>{step?.formula ?? ""}</div>
           <div style={{ fontSize: tokens.font.size.base, color: tokens.color.textSecondary, lineHeight: tokens.font.lineHeight.normal }}>{step?.note ?? ""}</div>
           {answerOn && (
             <div style={answerStyle}>
               <div style={{ color: tokens.color.warning, fontWeight: tokens.font.weight.bold, fontSize: tokens.font.size.base }}>答案</div>
-              {animation.answer.primary !== "" && <div style={{ fontWeight: 700 }}>{animation.answer.primary}</div>}
-              {animation.answer.secondary !== "" && <div style={{ fontWeight: 700 }}>{animation.answer.secondary}</div>}
+              {animation.answer.primary !== "" && <div style={{ fontWeight: tokens.font.weight.bold }}>{animation.answer.primary}</div>}
+              {animation.answer.secondary !== "" && <div style={{ fontWeight: tokens.font.weight.bold }}>{animation.answer.secondary}</div>}
               {animation.answer.hint !== "" && (
                 <div style={{ color: tokens.color.warning, fontSize: tokens.font.size.sm, marginTop: tokens.space[1] }}>{animation.answer.hint}</div>
               )}
@@ -160,7 +160,7 @@ export default function AnimPlayer({ animation, figures }: Props) {
         )}
       </div>
 
-      <div style={{ display: "flex", gap: 10, alignItems: "center", marginTop: 12 }}>
+      <div style={{ display: "flex", gap: tokens.space[2], alignItems: "center", marginTop: tokens.space[3] }}>
         <button type="button" onClick={() => (playing ? pause() : play())} style={buttonStyle}>
           {playing ? "暂停" : "播放"}
         </button>

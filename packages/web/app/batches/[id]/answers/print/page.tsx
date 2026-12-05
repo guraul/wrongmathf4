@@ -130,7 +130,7 @@ export default function PrintAnswersPage({ params }: { params: { id: string } })
           max-width: 820px;
           margin: 0 auto;
           padding: ${tokens.space[8]}px 28px ${tokens.space[20]}px;
-          line-height: ${tokens.font.lineHeight.relaxed};
+          line-height: ${tokens.font.lineHeight.loose};
           color: ${tokens.color.text};
           font-family: "Songti SC", "SimSun", "Noto Serif CJK SC", serif;
         }
