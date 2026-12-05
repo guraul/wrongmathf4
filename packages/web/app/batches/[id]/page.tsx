@@ -86,7 +86,8 @@ export default function BatchPage({ params }: { params: { id: string } }) {
       <main style={styles.page}>
         <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: tokens.space[4] }}>
           <p style={styles.muted}>批次 {params.id} 不存在。</p>
-          <Link href="/" style={styles.ghost}>
+          <Link href="/" className="wm-interactive wm-secondary"
+              style={styles.ghost}>
             返回
           </Link>
         </div>
@@ -110,7 +111,8 @@ export default function BatchPage({ params }: { params: { id: string } }) {
   return (
     <main style={styles.page}>
       <p style={styles.backRow}>
-        <Link href="/" style={styles.ghost}>
+        <Link href="/" className="wm-interactive wm-secondary"
+              style={styles.ghost}>
           ← 返回
         </Link>
       </p>
@@ -130,16 +132,19 @@ export default function BatchPage({ params }: { params: { id: string } }) {
 
       {batch.status === "done" && (
         <>
-          <a href={`/api/batches/${batch.id}/pdf`} style={{ ...styles.button, width: "100%" }}>
+          <a href={`/api/batches/${batch.id}/pdf`} className="wm-interactive wm-primary"
+          style={{ ...styles.button, width: "100%" }}>
             下载 PDF（可打印）
           </a>
 
           <div style={styles.actionRow}>
-            <Link href={`/batches/${batch.id}/answers`} style={styles.ghost}>
+            <Link href={`/batches/${batch.id}/answers`} className="wm-interactive wm-secondary"
+              style={styles.ghost}>
               查看答案与讲解
             </Link>
 
-            <a href={`/api/batches/${batch.id}/download`} style={styles.ghost}>
+            <a href={`/api/batches/${batch.id}/download`} className="wm-interactive wm-secondary"
+              style={styles.ghost}>
               下载（HTML）
             </a>
           </div>
@@ -261,6 +266,7 @@ export default function BatchPage({ params }: { params: { id: string } }) {
             type="button"
             onClick={() => void remove()}
             disabled={deleting || running}
+            className="wm-interactive wm-danger"
             style={{ ...styles.danger, ...(deleting || running ? styles.disabled : null) }}
           >
             {deleting ? "删除中…" : "删除这个批次"}

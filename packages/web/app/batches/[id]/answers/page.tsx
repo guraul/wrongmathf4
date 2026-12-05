@@ -129,12 +129,14 @@ function ChatBox({ batchId, index }: { batchId: string; index: number }) {
             if (e.key === "Enter") void send();
           }}
           placeholder="还有别的解法吗？"
+          className="wm-interactive wm-input"
           style={{ ...styles.input, flex: 1, width: "auto" }}
         />
         <button
           type="button"
           onClick={() => void send()}
           disabled={busy}
+          className="wm-interactive wm-primary"
           style={{ ...styles.button, ...(busy ? styles.disabled : null) }}
         >
           发送
@@ -217,7 +219,8 @@ function AnimSection({
       <div style={{ display: "flex", alignItems: "center", gap: tokens.space[3], flexWrap: "wrap" }}>
         {hasChord ? (
           <>
-            <button type="button" onClick={() => setChordOpen((value) => !value)} style={styles.buttonSecondary}>
+            <button type="button" onClick={() => setChordOpen((value) => !value)} className="wm-interactive wm-secondary"
+            style={styles.buttonSecondary}>
               {chordOpen ? "收起动画" : "看动画（弦图）"}
             </button>
             <span style={styles.muted}>本地调好的那版，边看边讲</span>
@@ -314,7 +317,8 @@ export default function AnswersPage({ params }: { params: { id: string } }) {
         <span style={styles.muted}>{batch.wrong.length} 道错题</span>
       </div>
 
-      <Link href={`/batches/${params.id}/answers/print`} style={{ ...styles.button, width: "100%" }}>
+      <Link href={`/batches/${params.id}/answers/print`} className="wm-interactive wm-primary"
+        style={{ ...styles.button, width: "100%" }}>
         导出讲解 PDF
       </Link>
       <p style={styles.hintBlock}>仅供家长查看，打印的复刻卷不含答案。</p>
