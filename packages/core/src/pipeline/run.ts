@@ -93,7 +93,33 @@ export async function runPage(
   }
   opts.onProgress?.(`采用 ${consensus.runs} 轮投票结果，共 ${repaired.page.questions.length} 题`);
 
-  let solver = await client.solve(repaired.page.questions, profile);
+  // 完全重复的题（同题号 + 同题干 + 同学生答案）只留一条：英语卷实测会重复 3–5 次
+  const beforeDedupe = repaired.page.questions.length;
+  const seen = new Set<string>();
+  repaired.page.questions = repaired.page.questions.filter((question) => {
+    const key = `${question.originalNo}\u0000${question.stem.trim()}\u0000${question.studentAnswer ?? ""}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+  if (repaired.page.questions.length !== beforeDedupe) {
+    opts.onProgress?.(`去掉 ${beforeDedupe - repaired.page.questions.length} 道重复题`);
+  }
+
+  // 学科声明的「不可重做」题：不进判定、不求解，只在未收录说明里留理由
+  const excludedReasons = new Map<number, string>();
+  if (profile.excludeReason !== undefined) {
+    for (const [index, question] of repaired.page.questions.entries()) {
+      const reason = profile.excludeReason(question);
+      if (reason !== null) excludedReasons.set(index, reason);
+    }
+    if (excludedReasons.size > 0) {
+      opts.onProgress?.(`${excludedReasons.size} 道题按${profile.label}规则不参与判定（听力/图片/主观题等）`);
+    }
+  }
+  const solvable = repaired.page.questions.filter((_, index) => !excludedReasons.has(index));
+
+  let solver = await client.solve(solvable, profile);
 
   /*
    * 未批改卷没有老师的红叉兜底，全部判错都压在模型自己解出来的答案上。
@@ -102,7 +128,7 @@ export async function runPage(
    * 让判定落到 unknown——宁可漏一道，不冤枉孩子。
    */
   if (mode === "ungraded") {
-    const second = await client.solve(repaired.page.questions, profile);
+    const second = await client.solve(solvable, profile);
     let dropped = 0;
     for (const [key, answer] of solver) {
       const other = second.get(key) ?? null;
@@ -141,7 +167,17 @@ export async function runPage(
     mode,
     compare: profile.compareAnswers,
     subjectiveReason: profile.subjectiveReason,
+    solverFallback: profile.solverFallback,
   });
+
+  for (const [index, reason] of excludedReasons) {
+    const question = judged[index];
+    if (question === undefined) continue;
+    question.verdict = "unknown";
+    question.confidence = 0;
+    question.evidence = { ...question.evidence, reason, excludedBySubject: true };
+    question.solverAnswer = null;
+  }
 
   if (mode === "ungraded") {
     await adjudicateWrong(judged, opts.adjudicator ?? client, opts.onProgress, profile);
