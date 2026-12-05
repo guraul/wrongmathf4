@@ -160,38 +160,60 @@ export default function AnimPlayer({ animation, figures }: Props) {
         )}
       </div>
 
-      <div style={{ display: "flex", gap: tokens.space[2], alignItems: "center", marginTop: tokens.space[3] }}>
-        <button type="button" onClick={() => (playing ? pause() : play())} style={buttonStyle}>
-          {playing ? "暂停" : "播放"}
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            pause();
-            setElapsed(0);
-          }}
-          style={{
-            ...buttonStyle,
-            background: tokens.color.surface,
-            color: tokens.color.info,
-            border: `1px solid ${tokens.color.infoBorder}`,
-          }}
-        >
-          停止
-        </button>
-        <input
-          type="range"
-          min={0}
-          max={duration}
-          step={0.1}
-          value={elapsed}
-          onChange={(event) => seek(Number(event.target.value))}
-          style={{ flex: 1, accentColor: tokens.color.info }}
-          aria-label="动画进度"
-        />
-        <span style={{ fontSize: tokens.font.size.sm, color: tokens.color.textSecondary, fontVariantNumeric: "tabular-nums", minWidth: 78, textAlign: "right" }}>
-          {elapsed.toFixed(1)} / {duration.toFixed(1)}s
-        </span>
+      {/* 控制行允许换行：360px 下「播放/停止」与「滑杆+时间」分两行，否则时间会被挤出视口 */}
+      <div
+        style={{
+          display: "flex",
+          flexWrap: "wrap",
+          gap: tokens.space[2],
+          alignItems: "center",
+          marginTop: tokens.space[3],
+        }}
+      >
+        <div style={{ display: "flex", gap: tokens.space[2], flexShrink: 0 }}>
+          <button type="button" onClick={() => (playing ? pause() : play())} style={buttonStyle}>
+            {playing ? "暂停" : "播放"}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              pause();
+              setElapsed(0);
+            }}
+            style={{
+              ...buttonStyle,
+              background: tokens.color.surface,
+              color: tokens.color.info,
+              border: `1px solid ${tokens.color.infoBorder}`,
+            }}
+          >
+            停止
+          </button>
+        </div>
+        <div style={{ display: "flex", flex: "1 1 180px", minWidth: 0, alignItems: "center", gap: tokens.space[2] }}>
+          <input
+            type="range"
+            min={0}
+            max={duration}
+            step={0.1}
+            value={elapsed}
+            onChange={(event) => seek(Number(event.target.value))}
+            style={{ flex: 1, minWidth: 0, accentColor: tokens.color.info }}
+            aria-label="动画进度"
+          />
+          <span
+            style={{
+              fontSize: tokens.font.size.sm,
+              color: tokens.color.textSecondary,
+              fontVariantNumeric: "tabular-nums",
+              minWidth: 64,
+              flexShrink: 0,
+              textAlign: "right",
+            }}
+          >
+            {elapsed.toFixed(1)} / {duration.toFixed(1)}s
+          </span>
+        </div>
       </div>
     </div>
   );
