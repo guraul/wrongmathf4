@@ -28,6 +28,8 @@ interface Question {
 interface Batch {
   id: string;
   status: string;
+  /** 缺省 math（老批次） */
+  subject?: "math" | "english";
   wrong: Question[];
   explanations?: Array<Explanation | null>;
   animations?: Array<Animation | null>;
@@ -384,12 +386,15 @@ export default function AnswersPage({ params }: { params: { id: string } }) {
                 );
               })}
 
-              <AnimSection
-                batchId={params.id}
-                index={index}
-                figures={question.figures ?? []}
-                cached={batch.animations?.[index] ?? null}
-              />
+              {/* 英语首版不做讲解动画：入口直接不渲染 */}
+              {batch.subject !== "english" && (
+                <AnimSection
+                  batchId={params.id}
+                  index={index}
+                  figures={question.figures ?? []}
+                  cached={batch.animations?.[index] ?? null}
+                />
+              )}
 
               <ChatBox batchId={params.id} index={index} />
             </div>

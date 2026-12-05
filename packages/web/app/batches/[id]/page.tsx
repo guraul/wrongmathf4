@@ -17,6 +17,8 @@ interface Batch {
   id: string;
   status: string;
   mode?: "graded" | "ungraded";
+  /** 缺省 math（老批次） */
+  subject?: "math" | "english";
   createdAt: string;
   pages: Array<{ name: string; status: string; wrong: number; questions: number; error?: string }>;
   wrong: Question[];
@@ -122,6 +124,7 @@ export default function BatchPage({ params }: { params: { id: string } }) {
         <span style={statusBadge(batch.status)}>{statusLabel(batch.status)}</span>
         <span style={styles.muted}>
           {batch.pages.length} 页 · {batch.wrong.length} 道错题
+          {batch.subject === "english" ? " · 英语" : ""}
           {batch.mode === "ungraded" ? " · 未批改卷（系统自动批改）" : ""}
         </span>
       </div>
@@ -130,7 +133,7 @@ export default function BatchPage({ params }: { params: { id: string } }) {
 
       {batch.error !== undefined && <p style={styles.errorBlock}>失败原因：{batch.error}</p>}
 
-      {batch.status === "done" && (
+      {batch.status === "done" && batch.wrong.length > 0 && (
         <>
           <a href={`/api/batches/${batch.id}/pdf`} className="wm-interactive wm-primary"
           style={{ ...styles.button, width: "100%" }}>

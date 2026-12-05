@@ -94,3 +94,13 @@ export const SolverOutput = z.object({
 export type RawQuestion = z.infer<typeof RawQuestion>;
 export type RawPage = z.infer<typeof RawPage>;
 export type SolverOutput = z.infer<typeof SolverOutput>;
+
+/**
+ * 题号归一：去掉首尾空白与句末标点。
+ *
+ * 英语卷的题号常写成「1.」「2、」，模型求解时回「1」「2」——原样查表会全部 miss，
+ * 表现为「求解答案全是 null」。两侧都用这个函数归一。
+ */
+export function normalizeQuestionNo(no: string): string {
+  return no.trim().replace(/^[\s.。、,，:：]+/, "").replace(/[\s.。、,，:：]+$/, "");
+}

@@ -1,6 +1,6 @@
 import { join } from "node:path";
 
-import { VlmClient, generateExplanation } from "@wrongmath/core";
+import { VlmClient, generateExplanation, getSubjectProfile } from "@wrongmath/core";
 import { renderBatch, runPage } from "@wrongmath/core/pipeline";
 import { resolveProvider } from "@wrongmath/core";
 
@@ -202,6 +202,10 @@ async function processBatch(id: string): Promise<void> {
   await saveBatch(record);
 
   // 未批改模式：仲裁换一个模型，别让主模型自己确认自己算错的数
+  const subject = record.subject ?? "math";
+  const subjectProfile = getSubjectProfile(subject);
+  push(record, `学科：${subjectProfile.label}`);
+
   const adjudicator = record.mode === "ungraded" ? createAdjudicator() : null;
   if (adjudicator !== null) push(record, `仲裁模型：${adjudicator.label}`);
 
@@ -215,6 +219,7 @@ async function processBatch(id: string): Promise<void> {
 
     try {
       const questions = await runPage(join(batchDir(id), "images", page.file), client, {
+        subject,
         mode: record.mode ?? "graded",
         adjudicator: record.mode === "ungraded" ? adjudicator?.client : undefined,
         onProgress: (message) => push(record, `  页 ${index + 1}：${message}`),
@@ -254,6 +259,10 @@ async function processBatch(id: string): Promise<void> {
     record.status = "failed";
     record.error = "所有页面都处理失败";
     push(record, record.error);
+  } else if (allWrong.length === 0) {
+    // 整批没有错题是正常结果（英语卷尤其常见）：不能当成失败
+    record.status = "done";
+    push(record, "本批没有错题，未生成复刻卷");
   } else {
     const subtitle = new Date().toISOString().slice(0, 10);
     await writeWorksheet(id, renderBatch(allWrong, { subtitle }));
@@ -263,7 +272,7 @@ async function processBatch(id: string): Promise<void> {
     for (const [index, question] of allWrong.entries()) {
       push(record, `  生成讲解 ${index + 1}/${allWrong.length}：${question.originalNo}`);
       try {
-        explanations.push(await generateExplanation(client, question));
+        explanations.push(await generateExplanation(client, question, subjectProfile));
       } catch (error) {
         // 讲解是加分项：失败记日志、占个 null，绝不能让整批失败
         explanations.push(null);
