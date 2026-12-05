@@ -1,15 +1,23 @@
 import { NextResponse } from "next/server";
 
+import { isSubjectId } from "@wrongmath/core";
+
 import { createBatch, listBatches, type BatchMode } from "../../../lib/store";
 import { ensureRecovered, enqueue } from "../../../lib/worker";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+export async function GET(request: Request) {
   await ensureRecovered();
   const batches = await listBatches();
-  return NextResponse.json({ batches });
+  // 学科入口各看各的：不传 subject 时保持旧行为（全部）
+  const subject = new URL(request.url).searchParams.get("subject");
+  const filtered =
+    subject === null
+      ? batches
+      : batches.filter((batch) => (batch.subject ?? "math") === (isSubjectId(subject) ? subject : "math"));
+  return NextResponse.json({ batches: filtered });
 }
 
 export async function POST(request: Request) {
@@ -41,7 +49,14 @@ export async function POST(request: Request) {
 
   const rawMode = form.get("mode");
   const mode: BatchMode = rawMode === "ungraded" ? "ungraded" : "graded";
-  const batch = await createBatch(images, mode);
+
+  const rawSubject = form.get("subject");
+  if (rawSubject !== null && !isSubjectId(String(rawSubject))) {
+    return NextResponse.json({ error: `未知学科：${String(rawSubject)}` }, { status: 400 });
+  }
+  const subject = rawSubject === null ? "math" : (String(rawSubject) as "math" | "english");
+
+  const batch = await createBatch(images, mode, subject);
   enqueue(batch.id);
 
   return NextResponse.json({ id: batch.id }, { status: 201 });

@@ -16,7 +16,7 @@ export interface PageRecord {
   error?: string;
 }
 
-import type { Animation, Explanation, Question } from "@wrongmath/core";
+import type { Animation, Explanation, Question, SubjectId } from "@wrongmath/core";
 
 export type WrongItem = Question;
 
@@ -27,6 +27,8 @@ export interface BatchRecord {
   id: string;
   createdAt: string;
   status: Status;
+  /** 学科：缺省 math（老批次没有这个字段） */
+  subject?: SubjectId;
   /** 缺省 graded（老批次没有这个字段） */
   mode?: BatchMode;
   pages: PageRecord[];
@@ -129,6 +131,7 @@ function recordPath(id: string): string {
 export async function createBatch(
   files: Array<{ name: string; buffer: Buffer }>,
   mode: BatchMode = "graded",
+  subject: SubjectId = "math",
 ): Promise<BatchRecord> {
   const id = new Date().toISOString().replace(/[-:T]/g, "").slice(0, 14) + "-" + Math.random().toString(36).slice(2, 6);
   const dir = batchDir(id);
@@ -146,11 +149,12 @@ export async function createBatch(
     id,
     createdAt: new Date().toISOString(),
     status: "queued",
+    subject,
     mode,
     pages,
     wrong: [],
     log: [
-      `创建批次，共 ${pages.length} 页`,
+      `创建批次，共 ${pages.length} 页（学科：${subject === "english" ? "英语" : "数学"}）`,
       mode === "ungraded" ? "模式：未批改卷（系统先自动批改）" : "模式：老师已批改（找红叉错题）",
     ],
   };

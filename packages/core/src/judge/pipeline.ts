@@ -1,6 +1,6 @@
 import type { CompareResult } from "./answer.js";
 import type { BatchMode, Question, TeacherMark } from "../schema.js";
-import type { RawPage, RawQuestion } from "../vlm/parse.js";
+import { normalizeQuestionNo, type RawPage, type RawQuestion } from "../vlm/parse.js";
 import { checkFigures } from "./rules.js";
 import { applyClusterAgreement, decide } from "./verdict.js";
 
@@ -79,7 +79,7 @@ export function buildQuestions(input: BuildInput): BuildResult {
   ).length;
 
   const questions = input.page.questions.map((q, i) => {
-    const solverAnswer = input.solver.get(q.originalNo) ?? null;
+    const solverAnswer = input.solver.get(q.originalNo) ?? input.solver.get(normalizeQuestionNo(q.originalNo)) ?? null;
     // 求解漏批兜底只在「红笔机制可信」时启用。两个信号满足其一：
     // 1. 有标记框真的压着红笔簇（最可靠，但模型给的框常常偏）；
     // 2. 整页红簇数不少于声称的标记数——红笔卷真机实测 7 簇 / 2 个标记，

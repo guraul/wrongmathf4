@@ -1,4 +1,4 @@
-import { RawPage, SolverOutput, type RawQuestion } from "./parse.js";
+import { normalizeQuestionNo, RawPage, SolverOutput, type RawQuestion } from "./parse.js";
 import type { BatchMode } from "../schema.js";
 import { PROVIDERS, type ProviderId } from "./providers.js";
 import { getSubjectProfile, type SubjectId, type SubjectProfile } from "../subject/index.js";
@@ -290,6 +290,13 @@ export class VlmClient {
     ]);
 
     const parsed = SolverOutput.parse(extractJson(text));
-    return new Map(parsed.answers.map((a) => [a.originalNo, a.answer]));
+    const answers = new Map<string, string>();
+    for (const item of parsed.answers) {
+      answers.set(item.originalNo, item.answer);
+      // 题号写法常有「1.」「1、」的差异，归一后再放一份，查表时两种都能命中
+      const normalized = normalizeQuestionNo(item.originalNo);
+      if (!answers.has(normalized)) answers.set(normalized, item.answer);
+    }
+    return answers;
   }
 }
