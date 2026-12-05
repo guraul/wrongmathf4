@@ -80,7 +80,8 @@ describe("模型客户端", () => {
   it("默认预算与超时按真机实测设置", () => {
     const client = new VlmClient({ apiKey: "k" });
     expect(client.maxTokens).toBe(32_000);
-    expect(client.timeoutMs).toBe(300_000);
+    // 300s 在长卷上整页失败（2026-12-05 英语样张单轮 4–5 分钟），默认放宽到 600s
+    expect(client.timeoutMs).toBe(600_000);
   });
 
   it("finish_reason=length 但正文非空时，也要报截断而不是让 JSON 解析炸掉", async () => {
