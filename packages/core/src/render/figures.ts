@@ -502,7 +502,9 @@ export const FIGURE_CSS = `
   .figure-table caption { caption-side: top; font-size: 11pt; padding-bottom: 4px; }
   .figure-image { max-width: 100%; height: auto; }
   .figure-image-missing { border: 1px dashed #bbb; color: #888; padding: 10px 16px; display: inline-block; }
-  .figure svg { max-width: 100%; height: auto; }
+  /* 几何图直接渲染成 <svg class="figure …">——svg 自带 figure 类，不是 .figure 的后代，
+     所以两个选择器都要写，否则固定 width 会撑破窄屏容器（2026-12-05 实测 360px 溢出）。 */
+  .figure svg, svg.figure { max-width: 100%; height: auto; }
   .figure-panels { display: flex; align-items: center; justify-content: center; gap: 8px; flex-wrap: wrap; }
   .figure-panels .panel { display: inline-flex; flex-direction: column; align-items: center; gap: 2px; }
   .figure-panels .panel svg { max-width: 100%; height: 120px; width: auto; }
