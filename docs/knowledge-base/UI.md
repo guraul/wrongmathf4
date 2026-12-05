@@ -97,7 +97,7 @@
 | `font.lineHeight.snug` | 1.5 | 按钮、表单、徽标 |
 | `font.lineHeight.normal` | 1.7 | 页面默认正文、日志、用户气泡 |
 | `font.lineHeight.relaxed` | 1.8 | 讲解长文、老师气泡 |
-| `font.lineHeight.loose` | 1.9 | 打印版讲解的目标行高（当前 print 页写死 1.85，未走 token，见 §11） |
+| `font.lineHeight.loose` | 1.9 | 打印版讲解（`print/page.tsx` 已走 token） |
 
 ### 3.3 字重
 
@@ -400,8 +400,9 @@ pnpm typecheck && pnpm test && pnpm build
   - `styles.page` 左右内边距改 `var(--wm-page-pad)`，≤480px 24 → 16。
   - `AnimPlayer` 画面区 `minWidth` 260 → 0、面板 `flex: 1 1 220px`，360px 展开不再横向溢出。
   - 首页选完文件即时校验「超过 5 张 / 非图片」；服务端 `POST /api/batches` 同样拦这三类。
+- **排版收尾已落地**（2026-12-05）：
+  - `AnimPlayer` 的字号 / 间距 / 圆角全部走 token，只剩舞台布局尺寸是像素（进度点、公式卡高度）；
+  - `print/page.tsx` 的行高/字号/间距走 token（行高 `loose` 1.9），A4 左右边距保留像素属版面数值；
+  - 上传与追问发送超过 10 秒会显示「（已等 N 秒）」（`lib/use-elapsed.ts`）。
 - **仍待后续**（已知未落地，别当成已做）：
-  - `AnimPlayer.tsx` 的排版数值（字号 13–22、间距 / 内边距 3–16、圆角 10 / 12 / 14）仍是字面量，字号 / 间距没走 token。
-  - 上传 / 追问发送没有「超过 10 秒显示已等秒数」，只有生成动画这一处长操作有（与 §8 现状一致）。
-  - 打印页与播放器排版已统一走 token（2026-12-05 收尾）；纸张左右边距保留像素属版面数值。
-  - `docs/knowledge-base/INDEX.md` 的「文档导航」还没加本文件（本阶段只允许改 `packages/web/**` 与本文件）。
+  - `AnimPlayer` 进度点之间的 `gap: 6` 与舞台 `minHeight` 仍是像素（属布局尺寸，暂不强制）。
