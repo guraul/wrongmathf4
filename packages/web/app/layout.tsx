@@ -15,18 +15,12 @@ const rootVars = `
 :root {
   --wm-primary: ${tokens.color.primary};
   --wm-primary-hover: ${tokens.color.primaryHover};
-  --wm-on-primary: ${tokens.color.onPrimary};
-  --wm-surface: ${tokens.color.surface};
   --wm-sunken: ${tokens.color.sunken};
   --wm-border: ${tokens.color.border};
   --wm-border-strong: ${tokens.color.borderStrong};
-  --wm-text: ${tokens.color.text};
   --wm-text-muted: ${tokens.color.textMuted};
-  --wm-danger: ${tokens.color.danger};
   --wm-danger-soft: ${tokens.color.dangerSoft};
-  --wm-danger-border: ${tokens.color.dangerBorder};
   --wm-info: ${tokens.color.info};
-  --wm-radius: ${tokens.radius.sm}px;
   --wm-page-pad: ${tokens.space[6]}px;
 }
 
@@ -53,8 +47,7 @@ const rootVars = `
 .wm-input:hover:not(:disabled) { border-color: var(--wm-text-muted) !important; }
 .wm-input:focus { border-color: var(--wm-primary) !important; box-shadow: 0 0 0 3px var(--wm-border); outline: none; }
 
-.wm-link:hover { text-decoration: underline; }
-.wm-link:focus-visible { outline: 2px solid var(--wm-info); outline-offset: 2px; border-radius: 4px; }
+.wm-input::placeholder { color: var(--wm-text-muted); opacity: 1; }
 `;
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

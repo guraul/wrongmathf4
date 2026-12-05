@@ -26,6 +26,10 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "没有收到图片" }, { status: 400 });
   }
 
+  if (files.length > 5) {
+    return NextResponse.json({ error: `一次最多 5 张，收到 ${files.length} 张` }, { status: 400 });
+  }
+
   const notImage = files.find((f) => !f.type.startsWith("image/"));
   if (notImage !== undefined) {
     return NextResponse.json({ error: `只支持图片，收到 ${notImage.name}（${notImage.type || "未知类型"}）` }, { status: 400 });

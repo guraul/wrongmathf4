@@ -161,7 +161,7 @@
 ## 7. 组件规格
 
 每个组件只在 `ui.ts` 定义一次，页面通过 `styles.*` 取；各组件下面的 hover/active/disabled/focus 是**规范要求**，
-内联样式做不了伪类，落地写法见 §10.2（伪类本身尚未落地，见 §11）。
+内联样式做不了伪类，交互态统一由 `layout.tsx` 的全局样式块提供（见 §10.2）。
 
 ### 7.1 主按钮 `styles.button`
 
@@ -258,14 +258,16 @@
   - 页面级错误（批次失败）→ 状态行下方，红字 + 「失败原因：…」，不要用 `window.alert`；
   - 不可恢复动作的确认 → `window.confirm`，是唯一允许弹窗的地方。
 - **错误文案**：写「发生了什么 + 怎么办」，不带感叹号，不甩堆栈；接口返回的错误加「失败原因：」前缀原样展示。
-- **表单即时校验**：前端先拦明显错误（当前只拦「未选文件」）；「超过 5 张」「非图片」由服务端返回错误（前端拦截未做，见 §11）。
+- **表单即时校验**：选完文件立刻校验「未选文件」「超过 5 张」「非图片」，错误贴在字段正下方；
+  服务端 `POST /api/batches` 同样拦一道（空文件 / 非图片 / 超过 5 张），两边口径一致。
 - **等待预期**：耗时操作要写清楚大概多久（「一页大约 5–9 分钟」「动画 12–20 秒」），并说明可以关掉页面。
 - **文案语气**：结论先行、句子短、不用感叹号、不用「噢」「啦」这类口吻；技术上不确定就写「不确定」。
 
 ## 9. 响应式
 
 - **设计基准 420px**（家长手机竖屏的内容宽）；再宽的屏幕只是把内容居中、最大宽 860，**不做多列布局**。
-- **≤480px 单列**：页面左右内边距 24 → 16，卡片内边距 16/20 → 16，按钮行用 `flexWrap` 自然换行，不压缩字号。**（未落地，见 §11）**
+- **≤480px 单列**：页面左右内边距走 `var(--wm-page-pad)`，≤480px 时 24 → 16（`layout.tsx` 的媒体查询改值）；
+  卡片内边距 16/20 → 16，按钮行用 `flexWrap` 自然换行，不压缩字号。
 - **长文本必须换行**：题干、学生答案、讲解、日志一律 `wordBreak: "break-word"`；
   对话气泡限制最大宽（82% / 92%）；宽内容（表格、公式图）靠 `FIGURE_CSS` 的 `max-width: 100%` 等比缩放，不撑破页面。
 - **输入框字号 ≥16px**，避免 iOS 聚焦时自动放大整页。
@@ -292,26 +294,40 @@
 ### 10.2 交互态怎么写（内联样式压不过类）
 
 内联 `style` 的优先级高于类选择器，所以**不要**在页面里手写 `onMouseEnter` 改颜色。
-**当前未落地**（见 §11）：计划在 `layout.tsx` 用 tokens 生成 `:root` CSS 变量，样式块里只写 `var()` + 伪类：
+交互态由 `layout.tsx` 的全局样式块提供：token 灌进 `:root` CSS 变量，页面元素挂类名。
 
 ```tsx
-// layout.tsx（未落地，见 §11）：token → CSS 变量，CSS 里不再出现色值
-const rootVars = `:root {
-  --wm-color-primary: ${tokens.color.primary};
-  --wm-color-primary-hover: ${tokens.color.primaryHover};
-  --wm-color-info: ${tokens.color.info};
-  --wm-color-border: ${tokens.color.borderStrong};
+// layout.tsx：token → CSS 变量（节选）
+const rootVars = `
+:root {
+  --wm-primary: ${tokens.color.primary};
+  --wm-primary-hover: ${tokens.color.primaryHover};
+  --wm-info: ${tokens.color.info};
+  --wm-border: ${tokens.color.border};
+  --wm-page-pad: ${tokens.space[6]}px;
 }`;
 ```
 
 ```css
-/* app/globals.css（未落地，见 §11）：只写"态"，值全部是变量 */
-.wm-btn { background: var(--wm-color-primary); border-color: var(--wm-color-primary); }
-.wm-btn:hover,
-.wm-btn:active { background: var(--wm-color-primary-hover); }
-.wm-btn:focus-visible { outline: 2px solid var(--wm-color-info); outline-offset: 2px; }
-.wm-btn[disabled] { opacity: 0.45; cursor: not-allowed; }
+/* layout.tsx 的样式块：只写"态"，值全部是变量 */
+.wm-primary:hover:not(:disabled) { background: var(--wm-primary-hover) !important; }
+.wm-primary:focus-visible { outline: 2px solid var(--wm-info); outline-offset: 2px; }
+.wm-input::placeholder { color: var(--wm-text-muted); opacity: 1; }
 ```
+
+**内联样式与 `!important` 的关系**：组件颜色写在内联样式里（token 真源），态规则要让位给内联，
+所以只在颜色相关属性上用 `!important`——**这是全站唯一允许用 `!important` 的地方**，布局属性一律不加。
+
+**用法**：可交互元素挂 `className`：
+
+| 元素 | 类名 |
+|---|---|
+| 主按钮 | `wm-interactive wm-primary` |
+| 次按钮 / 次链接 | `wm-interactive wm-secondary` |
+| 危险按钮 | `wm-interactive wm-danger` |
+| 输入框 | `wm-interactive wm-input` |
+
+新组件照着这套加：先在 `ui.ts` 加视觉（token），再在 `layout.tsx` 的样式块加「态」，最后页面挂类名。
 
 ### 10.3 新增一个页面时照抄的 3 步
 
@@ -376,13 +392,15 @@ pnpm typecheck && pnpm test && pnpm build
     - 播放器取色与 token 一致（播放按钮 `info`、字幕条 `primary`、公式卡 `infoSoft`），旧色值
       （`#1673c4` / `#fbfdff` / `rgba(18,33,47,.94)`）在渲染结果里已不存在；
     - 打印页 `styled-jsx` 插值生效：正文 `#1a1a1a`、次文字 `#66665f`、红色标签 `#b3261e`、分界线 `#e8e8e4`。
+- **第三阶段·交互层已落地**（2026-12-05）：
+  - `layout.tsx` 用 token 生成 `:root` CSS 变量 + 全局态样式块：`.wm-interactive` 基类 +
+    `.wm-primary/.wm-secondary/.wm-danger/.wm-input` 的 hover / active / focus-visible / disabled / `::placeholder`；
+    组件颜色写在内联样式（token 真源），态用 `!important` 覆盖——**全站唯一允许 `!important` 的地方，只改颜色属性**。
+  - `styles.page` 左右内边距改 `var(--wm-page-pad)`，≤480px 24 → 16。
+  - `AnimPlayer` 画面区 `minWidth` 260 → 0、面板 `flex: 1 1 220px`，360px 展开不再横向溢出。
+  - 首页选完文件即时校验「超过 5 张 / 非图片」；服务端 `POST /api/batches` 同样拦这三类。
 - **仍待后续**（已知未落地，别当成已做）：
-  - `layout.tsx` + `globals.css`：§10.2 的 hover / active / focus-visible 伪类、`::placeholder` 取色，
-    以及 §9 的 ≤480px 页面左右内边距 24 → 16。内联样式压不过伪类与媒体查询，禁用态当前靠 `styles.disabled` 叠层兜底。
-  - `AnimPlayer.tsx` 的排版数值（字号 13–22、间距 / 内边距 3–16、圆角 10 / 12 / 14、`minWidth: 260`）仍是字面量，
-    字号 / 间距没走 token；360px 下展开播放器会横向溢出约 31px（画面区最小宽 + 控制行不换行造成），
-    控制条「播放 / 停止」在窄屏会被压成两行，待后续适配。
-  - 前端即时校验目前只拦「未选文件」；「超过 5 张」「非图片」仍由服务端报错。
+  - `AnimPlayer.tsx` 的排版数值（字号 13–22、间距 / 内边距 3–16、圆角 10 / 12 / 14）仍是字面量，字号 / 间距没走 token。
   - 上传 / 追问发送没有「超过 10 秒显示已等秒数」，只有生成动画这一处长操作有（与 §8 现状一致）。
   - `print/page.tsx` 的纸张排版仍是字面量（行高 1.85、字号 17 / 14px 等），与 §3.2 的 1.9 尚未统一。
   - `docs/knowledge-base/INDEX.md` 的「文档导航」还没加本文件（本阶段只允许改 `packages/web/**` 与本文件）。
