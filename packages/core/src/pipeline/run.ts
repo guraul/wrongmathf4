@@ -5,7 +5,7 @@ import { transcribeWithConsensus } from "../judge/consensus.js";
 import { countRedVerifiedMarks, inspectMarks } from "../judge/ink.js";
 import { buildQuestions } from "../judge/pipeline.js";
 import { repairStems } from "../judge/stem.js";
-import { compareAnswers } from "../judge/answer.js";
+import { getSubjectProfile, type SubjectId } from "../subject/index.js";
 import { attachImageFigures } from "./images.js";
 import { upgradeTableFigures } from "../judge/tables.js";
 import { renderWorksheet, type RenderOptions } from "../render/html.js";
@@ -49,6 +49,8 @@ async function adjudicateWrong(
  */
 
 export interface RunPageOptions {
+  /** 学科：math（默认）| english；决定提示词与判分规则 */
+  subject?: SubjectId;
   /** 批次模式：graded = 老师已批改（默认）；ungraded = 学生做完未批改，系统自己判 */
   mode?: BatchMode;
   /** 仲裁（复核学生答案）用的模型客户端；不传就用主模型 */
@@ -63,10 +65,11 @@ export async function runPage(
   opts: RunPageOptions = {},
 ): Promise<Question[]> {
   const mode: BatchMode = opts.mode ?? "graded";
+  const profile = getSubjectProfile(opts.subject);
   const prepared = await prepareForModel(imagePath);
   const dataUrl = `data:image/png;base64,${prepared.buffer.toString("base64")}`;
 
-  const consensus = await transcribeWithConsensus(() => client.transcribe(dataUrl, mode), {
+  const consensus = await transcribeWithConsensus(() => client.transcribe(dataUrl, mode, profile), {
     onRun: (index, page) => opts.onProgress?.(`第 ${index} 轮转写：${page.questions.length} 题`),
   });
   const repaired = repairStems(consensus.page);
@@ -78,7 +81,7 @@ export async function runPage(
   }
   opts.onProgress?.(`采用 ${consensus.runs} 轮投票结果，共 ${repaired.page.questions.length} 题`);
 
-  let solver = await client.solve(repaired.page.questions);
+  let solver = await client.solve(repaired.page.questions, profile);
 
   /*
    * 未批改卷没有老师的红叉兜底，全部判错都压在模型自己解出来的答案上。
@@ -87,11 +90,11 @@ export async function runPage(
    * 让判定落到 unknown——宁可漏一道，不冤枉孩子。
    */
   if (mode === "ungraded") {
-    const second = await client.solve(repaired.page.questions);
+    const second = await client.solve(repaired.page.questions, profile);
     let dropped = 0;
     for (const [key, answer] of solver) {
       const other = second.get(key) ?? null;
-      if (other === null || compareAnswers(answer, other) !== "equal") {
+      if (other === null || profile.compareAnswers(answer, other) !== "equal") {
         solver.delete(key);
         dropped += 1;
       }

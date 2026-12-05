@@ -1,7 +1,7 @@
 import { RawPage, SolverOutput, type RawQuestion } from "./parse.js";
 import type { BatchMode } from "../schema.js";
 import { PROVIDERS, type ProviderId } from "./providers.js";
-import { TRANSCRIBE_SYSTEM, TRANSCRIBE_USER, TRANSCRIBE_USER_UNGRADED, solveSystem, solveUser } from "./prompt.js";
+import { getSubjectProfile, type SubjectId, type SubjectProfile } from "../subject/index.js";
 
 export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
@@ -183,11 +183,16 @@ export class VlmClient {
     return this.complete(messages, { json: opts.json ?? false });
   }
 
-  async transcribe(imageDataUrl: string, mode: BatchMode = "graded"): Promise<RawPage> {
+  async transcribe(
+    imageDataUrl: string,
+    mode: BatchMode = "graded",
+    profile: SubjectProfile = getSubjectProfile("math"),
+  ): Promise<RawPage> {
     // 未批改卷上没有红笔，提示词要明确禁止编造勾叉，否则模型会顺着"找错题"的预期幻觉标记
-    const userText = mode === "ungraded" ? `${TRANSCRIBE_USER}\n${TRANSCRIBE_USER_UNGRADED}` : TRANSCRIBE_USER;
+    const { system, user, userUngraded } = profile.transcribe;
+    const userText = mode === "ungraded" ? `${user}\n${userUngraded}` : user;
     const text = await this.complete([
-      { role: "system", content: TRANSCRIBE_SYSTEM },
+      { role: "system", content: system },
       {
         role: "user",
         content: [
@@ -271,13 +276,16 @@ export class VlmClient {
   }
 
   /** 第二轮：题干 + 图形参数 → 独立解答（不给学生答案）。 */
-  async solve(questions: RawQuestion[]): Promise<Map<string, string>> {
+  async solve(
+    questions: RawQuestion[],
+    profile: SubjectProfile = getSubjectProfile("math"),
+  ): Promise<Map<string, string>> {
     const answerable = questions.filter((q) => !q.subjective);
     if (answerable.length === 0) return new Map();
 
     const text = await this.complete([
-      { role: "system", content: solveSystem() },
-      { role: "user", content: solveUser(answerable) },
+      { role: "system", content: profile.solve.system() },
+      { role: "user", content: profile.solve.user(answerable) },
     ]);
 
     const parsed = SolverOutput.parse(extractJson(text));

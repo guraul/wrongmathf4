@@ -1,4 +1,5 @@
 export * from "./schema.js";
+export * from "./subject/index.js";
 export * from "./ingest/pixels.js";
 export * from "./judge/answer.js";
 export * from "./judge/cluster.js";

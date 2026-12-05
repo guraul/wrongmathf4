@@ -14,6 +14,19 @@
         └─ PDF→PNG、EXIF 旋转、放大 2–3 倍、红笔颜色掩膜
 ```
 
+### 学科是配置，不是分支（M12 #170）
+
+提示词与判分规则按学科隔离，管线只认 `SubjectProfile`（`core/src/subject/types.ts`）：
+
+- `transcribe`：转写的 system / 已批改 user / 未批改 user
+- `solve` + `explain`：求解与讲解的角色设定
+- `compareAnswers`：答案比对——数学带单位换算、量词剥离、小数精度；英语做大小写与标点归一
+- `animation` / `figures`：英语首版不做动画、不开几何图
+
+`getSubjectProfile(id)` 是唯一入口，缺省数学；学科没接入时**显式抛错**，
+不静默套用数学规则（英语题被数学规则判分比报错更糟）。数学配置只是「指路」，
+文案仍留在 `vlm/prompt.ts`、`explain/prompt.ts`，避免同一段提示词出现两份。
+
 ### 转写要投票，不能只信一次
 
 同一张图、同一套提示词，两次转写会读出不同的红笔符号和题号——真机上三种结果都见过：

@@ -1,6 +1,8 @@
 import { Explanation, type Question } from "../schema.js";
 import { extractJson, type ChatMessage, type VlmClient } from "../vlm/client.js";
 
+import { getSubjectProfile, type SubjectProfile } from "../subject/index.js";
+
 import { buildExplainMessages } from "./prompt.js";
 
 /**
@@ -9,8 +11,12 @@ import { buildExplainMessages } from "./prompt.js";
  * 模型偶尔会漏字段或给成字符串数组混合，`Explanation.parse` 兜一层：
  * 缺的段用空串，页面上显示"未生成"，绝不把半成品当成品。
  */
-export async function generateExplanation(client: VlmClient, question: Question): Promise<Explanation> {
-  const messages = buildExplainMessages(question);
+export async function generateExplanation(
+  client: VlmClient,
+  question: Question,
+  profile: SubjectProfile = getSubjectProfile("math"),
+): Promise<Explanation> {
+  const messages = /** 学科配置目前只换角色设定，数学口吻之外还没接入英文 */ buildExplainMessages(question, profile.explain);
 
   // 模型偶尔吐坏 JSON（漏逗号、多余括号）。给了 response_format 也保不齐有网关忽略的情况，
   // 所以解析失败再要一遍——一次重试能救回绝大多数，仍失败才往上抛。

@@ -27,7 +27,7 @@ export const EXPLAIN_SYSTEM = `你是小学五年级数学老师，正在给家�
 {"steps":["第一步……","第二步……"],"analysis":"考点与易错点","lostPoints":"学生错在哪里","teaching":"怎么跟孩子讲"}`;
 
 /** 把一道错题拼成讲解请求 */
-export function buildExplainMessages(question: Question): ChatMessage[] {
+export function buildExplainMessages(question: Question, profile?: { system: string }): ChatMessage[] {
   const lines = [
     `题目编号：${question.originalNo}`,
     `题干：${question.stem}`,
@@ -46,7 +46,7 @@ export function buildExplainMessages(question: Question): ChatMessage[] {
   }
 
   return [
-    { role: "system", content: EXPLAIN_SYSTEM },
+    { role: "system", content: profile?.system ?? EXPLAIN_SYSTEM },
     { role: "user", content: lines.join("\n") },
   ];
 }
