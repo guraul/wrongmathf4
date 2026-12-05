@@ -292,6 +292,8 @@ export class VlmClient {
     const parsed = SolverOutput.parse(extractJson(text));
     const answers = new Map<string, string>();
     for (const item of parsed.answers) {
+      // 空答案当作「没解出来」：整页不能因为一条空答案失败
+      if (item.answer === "") continue;
       answers.set(item.originalNo, item.answer);
       // 题号写法常有「1.」「1、」的差异，归一后再放一份，查表时两种都能命中
       const normalized = normalizeQuestionNo(item.originalNo);
