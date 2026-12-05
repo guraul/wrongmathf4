@@ -50,6 +50,9 @@ export default async function OriginalPage({ params }: { params: { id: string } 
             <img
               src={`/api/batches/${batch.id}/images/${encodeURIComponent(page.file)}`}
               alt={`第 ${index + 1} 页原图`}
+              // 卷子照片都是竖版 A4 比例；先占好位，避免大图加载完页面往下跳
+              width={1000}
+              height={1414}
               style={{
                 display: "block",
                 width: "100%",

@@ -31,7 +31,9 @@ export async function GET(_request: Request, { params }: { params: { id: string;
   const batch = await getBatch(params.id);
   if (batch === null) return NextResponse.json({ error: "批次不存在" }, { status: 404 });
 
-  const name = decodeURIComponent(params.name);
+  // Next 已经对动态段做过一次解码，这里不再 decodeURIComponent：
+  // 双重解码在遇到畸形百分号时会抛 URIError，把「没有这张图」变成 500。
+  const name = params.name;
   const allowed = batch.pages.some((page) => page.file === name);
   if (!allowed) return NextResponse.json({ error: "没有这张图" }, { status: 404 });
 
