@@ -190,8 +190,9 @@
 
 - **场景**：追问输入、以后的搜索框。
 - **视觉**：白底，1px `#dcdcd8`，圆角 8，最小高 44，上下内边距 8、左右 12，**字号 16px**，
-  placeholder 色是 `color.textMuted`（`#66665f`），由 `.wm-input::placeholder` 规则提供。
-- **交互态**：hover 描边转 `color.textMuted`；focus 描边转 `color.primary` 并加 3px `color.border` 光环；disabled 底 `#fafaf8`、字 `#b9b9b2`；
+  placeholder 色是 `color.textMuted`（`#8a8a82`，由 `.wm-input::placeholder` 提供），比正文浅一档。
+- **交互态**：hover 描边转 `color.textMuted`；focus 描边转 `color.primary` 并加 3px `color.border` 光环
+  （三者经 `--wm-text-muted` / `--wm-primary` / `--wm-border` 变量注入）；disabled 底 `#fafaf8`、字 `#b9b9b2`；
   错误态描边 `#b3261e`，错误文案 13px 红字贴在下方。
 
 ### 7.5 卡片 `styles.card`
