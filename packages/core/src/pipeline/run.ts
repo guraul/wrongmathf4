@@ -5,7 +5,7 @@ import { transcribeWithConsensus } from "../judge/consensus.js";
 import { countRedVerifiedMarks, inspectMarks } from "../judge/ink.js";
 import { buildQuestions } from "../judge/pipeline.js";
 import { repairStems } from "../judge/stem.js";
-import { getSubjectProfile, type SubjectId } from "../subject/index.js";
+import { getSubjectProfile, type SubjectId, type SubjectProfile } from "../subject/index.js";
 import { attachImageFigures } from "./images.js";
 import { upgradeTableFigures } from "../judge/tables.js";
 import { renderWorksheet, type RenderOptions } from "../render/html.js";
@@ -23,12 +23,13 @@ async function adjudicateWrong(
   questions: Question[],
   client: VlmClient,
   onProgress?: (message: string) => void,
+  profile: SubjectProfile = getSubjectProfile("math"),
 ): Promise<void> {
   for (const question of questions) {
     if (question.verdict !== "wrong") continue;
     if (question.studentAnswer === null || question.solverAnswer === null) continue;
     try {
-      const correct = await client.judgeAnswer(question.stem, question.studentAnswer);
+      const correct = await client.judgeAnswer(question.stem, question.studentAnswer, profile);
       if (correct === true) {
         question.verdict = "right";
         question.confidence = 0.7;
@@ -131,7 +132,7 @@ export async function runPage(
   });
 
   if (mode === "ungraded") {
-    await adjudicateWrong(judged, opts.adjudicator ?? client, opts.onProgress);
+    await adjudicateWrong(judged, opts.adjudicator ?? client, opts.onProgress, profile);
     const wrong = judged.filter((q) => q.verdict === "wrong").length;
     opts.onProgress?.(`未批改卷：系统自行批改，判出 ${wrong} 道错题`);
   }

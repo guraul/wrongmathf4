@@ -18,7 +18,7 @@ const PROFILES: Partial<Record<SubjectId, SubjectProfile>> = {
 
 /** 是否是合法学科 id（english 也合法，只是可能还没注册配置） */
 export function isSubjectId(value: string): value is SubjectId {
-  return (SUBJECTS as readonly string[]).includes(value);
+  return SUBJECTS.includes(value as SubjectId);
 }
 
 /** 配置是否已经落地（英文接入前返回 false） */
