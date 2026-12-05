@@ -102,7 +102,7 @@ export const SolverOutput = z.object({
           if (typeof value === "boolean") return value ? "T" : "F";
           return String(value).trim();
         })
-        .refine((value) => value.length > 0, { message: "答案不能为空" }),
+
     }),
   ),
 });

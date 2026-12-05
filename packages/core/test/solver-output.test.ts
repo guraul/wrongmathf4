@@ -28,7 +28,13 @@ describe("求解输出容错", () => {
     expect(parsed.answers[0]?.answer).toBe("went");
   });
 
-  it("空答案被拒绝（当作没解出来，不能当答案用）", () => {
-    expect(() => SolverOutput.parse({ answers: [{ originalNo: "1", answer: "   " }] })).toThrow();
+  it("空答案能解析出来（由调用方当没解出来丢掉，不整页失败）", () => {
+    const parsed = SolverOutput.parse({
+      answers: [
+        { originalNo: "1", answer: "   " },
+        { originalNo: "2", answer: 5 },
+      ],
+    });
+    expect(parsed.answers.map((a) => a.answer)).toEqual(["", "5"]);
   });
 });
