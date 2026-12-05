@@ -79,7 +79,7 @@ export class VlmClient {
     this.fetchImpl = opts.fetchImpl ?? fetch;
     // 真机实测：整卷转写单次 110–175 秒，推理稳定占 1 万 tokens 上下，
     // 16000 时正文会被挤到截断，32000 才能稳定拿到完整 JSON
-    this.timeoutMs = opts.timeoutMs ?? 300_000;
+    this.timeoutMs = opts.timeoutMs ?? 600_000;
     this.maxTokens = opts.maxTokens ?? 32_000;
   }
 
