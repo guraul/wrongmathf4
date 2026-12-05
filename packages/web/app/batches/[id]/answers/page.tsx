@@ -6,7 +6,7 @@ import { useCallback, useEffect, useState } from "react";
 
 import type { Animation, Figure } from "@wrongmath/core";
 
-import { statusColor, statusText, styles } from "../../../../lib/ui";
+import { statusBadge, statusLabel, styles, tokens } from "../../../../lib/ui";
 import AnimPlayer from "./AnimPlayer";
 
 interface Explanation {
@@ -43,12 +43,12 @@ function RichText({ text }: { text: string }) {
   return (
     <>
       {paragraphs.map((paragraph, index) => (
-        <p key={index} style={{ margin: index === 0 ? 0 : "8px 0 0" }}>
+        <p key={index} style={index === 0 ? styles.bubbleParagraphFirst : styles.bubbleParagraph}>
           {paragraph.split(/(\*\*[^*]+\*\*)/g).map((piece, pieceIndex) => {
             const bold = /^\*\*[^*]+\*\*$/.test(piece);
             if (!bold) return <span key={pieceIndex}>{piece}</span>;
             return (
-              <strong key={pieceIndex} style={{ fontWeight: 600 }}>
+              <strong key={pieceIndex} style={{ fontWeight: tokens.font.weight.semibold }}>
                 {piece.slice(2, -2)}
               </strong>
             );
@@ -90,109 +90,53 @@ function ChatBox({ batchId, index }: { batchId: string; index: number }) {
   }
 
   return (
-    <div style={{ marginTop: 12, borderTop: "1px dashed #ddd", paddingTop: 12 }}>
-      <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+    <div style={styles.section}>
+      <div style={{ display: "flex", flexDirection: "column", gap: tokens.space[3] }}>
         {messages.map((m, i) =>
           m.role === "user" ? (
-            <div
-              key={i}
-              style={{
-                alignSelf: "flex-end",
-                maxWidth: "82%",
-                background: "#111",
-                color: "#fff",
-                borderRadius: "14px 14px 4px 14px",
-                padding: "9px 14px",
-                lineHeight: 1.65,
-                fontSize: 14.5,
-                whiteSpace: "pre-wrap",
-                wordBreak: "break-word",
-              }}
-            >
+            <div key={i} style={styles.bubbleUser}>
               {m.content}
             </div>
           ) : (
-            <div key={i} style={{ alignSelf: "flex-start", maxWidth: "92%", display: "flex", gap: 8 }}>
-              <div
-                aria-hidden
-                style={{
-                  flex: "0 0 auto",
-                  width: 26,
-                  height: 26,
-                  marginTop: 2,
-                  borderRadius: "50%",
-                  background: "#e8eef7",
-                  color: "#3b67a8",
-                  fontSize: 12,
-                  fontWeight: 600,
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                }}
-              >
+            <div key={i} style={styles.avatarRow}>
+              <div aria-hidden style={styles.avatar}>
                 师
               </div>
-              <div
-                style={{
-                  background: "#fff",
-                  border: "1px solid #e6e6e3",
-                  boxShadow: "0 1px 2px rgba(0,0,0,0.04)",
-                  borderRadius: "4px 14px 14px 14px",
-                  padding: "10px 14px",
-                  color: "#1a1a1a",
-                  lineHeight: 1.78,
-                  fontSize: 14.5,
-                  wordBreak: "break-word",
-                }}
-              >
+              <div style={styles.bubbleAssistant}>
                 <RichText text={m.content} />
               </div>
             </div>
           ),
         )}
         {busy && (
-          <div style={{ alignSelf: "flex-start", display: "flex", gap: 8, alignItems: "center" }}>
-            <div
-              aria-hidden
-              style={{
-                width: 26,
-                height: 26,
-                borderRadius: "50%",
-                background: "#e8eef7",
-                color: "#3b67a8",
-                fontSize: 12,
-                fontWeight: 600,
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-              }}
-            >
+          <div style={{ ...styles.avatarRow, alignItems: "center" }}>
+            <div aria-hidden style={styles.avatar}>
               师
             </div>
-            <span style={{ ...styles.muted, fontSize: 13 }}>老师正在想…</span>
+            <span style={styles.muted}>老师正在想…</span>
           </div>
         )}
       </div>
 
-      <div style={{ display: "flex", gap: 8, marginTop: 14 }}>
+      {/* 引导语单独一行：窄屏上占位文字会截断，说明放这里就不会丢 */}
+      <p style={styles.chatHint}>没看懂的地方，可以继续问老师。</p>
+      {/* 输入框与发送按钮都是 44 高、8 圆角；placeholder 短一点，360px 屏也不截断 */}
+      <div style={styles.chatRow}>
         <input
           value={input}
           onChange={(e) => setInput(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "Enter") void send();
           }}
-          placeholder="继续问，比如：这题还有别的解法吗？"
-          style={{
-            flex: 1,
-            padding: "11px 14px",
-            borderRadius: 999,
-            border: "1.5px solid #dcdcd8",
-            fontSize: 14.5,
-            outline: "none",
-            background: "#fff",
-          }}
+          placeholder="还有别的解法吗？"
+          style={{ ...styles.input, flex: 1, width: "auto" }}
         />
-        <button type="button" onClick={() => void send()} disabled={busy} style={styles.button}>
+        <button
+          type="button"
+          onClick={() => void send()}
+          disabled={busy}
+          style={{ ...styles.button, ...(busy ? styles.disabled : null) }}
+        >
           发送
         </button>
       </div>
@@ -269,59 +213,50 @@ function AnimSection({
   }
 
   return (
-    <div style={{ marginTop: 12 }}>
-      <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
-        {!hasChord && (
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() => {
-            if (animation !== null) {
-              setOpen(!open);
-              return;
-            }
-            void load(false);
-          }}
-          style={styles.button}
-        >
-          {busy
-            ? `正在生成动画…已等 ${waited} 秒`
-            : open
-              ? "收起动画"
-              : "看动画"}
-        </button>
+    <div style={styles.section}>
+      <div style={{ display: "flex", alignItems: "center", gap: tokens.space[3], flexWrap: "wrap" }}>
+        {hasChord ? (
+          <>
+            <button type="button" onClick={() => setChordOpen((value) => !value)} style={styles.buttonSecondary}>
+              {chordOpen ? "收起动画" : "看动画（弦图）"}
+            </button>
+            <span style={styles.muted}>本地调好的那版，边看边讲</span>
+          </>
+        ) : (
+          <>
+            {/* 次级主按钮：一眼能看见，但不跟「导出 PDF」抢主操作 */}
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                if (animation !== null) {
+                  setOpen(!open);
+                  return;
+                }
+                void load(false);
+              }}
+              style={{ ...styles.buttonSecondary, ...(busy ? styles.disabled : null) }}
+            >
+              {busy ? `正在生成动画…已等 ${waited} 秒` : open ? "收起动画" : "看动画"}
+            </button>
+            {!busy && open && animation !== null && (
+              <button type="button" disabled={busy} onClick={() => void load(true)} style={styles.ghost}>
+                重新生成
+              </button>
+            )}
+            {!busy && (animation === null || !open) && (
+              <span style={styles.muted}>12–20 秒生成，边看边讲</span>
+            )}
+            {error !== null && <span style={styles.errorText}>{error}</span>}
+          </>
         )}
-        {!hasChord && open && animation !== null && (
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => void load(true)}
-            style={{ ...styles.ghost, fontSize: 13 }}
-          >
-            重新生成
-          </button>
-        )}
-        {error !== null && <span style={{ color: "#b3261e", fontSize: 13 }}>{error}</span>}
       </div>
-
-      {hasChord && (
-        <>
-          <button
-            type="button"
-            onClick={() => setChordOpen((value) => !value)}
-            style={styles.button}
-          >
-            {chordOpen ? "收起动画" : "看动画（弦图）"}
-          </button>
-          <span style={{ color: "#5d7285", fontSize: 13, marginLeft: 8 }}>本地调好的那版，边看边讲</span>
-        </>
-      )}
 
       {chordOpen && (
         <iframe
           src={`/api/batches/${batchId}/animations/${index}/view?embed=1`}
           title={`第 ${index + 1} 题弦图动画`}
-          style={{ width: "100%", height: chordHeight, border: "1px solid #cfe0ef", borderRadius: 14, marginTop: 10 }}
+          style={{ ...styles.animFrame, height: chordHeight }}
           sandbox="allow-scripts"
         />
       )}
@@ -330,9 +265,6 @@ function AnimSection({
     </div>
   );
 }
-
-const sectionStyle = { marginTop: 10 } as const;
-const labelStyle = { fontWeight: 600, marginRight: 6 } as const;
 
 export default function AnswersPage({ params }: { params: { id: string } }) {
   const [batch, setBatch] = useState<Batch | null>(null);
@@ -370,87 +302,77 @@ export default function AnswersPage({ params }: { params: { id: string } }) {
 
   return (
     <main style={styles.page}>
-      <Link href={`/batches/${params.id}`} style={{ ...styles.muted, textDecoration: "none" }}>
-        ← 返回批次
-      </Link>
-
-      <h1 style={{ ...styles.h1, marginTop: 12 }}>答案与讲解</h1>
-      <p style={{ display: "flex", gap: 10, flexWrap: "wrap", margin: "0 0 16px" }}>
-        <Link href={`/batches/${params.id}/answers/print`} style={styles.button}>
-          导出讲解 PDF
+      <p style={styles.backRow}>
+        <Link href={`/batches/${params.id}`} style={styles.ghost}>
+          ← 返回批次
         </Link>
       </p>
 
-      <style dangerouslySetInnerHTML={{ __html: FIGURE_CSS }} />
+      <h1 style={styles.h1}>答案与讲解</h1>
+      <div style={styles.statusRow}>
+        <span style={statusBadge(batch.status)}>{statusLabel(batch.status)}</span>
+        <span style={styles.muted}>{batch.wrong.length} 道错题</span>
+      </div>
 
-      <p style={styles.lead}>
-        {batch.wrong.length} 道错题
-        <span style={{ color: statusColor[batch.status] ?? "#666" }}>
-          {" · "}
-          {statusText[batch.status] ?? batch.status}
-        </span>
-        {" · 仅供家长查看，打印的卷子不含答案"}
-      </p>
+      <Link href={`/batches/${params.id}/answers/print`} style={{ ...styles.button, width: "100%" }}>
+        导出讲解 PDF
+      </Link>
+      <p style={styles.hintBlock}>仅供家长查看，打印的复刻卷不含答案。</p>
+
+      <style dangerouslySetInnerHTML={{ __html: FIGURE_CSS }} />
 
       {batch.wrong.map((question, index) => {
         const explanation = batch.explanations?.[index] ?? null;
         return (
-          <details key={`${question.originalNo}-${index}`} style={{ ...styles.card, paddingTop: 12 }}>
-            <summary style={{ cursor: "pointer", fontWeight: 600, fontSize: 16, lineHeight: 1.7 }}>
-              {index + 1}. {question.originalNo} · {question.stem}
+          <details key={`${question.originalNo}-${index}`} style={styles.card}>
+            <summary style={styles.summary}>
+              <span style={styles.summaryMeta}>
+                第 {index + 1} 题 · 原题号 {question.originalNo}
+              </span>
+              <span style={styles.summaryStem}>{question.stem}</span>
             </summary>
 
-            {(question.figures ?? []).length > 0 && (
-              <div style={{ marginTop: 10 }}>
-                {(question.figures ?? []).map((figure, figureIndex) => (
-                  <div
-                    key={figureIndex}
-                    style={{ marginTop: figureIndex === 0 ? 0 : 8 }}
-                    dangerouslySetInnerHTML={{ __html: renderFigure(figure) }}
-                  />
-                ))}
-              </div>
-            )}
+            <div style={styles.answerBody}>
+              {(question.figures ?? []).length > 0 && (
+                <div style={styles.figureBlock}>
+                  {(question.figures ?? []).map((figure, figureIndex) => (
+                    <div key={figureIndex} dangerouslySetInnerHTML={{ __html: renderFigure(figure) }} />
+                  ))}
+                </div>
+              )}
 
-            <p style={{ ...styles.muted, marginTop: 8 }}>
-              正确答案：{question.solverAnswer ?? "—"}　学生答案：{question.studentAnswer ?? "—"}
-            </p>
+              <p style={styles.answerLine}>
+                正确答案：{question.solverAnswer ?? "—"}　学生答案：{question.studentAnswer ?? "—"}
+              </p>
 
-            {explanation === null ? (
-              <p style={{ color: "#b3261e" }}>这道题的讲解没有生成成功，可以重新跑这个批次。</p>
-            ) : (
-              <div style={{ lineHeight: 1.8 }}>
-                <div style={sectionStyle}>
-                  <span style={labelStyle}>解法</span>
-                  <ol style={{ margin: "4px 0 0 18px", padding: 0 }}>
+              {explanation === null ? (
+                <p style={styles.errorBlock}>这道题的讲解没有生成成功，可以重新跑这个批次。</p>
+              ) : (
+                <>
+                  <p style={styles.explainLabelFirst}>解法</p>
+                  <ol style={styles.explainList}>
                     {explanation.steps.map((step, i) => (
                       <li key={i}>{step}</li>
                     ))}
                   </ol>
-                </div>
-                <div style={sectionStyle}>
-                  <span style={labelStyle}>题目分析</span>
-                  {explanation.analysis}
-                </div>
-                <div style={sectionStyle}>
-                  <span style={labelStyle}>失分原因</span>
-                  {explanation.lostPoints}
-                </div>
-                <div style={sectionStyle}>
-                  <span style={labelStyle}>怎么跟孩子讲</span>
-                  {explanation.teaching}
-                </div>
-              </div>
-            )}
+                  <p style={styles.explainLabel}>题目分析</p>
+                  <p style={styles.explainText}>{explanation.analysis}</p>
+                  <p style={styles.explainLabel}>失分原因</p>
+                  <p style={styles.explainText}>{explanation.lostPoints}</p>
+                  <p style={styles.explainLabel}>怎么跟孩子讲</p>
+                  <p style={styles.explainText}>{explanation.teaching}</p>
+                </>
+              )}
 
-            <AnimSection
-              batchId={params.id}
-              index={index}
-              figures={question.figures ?? []}
-              cached={batch.animations?.[index] ?? null}
-            />
+              <AnimSection
+                batchId={params.id}
+                index={index}
+                figures={question.figures ?? []}
+                cached={batch.animations?.[index] ?? null}
+              />
 
-            <ChatBox batchId={params.id} index={index} />
+              <ChatBox batchId={params.id} index={index} />
+            </div>
           </details>
         );
       })}

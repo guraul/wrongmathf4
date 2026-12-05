@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 
-import { styles } from "../../../../../lib/ui";
+import { styles, tokens } from "../../../../../lib/ui";
 
 interface Explanation {
   steps: string[];
@@ -130,7 +130,7 @@ export default function PrintAnswersPage({ params }: { params: { id: string } })
           margin: 0 auto;
           padding: 32px 28px 80px;
           line-height: 1.85;
-          color: #111;
+          color: ${tokens.color.text};
           font-family: "Songti SC", "SimSun", "Noto Serif CJK SC", serif;
         }
         .print-sheet .toolbar {
@@ -142,7 +142,7 @@ export default function PrintAnswersPage({ params }: { params: { id: string } })
         .print-sheet .question {
           break-inside: avoid;
           page-break-inside: avoid;
-          border-bottom: 1px solid #e8e8e4;
+          border-bottom: 1px solid ${tokens.color.divider};
           padding: 14px 0 18px;
         }
         .print-sheet .question:last-child {
@@ -159,7 +159,7 @@ export default function PrintAnswersPage({ params }: { params: { id: string } })
         .print-sheet .answers {
           margin: 0 0 10px;
           font-size: 14px;
-          color: #444;
+          color: ${tokens.color.textSecondary};
         }
         .print-sheet .gap {
           display: inline-block;
@@ -169,7 +169,7 @@ export default function PrintAnswersPage({ params }: { params: { id: string } })
           display: inline-block;
           font-weight: 700;
           margin-right: 6px;
-          color: #b3261e;
+          color: ${tokens.color.danger};
         }
         .print-sheet .steps {
           margin: 2px 0 10px 20px;
@@ -183,7 +183,7 @@ export default function PrintAnswersPage({ params }: { params: { id: string } })
           text-align: justify;
         }
         .print-sheet .missing {
-          color: #b3261e;
+          color: ${tokens.color.danger};
         }
 
         @page {

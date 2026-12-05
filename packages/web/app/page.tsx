@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 
-import { statusColor, statusText, styles } from "../lib/ui";
+import { statusBadge, statusLabel, styles, tokens } from "../lib/ui";
 
 interface PageRecord {
   name: string;
@@ -19,10 +19,20 @@ interface BatchSummary {
   wrong: unknown[];
 }
 
+/** 手机上看得清又不占地方的时间：12/5 10:52 */
+function shortTime(iso: string): string {
+  const time = new Date(iso);
+  if (Number.isNaN(time.getTime())) return "时间未知";
+  return time.toLocaleString("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
+}
+
 export default function Home() {
   const [batches, setBatches] = useState<BatchSummary[]>([]);
   const [uploading, setUploading] = useState(false);
   const [message, setMessage] = useState("");
+  /** 提示分两档：错误红字、成功/信息用淡蓝，家长一眼能分清 */
+  const [messageTone, setMessageTone] = useState<"info" | "error">("info");
+  const [fileCount, setFileCount] = useState(0);
 
   const refresh = useCallback(async () => {
     const res = await fetch("/api/batches", { cache: "no-store" });
@@ -47,6 +57,7 @@ export default function Home() {
     const input = event.currentTarget.elements.namedItem("images") as HTMLInputElement | null;
     const files = input?.files;
     if (!files || files.length === 0) {
+      setMessageTone("error");
       setMessage("先选几张卷子照片");
       return;
     }
@@ -62,9 +73,11 @@ export default function Home() {
       const res = await fetch("/api/batches", { method: "POST", body: form });
       const data = (await res.json()) as { id?: string; error?: string };
       if (!res.ok) throw new Error(data.error ?? `上传失败 HTTP ${res.status}`);
+      setMessageTone("info");
       setMessage(`已提交，批次 ${data.id}。一页大约 5–9 分钟，可以先去做别的。`);
       await refresh();
     } catch (error) {
+      setMessageTone("error");
       setMessage(error instanceof Error ? error.message : String(error));
     } finally {
       setUploading(false);
@@ -73,63 +86,106 @@ export default function Home() {
 
   return (
     <main style={styles.page}>
-      <h1 style={styles.h1}>WrongMath</h1>
-      <p style={styles.lead}>上传作业照片，自动挑出老师打了叉的题，生成可打印的重做卷。</p>
+      <p style={styles.brand}>WrongMath</p>
+      <h1 style={styles.h1}>上传卷子，生成重做卷</h1>
+      <p style={styles.lead}>上传作业照片，自动挑出老师打了叉的题，整理成可打印、可重做的卷子。</p>
 
-      <form onSubmit={upload} style={{ ...styles.card, ...styles.row }}>
-        <fieldset style={{ border: "none", margin: 0, padding: 0, display: "flex", gap: 16, width: "100%" }}>
-          <legend style={{ ...styles.muted, width: "100%", marginBottom: 6 }}>卷子类型</legend>
-          <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 14 }}>
-            <input
-              type="radio"
-              name="mode"
-              value="graded"
-              checked={mode === "graded"}
-              onChange={() => setMode("graded")}
-            />
-            老师已批改（找红叉错题）
-          </label>
-          <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 14 }}>
-            <input
-              type="radio"
-              name="mode"
-              value="ungraded"
-              checked={mode === "ungraded"}
-              onChange={() => setMode("ungraded")}
-            />
-            未批改（系统先批改再找错题）
-          </label>
+      <form
+        onSubmit={upload}
+        style={{ ...styles.card, display: "flex", flexDirection: "column", gap: tokens.space[5] }}
+      >
+        <fieldset style={styles.fieldset}>
+          <legend style={styles.fieldLabel}>卷子类型</legend>
+          <div style={{ display: "flex", flexDirection: "column", gap: tokens.space[2] }}>
+            <label style={{ ...styles.option, ...(mode === "graded" ? styles.optionActive : null) }}>
+              <input
+                type="radio"
+                name="mode"
+                value="graded"
+                checked={mode === "graded"}
+                onChange={() => setMode("graded")}
+                style={styles.radio}
+              />
+              <span>
+                <span style={styles.optionTitle}>老师已批改</span>
+                <span style={styles.optionHint}>找红叉错题，适合老师已经判过的卷子</span>
+              </span>
+            </label>
+            <label style={{ ...styles.option, ...(mode === "ungraded" ? styles.optionActive : null) }}>
+              <input
+                type="radio"
+                name="mode"
+                value="ungraded"
+                checked={mode === "ungraded"}
+                onChange={() => setMode("ungraded")}
+                style={styles.radio}
+              />
+              <span>
+                <span style={styles.optionTitle}>未批改</span>
+                <span style={styles.optionHint}>系统先自动批改，再找错题</span>
+              </span>
+            </label>
+          </div>
         </fieldset>
-        <input name="images" type="file" accept="image/*" multiple />
-        <button type="submit" style={styles.button} disabled={uploading}>
-          {uploading ? "上传中…" : "开始处理"}
-        </button>
-        <span style={styles.muted}>一次最多 5 张，同一批生成一份复刻卷</span>
+
+        <div>
+          <p style={styles.fieldLabel}>卷子照片</p>
+          <div style={{ display: "flex", alignItems: "center", gap: tokens.space[3], flexWrap: "wrap" }}>
+            {/* 原生文件框太矮，用 label 做 44px 的点击区，和下面的主按钮同高 */}
+            <label style={{ ...styles.ghost, position: "relative" }}>
+              选择照片
+              <input
+                name="images"
+                type="file"
+                accept="image/*"
+                multiple
+                style={styles.fileInput}
+                onChange={(event) => setFileCount(event.currentTarget.files?.length ?? 0)}
+              />
+            </label>
+            <span style={styles.muted}>{fileCount > 0 ? `已选 ${fileCount} 张` : "还没有选择"}</span>
+          </div>
+          <p style={styles.hintBelow}>一次最多 5 张，同一批生成一份复刻卷</p>
+        </div>
+
+        <div style={{ display: "flex", flexDirection: "column", gap: tokens.space[3] }}>
+          <button
+            type="submit"
+            disabled={uploading}
+            style={{ ...styles.button, ...(uploading ? styles.disabled : null) }}
+          >
+            {uploading ? "上传中…" : "开始处理"}
+          </button>
+          {message !== "" && (
+            <p style={messageTone === "error" ? styles.errorText : styles.notice}>{message}</p>
+          )}
+        </div>
       </form>
 
-      {message !== "" && <p style={{ ...styles.muted, marginBottom: 20 }}>{message}</p>}
+      <h2 style={styles.h2}>历史批次</h2>
 
-      <h2 style={{ fontSize: 17, margin: "28px 0 12px" }}>历史批次</h2>
-
-      {batches.length === 0 && <p style={styles.muted}>还没有批次。</p>}
+      {batches.length === 0 && <p style={styles.muted}>还没有批次，上面选好照片就能开始。</p>}
 
       {batches.map((batch) => (
-        <div key={batch.id} style={styles.card}>
-          <div style={{ ...styles.row, justifyContent: "space-between" }}>
+        <Link key={batch.id} href={`/batches/${batch.id}`} style={styles.cardLink}>
+          <div
+            style={{
+              display: "flex",
+              alignItems: "flex-start",
+              justifyContent: "space-between",
+              gap: tokens.space[3],
+            }}
+          >
             <div>
-              <Link href={`/batches/${batch.id}`} style={{ color: "#111", fontWeight: 600 }}>
-                {batch.id}
-              </Link>
-              <div style={{ ...styles.muted, marginTop: 4 }}>
-                {batch.pages.length} 页 · {batch.wrong.length} 道错题 ·{" "}
-                {new Date(batch.createdAt).toLocaleString("zh-CN")}
+              <div style={styles.cardTitle}>{batch.id}</div>
+              <div style={styles.cardMeta}>
+                {batch.pages.length} 页 · {batch.wrong.length} 道错题
               </div>
+              <div style={styles.cardTime}>{shortTime(batch.createdAt)}</div>
             </div>
-            <span style={{ color: statusColor[batch.status] ?? "#666", fontWeight: 600 }}>
-              {statusText[batch.status] ?? batch.status}
-            </span>
+            <span style={statusBadge(batch.status)}>{statusLabel(batch.status)}</span>
           </div>
-        </div>
+        </Link>
       ))}
     </main>
   );

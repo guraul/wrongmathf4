@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 
 import { renderChordAnimation } from "@wrongmath/core";
 
+import { tokens } from "../../../../../../../lib/ui";
 import { getBatch } from "../../../../../../../lib/store";
 
 export const runtime = "nodejs";
@@ -46,8 +47,8 @@ export async function GET(_request: Request, { params }: { params: { id: string;
     // 参数不支持（如边长不是整数）时给一页可读提示，别让 iframe 里显示裸 JSON
     const message = (error as Error).message;
     const html = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>这道题暂时没有弦图动画</title>
-<style>body{margin:0;padding:28px;font-family:"PingFang SC",system-ui,sans-serif;color:#1b2a3a;background:#f4f9fe}
-h1{font-size:17px;margin:0 0 8px}p{margin:0;color:#5d7285;font-size:14px;line-height:1.7}</style></head>
+<style>body{margin:0;padding:28px;font-family:${tokens.font.family.sans};color:${tokens.color.text};background:${tokens.color.infoSoft}}
+h1{font-size:17px;margin:0 0 8px}p{margin:0;color:${tokens.color.textSecondary};font-size:14px;line-height:1.7}</style></head>
 <body><h1>这道题的图形参数做不了弦图动画</h1><p>${message.replace(/</g, "&lt;")}</p></body></html>`;
     return new NextResponse(html, {
       headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" },
