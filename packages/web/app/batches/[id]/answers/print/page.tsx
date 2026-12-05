@@ -125,40 +125,41 @@ export default function PrintAnswersPage({ params }: { params: { id: string } })
       })}
 
       <style jsx global>{`
+        /* 纸张排版：字号/行高走 token；左右 28px、底部 80px 是 A4 边距的视觉补偿，属版面数值 */
         .print-sheet {
           max-width: 820px;
           margin: 0 auto;
-          padding: 32px 28px 80px;
-          line-height: 1.85;
+          padding: ${tokens.space[8]}px 28px ${tokens.space[20]}px;
+          line-height: ${tokens.font.lineHeight.relaxed};
           color: ${tokens.color.text};
           font-family: "Songti SC", "SimSun", "Noto Serif CJK SC", serif;
         }
         .print-sheet .toolbar {
           display: flex;
-          gap: 10px;
+          gap: ${tokens.space[3]}px;
           align-items: center;
-          margin-bottom: 18px;
+          margin-bottom: ${tokens.space[4]}px;
         }
         .print-sheet .question {
           break-inside: avoid;
           page-break-inside: avoid;
           border-bottom: 1px solid ${tokens.color.divider};
-          padding: 14px 0 18px;
+          padding: ${tokens.space[3]}px 0 ${tokens.space[4]}px;
         }
         .print-sheet .question:last-child {
           border-bottom: none;
         }
         .print-sheet h2 {
-          font-size: 17px;
-          margin: 0 0 6px;
+          font-size: ${tokens.font.size.lg}px;
+          margin: 0 0 ${tokens.space[2]}px;
         }
         .print-sheet .stem {
           margin: 0 0 8px;
           text-align: justify;
         }
         .print-sheet .answers {
-          margin: 0 0 10px;
-          font-size: 14px;
+          margin: 0 0 ${tokens.space[3]}px;
+          font-size: ${tokens.font.size.base}px;
           color: ${tokens.color.textSecondary};
         }
         .print-sheet .gap {

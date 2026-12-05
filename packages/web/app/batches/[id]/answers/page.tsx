@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { elapsedHint, useElapsed } from "../../../../lib/use-elapsed";
 import { FIGURE_CSS, groupSubQuestions, renderFigure, type Question as CoreQuestion } from "@wrongmath/core";
 import { useCallback, useEffect, useState } from "react";
 
@@ -64,6 +65,7 @@ function ChatBox({ batchId, index }: { batchId: string; index: number }) {
   const [messages, setMessages] = useState<Array<{ role: "user" | "assistant"; content: string }>>([]);
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
+  const busySeconds = useElapsed(busy);
 
   async function send() {
     const text = input.trim();
@@ -113,7 +115,7 @@ function ChatBox({ batchId, index }: { batchId: string; index: number }) {
             <div aria-hidden style={styles.avatar}>
               师
             </div>
-            <span style={styles.muted}>老师正在想…</span>
+            <span style={styles.muted}>老师正在想…{elapsedHint(busySeconds)}</span>
           </div>
         )}
       </div>
