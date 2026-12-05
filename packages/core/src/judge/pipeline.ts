@@ -12,6 +12,8 @@ export interface BuildInput {
   solver: Map<string, string>;
   /** 答案比对：缺省数学规则，按学科接入时由调用方注入 profile.compareAnswers */
   compare?: (student: string | null, solver: string | null) => CompareResult;
+  /** 主观题说明文案（学科口径不同） */
+  subjectiveReason?: string;
   /** 红笔掩膜聚出来的簇数 */
   foundClusters: number;
   /** 框里真的压着红笔的标记数（0 = 红笔机制不可信，如黑笔批改） */
@@ -30,12 +32,14 @@ function toQuestion(
   solverAnswer: string | null,
   canPromoteBySolver: boolean,
   compare?: (student: string | null, solver: string | null) => CompareResult,
+  subjectiveReason?: string,
 ): Question {
   // 正常情况下投票后已经没有 unread；真漏到这一步就按"没批到"处理，但不假装读过
   const mark: TeacherMark = q.teacherMark === "unread" ? "none" : q.teacherMark;
 
   const judged = decide({
     compare,
+    subjectiveReason,
     teacherMark: mark,
     studentAnswer: q.studentAnswer,
     subjective: q.subjective,
@@ -91,7 +95,7 @@ export function buildQuestions(input: BuildInput): BuildResult {
       (claimedMarks > 0 &&
         ((input.redVerifiedMarks ?? 0) > 0 ||
           (input.foundClusters > 0 && input.foundClusters >= claimedMarks)));
-    const built = toQuestion(q, i + 1, solverAnswer, canPromoteBySolver, input.compare);
+    const built = toQuestion(q, i + 1, solverAnswer, canPromoteBySolver, input.compare, input.subjectiveReason);
 
     if (built.verdict === "unknown") return built;
 

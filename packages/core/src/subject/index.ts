@@ -1,10 +1,11 @@
+import { englishProfile } from "./english.js";
 import { mathProfile } from "./math.js";
 
 import { SUBJECTS } from "./types.js";
 import type { SubjectId, SubjectProfile } from "./types.js";
 
 export * from "./types.js";
-export { mathProfile };
+export { englishProfile, mathProfile };
 
 /**
  * 学科注册表。
@@ -14,6 +15,7 @@ export { mathProfile };
  */
 const PROFILES: Partial<Record<SubjectId, SubjectProfile>> = {
   math: mathProfile,
+  english: englishProfile,
 };
 
 /** 是否是合法学科 id（english 也合法，只是可能还没注册配置） */

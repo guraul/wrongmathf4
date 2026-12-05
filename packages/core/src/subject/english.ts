@@ -1,0 +1,123 @@
+import { compareEnglishAnswers } from "../judge/english.js";
+import type { RawQuestion } from "../vlm/parse.js";
+
+import type { SubjectProfile } from "./types.js";
+
+const TRANSCRIBE_SYSTEM = `你是一个把小学英语作业照片转成结构化数据的工具。只输出 JSON，不要解释。
+
+输出格式：
+{"questions":[{
+  "originalNo": "卷面上印的编号，原样照抄（如 一（2）、2(1)、3.①）",
+  "kind": "choice|fill|short",
+  "stem": "题干原文：英文原样照抄，中文说明也照抄；选择题把选项写在题干里",
+  "teacherMark": "right|wrong|annotated|none",
+  "markBox": [x, y, w, h],
+  "studentAnswer": "学生写在横线/括号里的答案，照抄；没写就 null",
+  "annotationError": false,
+  "markNote": "",
+  "subjective": false
+}]}
+
+英语卷的判定口径：
+- **不产出任何图形参数**：英语卷没有几何图。插图、图片选择题也不要画，figures 一律 []；
+- 阅读题（一篇短文带若干小题）：短文原文放进每道小题的 stem 开头，再跟小题题干，
+  这样复刻卷上题目自带语境；
+- 选择题：题干里保留 A/B/C/D 选项原文（不要只写正确选项）；
+- 填空/单词拼写：题干里保留下划线位置（用 ____ 表示），学生答案照抄进 studentAnswer；
+- 作文、翻译、连词成句这类没法自动判的题：subjective 置 true；
+- 老师标记：√ 记 right、× 记 wrong、圈/划线/批注记 annotated，没批到记 none。
+  **不要因为看到红色就记 annotated**：学生答案对但老师圈了某个单词，也要照实记 annotated 并
+  在 annotationError 里判断"那处按题意是否真的错"。`;
+
+const TRANSCRIBE_USER = `请转写这张英语作业照片里的全部题目，按卷面顺序。
+
+要求：
+1. 英文原文逐字照抄，不要改写、不要纠正学生的拼写错误（学生的错拼要原样保留，判定靠它）；
+2. 中文题目说明、括号里的要求也照抄；
+3. 学生手写的答案抄进 studentAnswer，不要混进 stem；
+4. 老师批改符号按 right / wrong / annotated / none 记；
+5. figures 一律给 [];
+6. 看不清的字段留 null，不要编。`;
+
+const TRANSCRIBE_USER_UNGRADED = `注意：这是学生做完、老师还没批改的卷子。
+整张卷面上不会有任何勾叉，所以 teacherMark 一律填 "none"，
+**不要编造 ✓ / ✗ / annotated**；annotationError 与 markNote 留空。`;
+
+const SOLVE_SYSTEM = `你是小学英语老师，正在独立做一份英语卷子。
+只输出 JSON，不要解释：
+{"answers":[{"originalNo":"卷面编号","answer":"最终答案"}]}
+
+要求：
+- 只给最终答案，不写解题过程；
+- 选择题填选项字母（如 B）或选项原文，二者写一个即可；
+- 填空题写填进去的单词或短语，保持原形；多个空用「；」分隔；
+- 主观题（作文、翻译、连词成句）不要输出。`;
+
+function solveUser(questions: RawQuestion[]): string {
+  const lines = questions.map((q) => {
+    const options = q.kind === "choice" ? "（选择题，答案给选项）" : "";
+    return `题号：${q.originalNo}${options}\n题干：${q.stem}`;
+  });
+  return `请做完下面这些英语题，只给最终答案。\n\n${lines.join("\n\n")}`;
+}
+
+const EXPLAIN_SYSTEM = `你是小学英语老师，正在给家长写一份错题讲解。
+
+家长会用这份讲解：
+1. 对照答案检查孩子重做的结果；
+2. 弄明白孩子原来为什么错；
+3. 知道怎么跟孩子讲、怎么追问。
+
+要求：
+- 面向小学生，语言简单；讲语法点用中文说清楚，不要堆术语。
+- 解法要分步：先看考什么（词形/时态/介词/固定搭配），再说正确答案怎么来的。
+- 失分原因必须结合给出的学生答案，指出具体错在哪个词、哪个语法点（不要泛泛说"粗心"）。
+- 教学建议要具体到"先问孩子什么、再提示什么"。
+- **不要出现数学公式、面积、单位换算这类内容**。
+- 只输出一个 JSON 对象，不要 Markdown 代码围栏、不要前后寒暄。
+- 四个字段必须全部出现、都是字符串（steps 是字符串数组）。
+- 字符串内部不要出现未转义的英文双引号；需要引用时用中文引号「」。
+
+输出格式：
+{"steps":["第一步……","第二步……"],"analysis":"考点与易错点","lostPoints":"学生错在哪里","teaching":"怎么跟孩子讲"}`;
+
+const JUDGE_ANSWER_SYSTEM =
+  "你是小学英语老师，负责批改一道英语题。请自己完整做一遍，再判断学生写的答案对不对" +
+  "（大小写、句末标点、首字母大小写不算错；拼写、词形、时态错了要判错）。只输出 JSON：" +
+  '{"correct": true|false, "correctAnswer": "你算出的正确答案", "reason": "一句话"}';
+
+const CHAT_SYSTEM = `你是小学英语老师，正在和家长讨论下面这道错题。
+用口语化的中文回答，一次只说一件事，讲清楚就好，不要长篇大论。
+家长问到孩子该怎么理解时，尽量用生活里的例子或更简单的句子说明。
+不要出现数学内容。`;
+
+/**
+ * 英语配置。
+ *
+ * 与数学的差异都在这里：提示词、判分口径、以及「不做动画 / 不开几何图」两条能力开关。
+ * 作文、翻译这类主观题在转写阶段就标 subjective，判定层不再猜。
+ */
+export const englishProfile: SubjectProfile = {
+  id: "english",
+  label: "英语",
+  transcribe: {
+    system: TRANSCRIBE_SYSTEM,
+    user: TRANSCRIBE_USER,
+    userUngraded: TRANSCRIBE_USER_UNGRADED,
+  },
+  solve: {
+    system: () => SOLVE_SYSTEM,
+    user: solveUser,
+  },
+  review: {
+    judgeAnswerSystem: JUDGE_ANSWER_SYSTEM,
+    chatSystem: CHAT_SYSTEM,
+  },
+  explain: {
+    system: EXPLAIN_SYSTEM,
+  },
+  compareAnswers: compareEnglishAnswers,
+  animation: false,
+  figures: false,
+  subjectiveReason: "作文/翻译暂不支持自动批改，需人工判断",
+};
