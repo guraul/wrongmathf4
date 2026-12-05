@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 
-import { statusColor, statusText, styles } from "../../../lib/ui";
+import { statusBadge, statusColor, statusLabel, styles, tokens } from "../../../lib/ui";
 
 interface Question {
   originalNo: string;
@@ -27,6 +27,7 @@ interface Batch {
 export default function BatchPage({ params }: { params: { id: string } }) {
   const router = useRouter();
   const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
   const [batch, setBatch] = useState<Batch | null>(null);
   const [missing, setMissing] = useState(false);
 
@@ -48,6 +49,7 @@ export default function BatchPage({ params }: { params: { id: string } }) {
     if (!ok) return;
 
     setDeleting(true);
+    setDeleteError("");
     try {
       const res = await fetch(`/api/batches/${params.id}`, { method: "DELETE" });
       if (!res.ok) {
@@ -57,7 +59,8 @@ export default function BatchPage({ params }: { params: { id: string } }) {
       }
       router.push("/");
     } catch (error) {
-      window.alert(`删除失败：${(error as Error).message}`);
+      // 手机上一屏就能看到错误，不弹 alert 打断
+      setDeleteError(`删除失败：${(error as Error).message}`);
       setDeleting(false);
     }
   }, [params.id, router]);
@@ -73,10 +76,12 @@ export default function BatchPage({ params }: { params: { id: string } }) {
   if (missing) {
     return (
       <main style={styles.page}>
-        <p>批次 {params.id} 不存在。</p>
-        <Link href="/" style={styles.ghost}>
-          返回
-        </Link>
+        <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: tokens.space[4] }}>
+          <p style={styles.muted}>批次 {params.id} 不存在。</p>
+          <Link href="/" style={styles.ghost}>
+            返回
+          </Link>
+        </div>
       </main>
     );
   }
@@ -90,30 +95,41 @@ export default function BatchPage({ params }: { params: { id: string } }) {
   }
 
   const running = batch.status === "queued" || batch.status === "processing";
+  /** 已处理 = 跑完的页（成功或失败）；进度条只做确定进度 */
+  const processed = batch.pages.filter((page) => page.status === "done" || page.status === "failed").length;
+  const percent = batch.pages.length === 0 ? 0 : Math.round((processed / batch.pages.length) * 100);
 
   return (
     <main style={styles.page}>
-      <Link href="/" style={{ ...styles.muted, textDecoration: "none" }}>
-        ← 返回
-      </Link>
-
-      <h1 style={{ ...styles.h1, marginTop: 12 }}>{batch.id}</h1>
-      <p style={styles.lead}>
-        <span style={{ color: statusColor[batch.status] ?? "#666", fontWeight: 600 }}>
-          {statusText[batch.status] ?? batch.status}
-        </span>
-        {" · "}
-        {batch.pages.length} 页 · {batch.wrong.length} 道错题
-        {batch.mode === "ungraded" ? " · 未批改卷（系统自动批改）" : ""}
-        {running && " · 处理中，可关闭页面，稍后回来"}
+      <p style={styles.backRow}>
+        <Link href="/" style={styles.ghost}>
+          ← 返回
+        </Link>
       </p>
+
+      <h1 style={styles.h1}>{batch.id}</h1>
+      <div style={styles.statusRow}>
+        <span style={statusBadge(batch.status)}>{statusLabel(batch.status)}</span>
+        <span style={styles.muted}>
+          {batch.pages.length} 页 · {batch.wrong.length} 道错题
+          {batch.mode === "ungraded" ? " · 未批改卷（系统自动批改）" : ""}
+        </span>
+      </div>
+
+      {running && <p style={styles.noticeBlock}>正在处理，可以关掉页面，稍后回来。</p>}
+
+      {batch.error !== undefined && <p style={styles.errorBlock}>失败原因：{batch.error}</p>}
 
       {batch.status === "done" && (
         <>
-          <p style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-            <a href={`/api/batches/${batch.id}/pdf`} style={styles.button}>
-              下载 PDF（可打印）
-            </a>
+          <a href={`/api/batches/${batch.id}/pdf`} style={{ ...styles.button, width: "100%" }}>
+            下载 PDF（可打印）
+          </a>
+
+          <div style={styles.actionRow}>
+            <Link href={`/batches/${batch.id}/answers`} style={styles.ghost}>
+              查看答案与讲解
+            </Link>
             <a
               href={`/api/batches/${batch.id}/download?inline=1`}
               target="_blank"
@@ -122,13 +138,10 @@ export default function BatchPage({ params }: { params: { id: string } }) {
             >
               网页预览
             </a>
-            <Link href={`/batches/${batch.id}/answers`} style={styles.ghost}>
-              查看答案与讲解
-            </Link>
             <a href={`/api/batches/${batch.id}/download`} style={styles.ghost}>
               下载（HTML）
             </a>
-          </p>
+          </div>
 
           {/* 浏览器里直接看卷子，手机上也不用先下载再找文件 */}
           <div style={styles.previewFrame}>
@@ -137,72 +150,101 @@ export default function BatchPage({ params }: { params: { id: string } }) {
               // 卷子没有脚本，纯展示：加 sandbox 做纵深防御，避免同源 iframe 被意外利用
               sandbox=""
               src={`/api/batches/${batch.id}/download?inline=1&embed=1`}
-              style={{ width: "100%", height: "60vh", border: "none", background: "#fff" }}
+              style={styles.previewIframe}
             />
           </div>
         </>
       )}
 
-      <p style={{ marginTop: 28 }}>
-        <button
-          type="button"
-          onClick={() => void remove()}
-          disabled={deleting || running}
-          style={{
-            ...styles.ghost,
-            borderColor: running ? "#e6e6e3" : "#e5c3c0",
-            color: running ? "#aab4bf" : "#b3261e",
-            cursor: running ? "not-allowed" : "pointer",
-          }}
-        >
-          {deleting ? "删除中…" : "删除这个批次"}
-        </button>
-        <span style={{ ...styles.muted, marginLeft: 10 }}>
-          {running ? "处理中，跑完才能删" : "会连原图、复刻卷、讲解一起删除"}
-        </span>
-      </p>
-
-      {batch.error !== undefined && (
-        <p style={{ color: "#b3261e", marginBottom: 16 }}>失败原因：{batch.error}</p>
-      )}
-
-      <h2 style={{ fontSize: 16, margin: "24px 0 10px" }}>逐页进度</h2>
+      <h2 style={styles.h2}>逐页进度</h2>
       <div style={styles.card}>
-        {batch.pages.map((page, index) => (
-          <div key={`${page.name}-${index}`} style={{ ...styles.row, justifyContent: "space-between" }}>
-            <span>
-              {index + 1}. {page.name}
-            </span>
-            <span style={{ ...styles.muted, color: statusColor[page.status] ?? "#666" }}>
-              {statusText[page.status] ?? page.status}
-              {page.status === "done" && ` · ${page.questions} 题 · ${page.wrong} 道错题`}
-              {page.error !== undefined && ` · ${page.error}`}
-            </span>
-          </div>
-        ))}
+        {batch.pages.length === 0 ? (
+          <p style={styles.muted}>还没有页面。</p>
+        ) : (
+          <>
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: tokens.space[3],
+              }}
+            >
+              <span style={styles.progressTitle}>
+                已处理 {processed} / {batch.pages.length} 页
+              </span>
+              <span style={styles.muted}>{percent}%</span>
+            </div>
+            <div style={styles.progressTrack}>
+              <div style={{ ...styles.progressFill, width: `${percent}%` }} />
+            </div>
+
+            {batch.pages.map((page, index) => (
+              <div
+                key={`${page.name}-${index}`}
+                style={{ ...styles.listItem, ...(index === batch.pages.length - 1 ? styles.listItemLast : null) }}
+              >
+                <div style={{ display: "flex", alignItems: "center", gap: tokens.space[2] }}>
+                  <span
+                    style={{ ...styles.dot, background: statusColor[page.status] ?? tokens.color.textMuted }}
+                  />
+                  <span style={styles.listName}>
+                    {index + 1}. {page.name}
+                  </span>
+                </div>
+                <div style={{ ...styles.listMeta, color: statusColor[page.status] ?? tokens.color.textMuted }}>
+                  {statusLabel(page.status)}
+                  {page.status === "done" && ` · ${page.questions} 题 · ${page.wrong} 道错题`}
+                  {page.error !== undefined && ` · ${page.error}`}
+                </div>
+              </div>
+            ))}
+          </>
+        )}
       </div>
 
       {batch.wrong.length > 0 && (
         <>
-          <h2 style={{ fontSize: 16, margin: "24px 0 10px" }}>错题清单</h2>
+          <h2 style={styles.h2}>错题清单</h2>
           <div style={styles.card}>
             {batch.wrong.map((q, index) => (
-              <div key={`${q.originalNo}-${index}`} style={{ marginBottom: 12 }}>
-                <div style={{ fontWeight: 600 }}>
-                  {q.originalNo}
-                  <span style={{ ...styles.muted, fontWeight: 400, marginLeft: 8 }}>
+              <div
+                key={`${q.originalNo}-${index}`}
+                style={{ ...styles.listItem, ...(index === batch.wrong.length - 1 ? styles.listItemLast : null) }}
+              >
+                <div style={styles.itemTitle}>
+                  <span>{q.originalNo}</span>
+                  <span style={styles.muted}>
                     置信 {q.confidence} · {String(q.evidence.reason ?? "")}
                   </span>
                 </div>
-                <div style={{ ...styles.muted, marginTop: 2 }}>{q.stem}</div>
+                <div style={styles.itemBody}>{q.stem}</div>
               </div>
             ))}
           </div>
         </>
       )}
 
-      <h2 style={{ fontSize: 16, margin: "24px 0 10px" }}>处理日志</h2>
+      <h2 style={styles.h2}>处理日志</h2>
       <div style={styles.log}>{batch.log.join("\n")}</div>
+
+      {/* 危险动作单独放页尾：描边按钮 + 一句后果说明，不跟主操作抢视觉 */}
+      <div style={styles.dangerZone}>
+        <div style={{ display: "flex", alignItems: "center", gap: tokens.space[3], flexWrap: "wrap" }}>
+          <button
+            type="button"
+            onClick={() => void remove()}
+            disabled={deleting || running}
+            style={{ ...styles.danger, ...(deleting || running ? styles.disabled : null) }}
+          >
+            {deleting ? "删除中…" : "删除这个批次"}
+          </button>
+          <span style={styles.muted}>
+            {running ? "处理中，跑完才能删" : "会连原图、复刻卷、讲解一起删除，不能恢复。"}
+          </span>
+        </div>
+        {deleteError !== "" && <p style={styles.errorBlock}>{deleteError}</p>}
+      </div>
     </main>
   );
 }

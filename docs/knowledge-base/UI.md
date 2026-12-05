@@ -1,0 +1,388 @@
+# UI.md — 界面设计规范
+
+> 最后更新: 2026-12-05 | commit: `d435738`
+> 覆盖路径: `packages/web/lib/ui.ts`, `packages/web/app/layout.tsx`, `packages/web/app/page.tsx`, `packages/web/app/batches/**`, `packages/web/app/api/batches/**`
+
+本文是界面样式的**唯一规范**；代码里的唯一真源是 `packages/web/lib/ui.ts` 的 `tokens`。
+页面里出现裸十六进制值或随手写的 px，说明规范漏了一档——先补 token，再用。
+
+## 1. 设计意图
+
+**给下班后在手机上补看孩子作业的家长：安静、可信、不抢眼，界面只负责把「上传 → 等结果 → 打印」这条路铺平。**
+
+由此派生的三条取舍：
+
+- **安静**：没有渐变、没有插画、没有装饰性动画；层级靠边框、留白和字重区分，不靠阴影和彩色。
+- **可信**：状态、错误、"还要等多久"必须一眼看到并且说人话；不确定的地方写清楚，不含糊。
+- **不花哨**：全站只有一个品牌色（墨），彩色只留给状态（成功 / 警告 / 危险 / 信息）。
+
+## 2. 色彩
+
+### 2.1 主色
+
+单一主色「墨」。用近黑而不用纯黑，大块压得住但不像纯黑那么刺眼；纯黑只留给 hover/active。
+
+| token | 值 | 用在哪 |
+|---|---|---|
+| `color.primary` | `#1a1a1a` | 主按钮底色与描边、正文主色、用户对话气泡 |
+| `color.primaryHover` | `#000000` | 主按钮 hover / active（桌面） |
+| `color.primarySoft` | `#f4f4f1` | 次按钮 hover 底、选中态底 |
+| `color.onPrimary` | `#ffffff` | 深色底上的文字 |
+
+### 2.2 中性色阶
+
+暖灰阶（比纯灰偏暖一点点），让白纸感更接近打印纸，不像后台系统。
+
+| token | 值 | 用在哪 |
+|---|---|---|
+| `color.surface` | `#ffffff` | 卡片、输入框、预览框、老师气泡底色 |
+| `color.sunken` | `#fafaf8` | 日志、代码块、禁用态底 |
+| `color.border` | `#e6e6e3` | 卡片 / 预览框 / 气泡描边，播放器外框 |
+| `color.borderStrong` | `#dcdcd8` | 输入框、次按钮描边（要比卡片明显一档） |
+| `color.divider` | `#e8e8e4` | 列表项之间的细线、打印版题目分隔 |
+| `color.text` | `#1a1a1a` | 正文、标题 |
+| `color.textSecondary` | `#66665f` | 页面说明文字（`styles.lead`） |
+| `color.textMuted` | `#8a8a82` | 辅助小字、时间、题号注释（`styles.muted`） |
+| `color.textDisabled` | `#b9b9b2` | 禁用文字（placeholder 颜色的目标值，尚未用 `::placeholder` 落地，见 §11） |
+
+### 2.3 语义色
+
+每个语义色是**三件套**：`fg` 做文字/圆点、`soft` 做极浅底、`border` 做细边。
+状态徽标用同色文字 + 浅底 + 细边，不做实心大色块。
+
+| 语义 | token 前缀 | fg | soft | border | 用在哪 |
+|---|---|---|---|---|---|
+| 成功 | `color.success*` | `#1d7a46` | `#eef6f1` | `#cfe4d8` | 已完成、讲解生成成功 |
+| 警告 | `color.warning*` | `#8a6d3b` | `#fbf6ec` | `#e9dcc3` | 排队中、需要留意但不算错 |
+| 危险 | `color.danger*` | `#b3261e` | `#fdf3f2` | `#e5c3c0` | 失败原因、表单错误、删除按钮、打印版「解法」标签 |
+| 信息 | `color.info*` | `#1b6ac9` | `#eef4fb` | `#c9dcf0` | 处理中、平静的提示；`infoDeep` `#3b67a8` 给「师」头像这类小面积用字 |
+
+处理状态的映射只在 `ui.ts` 里写一次：`statusText`（文案）、`statusColor`（文字/圆点）、`statusTone`（徽标三件套）。
+
+| 状态 | 文案 | 颜色 token | 值 |
+|---|---|---|---|
+| `queued` | 排队中 | `color.warning` | `#8a6d3b` |
+| `processing` | 处理中 | `color.info` | `#1b6ac9` |
+| `done` | 已完成 | `color.success` | `#1d7a46` |
+| `failed` | 失败 | `color.danger` | `#b3261e` |
+
+### 2.4 用色红线
+
+- 彩色只用于状态与错误；**同一屏彩色不超过 3 处**。
+- 大色块只能是主色（按钮）或中性色（卡片/底），语义色不做实心大面积。
+- 红绿不能作为唯一区分，必须同时有文字（色盲友好）。
+- 不新增近似色：要新颜色先看现有 token 有无同义；确定要加，只加一个。
+
+## 3. 字体
+
+### 3.1 字号阶梯
+
+只有 7 档，页面里不许出现这之外的字号。
+
+| token | 值 | 用在哪 |
+|---|---|---|
+| `font.size.xxl` | 26px | 页面标题 `h1`（`styles.h1`）；标题超过 12 个字才考虑降档并允许两行 |
+| `font.size.xl` | 22px | 需要强调的数字/大标题（备用档） |
+| `font.size.lg` | 18px | 区块标题 `h2`（`styles.h2`） |
+| `font.size.md` | 16px | 题目正文、对话气泡、输入框（**手机输入框必须 ≥16px**，否则 iOS 会自动放整页） |
+| `font.size.base` | 14px | 按钮、表单标签 |
+| `font.size.sm` | 13px | 辅助说明（`styles.muted`） |
+| `font.size.xs` | 12px | 日志、徽标，字号下限 |
+
+### 3.2 行高
+
+| token | 值 | 用在哪 |
+|---|---|---|
+| `font.lineHeight.tight` | 1.3 | 标题 |
+| `font.lineHeight.snug` | 1.5 | 按钮、表单、徽标 |
+| `font.lineHeight.normal` | 1.7 | 页面默认正文、日志、用户气泡 |
+| `font.lineHeight.relaxed` | 1.8 | 讲解长文、老师气泡 |
+| `font.lineHeight.loose` | 1.9 | 打印版讲解的目标行高（当前 print 页写死 1.85，未走 token，见 §11） |
+
+### 3.3 字重
+
+| token | 值 | 用在哪 |
+|---|---|---|
+| `font.weight.regular` | 400 | 正文 |
+| `font.weight.medium` | 500 | 次按钮 |
+| `font.weight.semibold` | 600 | 主按钮、标题、状态、徽标 |
+| `font.weight.bold` | 700 | 打印版「解法」标签（纸面需要更重） |
+
+### 3.4 字体族
+
+| token | 值 | 用在哪 |
+|---|---|---|
+| `font.family.sans` | `system-ui, -apple-system, sans-serif` | 所有屏幕界面；不加载 web font（省流量、离线可用、不会有字体跳动） |
+| `font.family.serif` | `"Songti SC", "SimSun", "Noto Serif CJK SC", serif` | 打印版讲解：纸面更像讲义，也省墨 |
+| `font.family.mono` | `ui-monospace, SFMono-Regular, Menlo, monospace` | 处理日志 |
+
+## 4. 间距
+
+阶梯全部是 4 的倍数，键是 4px 的倍数：`space[4]` = 16px。页面里只准取这些值。
+
+| token | 值 | 用在哪 |
+|---|---|---|
+| `space[1]` | 4px | 徽标内 gap、气泡小圆角 |
+| `space[2]` | 8px | 行内 gap、输入框上下内边距、状态点尺寸 |
+| `space[3]` | 12px | 卡片内行间距、列表项间距、日志内边距 |
+| `space[4]` | 16px | 卡片下外边距、次按钮左右内边距 |
+| `space[5]` | 20px | 卡片左右内边距、主按钮左右内边距 |
+| `space[6]` | 24px | 页面左右边距（桌面） |
+| `space[7]` | 28px | 页面说明文字下留白 |
+| `space[8]` | 32px | 区块标题 `h2` 上边距 |
+| `space[10]` | 40px | 页面顶部留白 |
+| `space[12]` | 48px | 大区块之间的空档（备用） |
+| `space[20]` | 80px | 页面底部留白 |
+
+间距铁律：最小一档 `space[1]`（4px）只用于同一信息块内部——徽标内 gap、标题与副标题、列表项内行距；跨信息块至少 12px。可点控件的横向内边距：主 / 次级主按钮 20，次 / 危险按钮 16，输入框 12。
+
+## 5. 圆角
+
+三档 + 胶囊：
+
+| token | 值 | 用在哪 |
+|---|---|---|
+| `radius.sm` | 8px | 按钮、输入框、日志、徽标 |
+| `radius.md` | 12px | 卡片、预览框（容器要比控件圆一档，看起来更"软"） |
+| `radius.lg` | 16px | 对话气泡、内嵌动画框 |
+| `radius.pill` | 999px | 胶囊形控件（如搜索/追问输入框想做成胶囊时） |
+
+## 6. 阴影
+
+只有两档，能不用就不用：卡片和日志一律无阴影，层级靠边框和留白。
+
+| token | 值 | 用在哪 |
+|---|---|---|
+| `shadow.sm` | `0 1px 2px rgba(26, 26, 22, 0.04)` | 老师对话气泡（贴着白底，需要一点浮起来的感觉） |
+| `shadow.md` | `0 8px 24px rgba(26, 26, 22, 0.08)` | 浮层（下载的复刻卷里那个悬浮「打印」按钮） |
+
+阴影颜色用暖黑 `rgba(26,26,22,…)`，跟中性色统一，不用纯黑。
+
+## 7. 组件规格
+
+每个组件只在 `ui.ts` 定义一次，页面通过 `styles.*` 取；各组件下面的 hover/active/disabled/focus 是**规范要求**，
+内联样式做不了伪类，落地写法见 §10.2（伪类本身尚未落地，见 §11）。
+
+### 7.1 主按钮 `styles.button`
+
+- **场景**：每屏只有一个「下一步」——开始处理、发送、打印。同屏如果冒出两个，另一个降为次按钮。
+- **视觉**：墨底 `#1a1a1a` 白字，14px / 600，圆角 8，最小高 44，左右内边距 20，无阴影。
+- **交互态**：hover / active 底色转 `#000000`；disabled 透明度 0.45 + `cursor: not-allowed`；
+  loading 时禁用；上传按钮文案换成「上传中…」，生成动画这类长操作把已等秒数写进按钮文案（见 §8）；
+  focus-visible 2px `#1b6ac9` 外描边、offset 2px。
+
+### 7.2 次按钮 `styles.ghost`
+
+- **场景**：次要动作——返回、网页预览、下载 HTML、重新生成；也可以跟主按钮并排。
+- **视觉**：白底，1px `#dcdcd8` 描边，墨字 14px / 500，圆角 8，最小高 44，左右内边距 16。
+- **交互态**：hover 底 `#f4f4f1`；active 底 `#e6e6e3`；disabled 描边 `#e6e6e3`、字 `#b9b9b2`；
+  focus-visible 同主按钮。
+- **注**：`返回` 这类链接也用次按钮而不是纯文字链接——手机上要有 44px 的点击区。
+
+### 7.3 危险按钮 `styles.danger`
+
+- **场景**：不可恢复的动作，当前只有「删除这个批次」。
+- **视觉**：白底，1px `#e5c3c0` 描边，`#b3261e` 字 14px / 600，圆角 8，最小高 44。
+- **交互态**：hover 底 `#fdf3f2`；处理中（批次在跑）禁用并保持中性描边；点击后必须走二次确认，
+  确认文案写清「会删掉什么、能不能恢复」。
+
+### 7.4 输入框 `styles.input`
+
+- **场景**：追问输入、以后的搜索框。
+- **视觉**：白底，1px `#dcdcd8`，圆角 8，最小高 44，上下内边距 8、左右 12，**字号 16px**，
+  placeholder 目标色是 `#b9b9b2`（`color.textDisabled`，需要 `::placeholder` 规则，尚未落地）。
+- **交互态**：focus 描边转 `#1b6ac9`（只换边框，不加光环，安静）；disabled 底 `#fafaf8`、字 `#b9b9b2`；
+  错误态描边 `#b3261e`，错误文案 13px 红字贴在下方。
+
+### 7.5 卡片 `styles.card`
+
+- **场景**：一组相关信息的容器——上传区、历史批次日、逐页进度、错题清单、单题讲解。
+- **视觉**：白底，1px `#e6e6e3`，圆角 12，内边距 16px / 20px，下外边距 16，无阴影。
+- **交互态**：纯展示卡片不加 hover；整卡可点时 hover 描边转 `#dcdcd8`，不位移、不放大。
+
+### 7.6 标签徽标 `styles.tag` + `statusTone`
+
+- **场景**：状态（排队中 / 处理中 / 已完成 / 失败）、计数、题号。
+- **视觉**：最小高 20，左右内边距 8，圆角 8（想更轻可用 999 胶囊），字号 12 / 600；
+  颜色取 `statusTone[status]`——同色文字 + 浅底 + 细边。
+- **交互态**：不交互；不用 `cursor: pointer`、不加阴影。
+- **规则**：状态必须「颜色 + 文字」双编码；不要把大段状态文字做成彩色块。
+
+### 7.7 状态点 `styles.dot` + `statusColor`
+
+- **场景**：紧凑列表（逐页进度）里给状态一个前缀标记。
+- **视觉**：8px 圆点，颜色取 `statusColor[status]`，跟后面文字间距 8。
+- **交互态**：不交互。处理中可选 1.6s 呼吸动画，但必须尊重 `prefers-reduced-motion`（未落地，非必须）。
+
+### 7.8 对话气泡 `styles.bubbleUser` / `styles.bubbleAssistant`
+
+- **场景**：单题下面的追问对话（家长问、老师答）。
+- **视觉**：
+  - 家长：墨底白字，16px / 1.7，圆角 16-16-4-16（右下角收小），最大宽 82%，右对齐。
+  - 老师：白底 + 1px `#e6e6e3` + `shadow.sm`，16px / 1.8，圆角 4-16-16-16（左上角收小），最大宽 92%，左对齐；
+    左侧 26px 圆形头像，底 `infoSoft`、字 `infoDeep`、12px / 600。
+- **交互态**：等待回答时显示「老师正在想…」+ 禁用发送；气泡本身不可交互；长文本必须换行（见 §9）。
+
+### 7.9 进度条
+
+- **场景**：批量处理时显示「已处理 X / N 页」。已落地在批次详情页的逐页进度：进度条 + 每页状态点 + 状态文字。
+- **视觉**：高 8，圆角 999；轨道 `#e6e6e3`，填充 `#1b6ac9`；上下各留 12（`space[3]`）。
+- **交互态**：不交互；只做**确定进度**，不确定进度用状态点 + 文字（别用滚动条纹假装进度）。
+- **口径**：「已处理」= 跑完的页（成功或失败），文案用「已处理 X / N 页」而不是「已完成」，避免把失败页写成完成。
+
+### 7.10 单选项行（卷子类型）
+
+- **场景**：表单里的互斥选择，当前用于「老师已批改 / 未批改」。
+- **视觉**：整行可点，**一行一项**（420px 下不并排压缩）；最小高 56、内边距 12/16，1px `#dcdcd8` 描边，圆角 8；
+  左侧 20px 原生 radio（`accent-color` 取主色），右侧标题 14px / 600 + 说明 13px 灰色，两行之间 4px。
+- **选中态**：描边转主色、底转 `#f4f4f1`；不加勾选图标、不加阴影。选中以 radio 本身为第一信号，不能只靠颜色区分。
+- **明暗语义**：标题先说「是什么」（老师已批改），说明再说「怎么处理」（找红叉错题），不把两句塞进一个括号里。
+
+### 7.11 次级主按钮 `styles.buttonSecondary`
+
+- **场景**：一眼要看见、但不是整页唯一主操作的动作——当前只有单题的「看动画」。
+- **视觉**：白底，1px 主色描边，墨字 14px / 600，圆角 8，最小高 44，左右内边距 20，无阴影。
+- **交互态**：hover 底 `#f4f4f1`；active 底 `#e6e6e3`；disabled 与 focus-visible 同主按钮。
+- **分工**：一屏只有一个 `styles.button`；`buttonSecondary` 用来把「重点功能」从一排 ghost 里拎出来，同屏也最多一个。
+
+## 8. 交互规则
+
+- **点击区 ≥44×44px**：按钮、输入框、返回链接都算；`styles.button/ghost/danger/input` 已内置 `minHeight: 44`。
+  只有徽标、状态点这类非交互元素可以更小。
+- **加载态**：禁用控件 + 文案改成「…中」。生成动画这类长操作要在按钮文案里带已等秒数；上传、追问发送目前只改文案
+  （10 秒计时未做，见 §11）。列表轮询（3s）时不要每次都闪「加载中」，「加载中…」只在首次进入页面时出现。
+- **空状态**：一句话说明 + 一个下一步动作（例：「还没有批次。」旁边就是上传区），不画插画、不加表情。
+- **错误提示位置**：
+  - 字段级错误 → 字段正下方，13px 红字；
+  - 表单级错误（没选文件、超过 5 张）→ 提交按钮下方；
+  - 页面级错误（批次失败）→ 状态行下方，红字 + 「失败原因：…」，不要用 `window.alert`；
+  - 不可恢复动作的确认 → `window.confirm`，是唯一允许弹窗的地方。
+- **错误文案**：写「发生了什么 + 怎么办」，不带感叹号，不甩堆栈；接口返回的错误加「失败原因：」前缀原样展示。
+- **表单即时校验**：前端先拦明显错误（当前只拦「未选文件」）；「超过 5 张」「非图片」由服务端返回错误（前端拦截未做，见 §11）。
+- **等待预期**：耗时操作要写清楚大概多久（「一页大约 5–9 分钟」「动画 12–20 秒」），并说明可以关掉页面。
+- **文案语气**：结论先行、句子短、不用感叹号、不用「噢」「啦」这类口吻；技术上不确定就写「不确定」。
+
+## 9. 响应式
+
+- **设计基准 420px**（家长手机竖屏的内容宽）；再宽的屏幕只是把内容居中、最大宽 860，**不做多列布局**。
+- **≤480px 单列**：页面左右内边距 24 → 16，卡片内边距 16/20 → 16，按钮行用 `flexWrap` 自然换行，不压缩字号。**（未落地，见 §11）**
+- **长文本必须换行**：题干、学生答案、讲解、日志一律 `wordBreak: "break-word"`；
+  对话气泡限制最大宽（82% / 92%）；宽内容（表格、公式图）靠 `FIGURE_CSS` 的 `max-width: 100%` 等比缩放，不撑破页面。
+- **输入框字号 ≥16px**，避免 iOS 聚焦时自动放大整页。
+- **追问输入**：输入框与「发送」按钮同高 44、同圆角 8；发送按钮 `whiteSpace: nowrap` + `flexShrink: 0`，窄屏不折行。
+  引导语（「没看懂的地方，可以继续问老师」）单独一行，placeholder 控制在约 10 个汉字以内——360px 窄屏也不截断。
+- **列表卡片分层**：一行只放一个层级——批次号（16 / 600）→ 页数与错题数（13 次要色）→ 时间（12 辅助色）；
+  页数、错题数、时间不要挤在同一行里互相稀释。
+- **打印版单独一套**：A4、宋体 11pt、无交互，`@media print` 里隐藏工具栏（现有打印页的做法保留）。
+
+## 10. 落地规则（最重要）
+
+### 10.1 token 是唯一真源
+
+- 颜色、字号、行高、字重、间距、圆角、阴影**只能**从 `packages/web/lib/ui.ts` 的 `tokens` 取，
+  或直接用基于 token 的 `styles.*`。
+- 页面文件里**禁止**：裸十六进制值、`rgb()`、CSS 具名色（`red`、`gray`）、数字字号/圆角字面量、
+  不在阶梯里的间距。
+- 页面内联样式**只允许写布局属性**：`display`、`flex*`、`gap`（取 `tokens.space`）、`align*`、`justify*`、
+  `maxWidth`、`width`、`height`、`overflow`、`position`、`textAlign`。
+- 打印/导出页例外：`@page`、serif 字体族、`pt` 单位与纸张排版的 px 数值可以留在 `styled-jsx` 里，但**颜色仍要来自 token**；服务端生成的 HTML 模板（下载的复刻卷、弦图兜底页）同样只允许从 `tokens` 取色，用模板字符串插值。
+- 新增颜色的顺序：先找现有 token 有没有同义 → 没有才在 `tokens.color` 加一个 → 再在页面用；
+  同一轮里不要加近似色。
+
+### 10.2 交互态怎么写（内联样式压不过类）
+
+内联 `style` 的优先级高于类选择器，所以**不要**在页面里手写 `onMouseEnter` 改颜色。
+**当前未落地**（见 §11）：计划在 `layout.tsx` 用 tokens 生成 `:root` CSS 变量，样式块里只写 `var()` + 伪类：
+
+```tsx
+// layout.tsx（未落地，见 §11）：token → CSS 变量，CSS 里不再出现色值
+const rootVars = `:root {
+  --wm-color-primary: ${tokens.color.primary};
+  --wm-color-primary-hover: ${tokens.color.primaryHover};
+  --wm-color-info: ${tokens.color.info};
+  --wm-color-border: ${tokens.color.borderStrong};
+}`;
+```
+
+```css
+/* app/globals.css（未落地，见 §11）：只写"态"，值全部是变量 */
+.wm-btn { background: var(--wm-color-primary); border-color: var(--wm-color-primary); }
+.wm-btn:hover,
+.wm-btn:active { background: var(--wm-color-primary-hover); }
+.wm-btn:focus-visible { outline: 2px solid var(--wm-color-info); outline-offset: 2px; }
+.wm-btn[disabled] { opacity: 0.45; cursor: not-allowed; }
+```
+
+### 10.3 新增一个页面时照抄的 3 步
+
+1. **骨架**：`import { styles, tokens } from "../lib/ui"`；根节点 `<main style={styles.page}>`，
+   页面标题用 `styles.h1`、说明用 `styles.lead`，区块小标题用 `styles.h2`。
+2. **内容块**：一组相关信息包 `styles.card`，行用 `styles.row`，辅助文字用 `styles.muted`；
+   状态用 `statusText` + `statusColor`（文字/圆点）或 `styles.tag` + `statusTone`（徽标）。
+3. **动作**：主 = `styles.button`、次 = `styles.ghost`、危险 = `styles.danger`（危险动作必须二次确认）。
+   缺样式就先往 `ui.ts` 加（token 或组件样式），页面里不写裸值；收尾跑 `pnpm typecheck` 与下面的自检。
+
+### 10.4 自检
+
+```bash
+# 界面代码里不该再有裸色值（预期输出为空；token 定义在 lib/ui.ts，不在 app/ 下）
+rg -n '#[0-9a-fA-F]{3,8}\b|rgba?\(' packages/web/app --glob '*.{ts,tsx}'
+
+# 三个改造页里不该有数字字号 / 行高 / 字重 / 圆角 / 间距字面量（预期输出为空）
+rg -n 'fontSize:\s*[0-9]|lineHeight:\s*[0-9]|fontWeight:\s*[0-9]|borderRadius:\s*[0-9]|(padding|margin|gap)[A-Za-z]*:\s*"?[0-9]' \
+  packages/web/app/page.tsx 'packages/web/app/batches/[id]/page.tsx' 'packages/web/app/batches/[id]/answers/page.tsx'
+
+# 门禁
+pnpm typecheck && pnpm test && pnpm build
+```
+
+## 11. 当前落地状态
+
+- **第一阶段·已落地**：`tokens`（颜色 / 字体 / 间距 / 圆角 / 阴影）+ `styles` 全部改成基于 token；
+  新增 `h2`、`input`、`danger`、`tag`、`dot`、`bubbleUser`、`bubbleAssistant` 与 `statusTone`，旧导出名未变。
+- **第二阶段·已落地**（三个页面零裸值，页面上只剩布局属性）：
+  - `lib/ui.ts` 扩充：表单（`fieldset` / `fieldLabel` / `option` / `optionActive` / `radio` / `fileInput` /
+    `hintBelow` / `hintBlock` / `notice` / `noticeBlock` / `errorText` / `errorBlock` / `disabled`）、
+    列表（`cardLink` / `cardTitle` / `cardMeta` / `cardTime` / `listItem` / `listItemLast` / `listName` /
+    `listMeta` / `itemTitle` / `itemBody`）、批次详情（`statusRow` / `actionRow` / `previewIframe` /
+    `progressTitle` / `progressTrack` / `progressFill` / `dangerZone`）、答案页（`summary` 系列 / `answerBody` /
+    `answerLine` / `figureBlock` / `explainLabel*` / `explainList` / `explainText` / `section` /
+    `buttonSecondary` / `animFrame` / `avatar` / `avatarRow` / `chatHint` / `chatRow` / `bubbleParagraph*`）、
+    骨架（`brand` / `backRow`）；四个可交互按钮统一 `boxSizing: border-box` + `whiteSpace: nowrap` + `flexShrink: 0`。
+    新增 `statusBadge(status)` / `statusLabel(status)`：状态徽标的「文字 + 浅底 + 细边」只在 `ui.ts` 拼一次。
+  - `app/page.tsx`：改成「品牌小字 → 动作标题 → 说明」三层；卷子类型改纵向整行可点的单选项（选中只换描边与浅底）；
+    原生文件框换成 44px 的 label 点击区，与「开始处理」同高；提示分错误（红）/ 信息（淡蓝）两档；
+    历史批次卡片按「批次号 → 页数 / 错题数 → 时间」分三行，状态用徽标，时间缩成 `12/5 10:52`。
+  - `app/batches/[id]/page.tsx`：状态徽标与统计单独一行；主操作（下载 PDF）占满一行、次操作自然换行，
+    「查看答案与讲解」提到次操作首位；逐页进度加「已处理 X / N 页」+ 进度条 + 状态点与每页状态文字；
+    失败原因红色提示；删除批次降到页尾危险区（描边按钮 + 后果说明），删除失败改页内红字，不再 `alert`。
+  - `app/batches/[id]/answers/page.tsx`：题卡摘要拆成「题号信息 + 题干」两行，摘要与讲解之间加细线；
+    讲解四个小节用统一的灰色小标签；「看动画」改成墨色描边次级主按钮并带「12–20 秒」预期；
+    追问区加一句引导、placeholder 收到 10 个字以内、输入框与「发送」同为 44 高 / 8 圆角且发送按钮不折行。
+  - **第二阶段实测**（Chromium headless）：文件选择区与主按钮 44 高；追问输入与发送 44 高、圆角均 8px；
+    placeholder 在 360px 下完整显示。
+- **第三阶段·已落地**（2026-12-05，本次收尾）：
+  - **裸色值清零**：`packages/web/app/**` 下所有 `.tsx` / `.ts` 的十六进制、`rgb()`、具名色全部换成 `tokens`。
+    `AnimPlayer.tsx` 的播放器配色统一到语义色（信息 `info*`、警告 `warning*`、主色 `primary`、中性色），
+    旧蓝色系字面量全部删除；`print/page.tsx` 的 `styled-jsx` 改用 `${tokens.*}` 插值（纸张排版数值保留专用设置）；
+    两个服务端 HTML 模板（下载的复刻卷悬浮「打印」按钮、弦图兜底页）同样改成 token 插值。
+  - `app/layout.tsx` 的 `body` 字体族改用 `tokens.font.family.sans`；三个改造页里唯一的字面量
+    （`RichText` 的加粗 `fontWeight: 600`）改用 `tokens.font.weight.semibold`。
+  - **门禁**：`pnpm typecheck`、`pnpm test`、`pnpm build` 全部通过；§10.4 的裸色值扫描输出为空。
+  - **浏览器复测**（Chromium headless，生产构建，420px / 360px）：
+    - 追问输入框与「发送」按钮均 44 高、8 圆角，同高同圆角；placeholder「还有别的解法吗？」8 个字，
+      360px 下文本宽 128px < 输入框可用宽 175px，完整显示；
+    - 首页文件选择区与「开始处理」均 44 高；420px 下首页、批次详情页、答案页均无横向溢出；
+    - 播放器取色与 token 一致（播放按钮 `info`、字幕条 `primary`、公式卡 `infoSoft`），旧色值
+      （`#1673c4` / `#fbfdff` / `rgba(18,33,47,.94)`）在渲染结果里已不存在；
+    - 打印页 `styled-jsx` 插值生效：正文 `#1a1a1a`、次文字 `#66665f`、红色标签 `#b3261e`、分界线 `#e8e8e4`。
+- **仍待后续**（已知未落地，别当成已做）：
+  - `layout.tsx` + `globals.css`：§10.2 的 hover / active / focus-visible 伪类、`::placeholder` 取色，
+    以及 §9 的 ≤480px 页面左右内边距 24 → 16。内联样式压不过伪类与媒体查询，禁用态当前靠 `styles.disabled` 叠层兜底。
+  - `AnimPlayer.tsx` 的排版数值（字号 13–22、间距 / 内边距 3–16、圆角 10 / 12 / 14、`minWidth: 260`）仍是字面量，
+    字号 / 间距没走 token；360px 下展开播放器会横向溢出约 31px（画面区最小宽 + 控制行不换行造成），
+    控制条「播放 / 停止」在窄屏会被压成两行，待后续适配。
+  - 前端即时校验目前只拦「未选文件」；「超过 5 张」「非图片」仍由服务端报错。
+  - 上传 / 追问发送没有「超过 10 秒显示已等秒数」，只有生成动画这一处长操作有（与 §8 现状一致）。
+  - `print/page.tsx` 的纸张排版仍是字面量（行高 1.85、字号 17 / 14px 等），与 §3.2 的 1.9 尚未统一。
+  - `docs/knowledge-base/INDEX.md` 的「文档导航」还没加本文件（本阶段只允许改 `packages/web/**` 与本文件）。
