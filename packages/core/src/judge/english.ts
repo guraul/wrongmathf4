@@ -41,10 +41,16 @@ export function compareEnglishAnswers(student: string | null, solver: string | n
   const solverBlanks = splitBlanks(solver);
   if (studentBlanks.length > 1 || solverBlanks.length > 1) {
     if (studentBlanks.length !== solverBlanks.length) return "differ";
-    return studentBlanks.every((blank, index) => normalizeEnglishAnswer(blank) === normalizeEnglishAnswer(solverBlanks[index] ?? ""))
+    return studentBlanks.every(
+      (blank, index) => normalizeEnglishAnswer(blank) === normalizeEnglishAnswer(solverBlanks[index] ?? ""),
+    )
       ? "equal"
       : "differ";
   }
 
-  return normalizeEnglishAnswer(student) === normalizeEnglishAnswer(solver) ? "equal" : "differ";
+  const left = normalizeEnglishAnswer(student);
+  const right = normalizeEnglishAnswer(solver);
+  // 只剩标点时归一化会得到空串：那是转写噪声（学生其实没写），不能判成"相等"
+  if (left === "" || right === "") return "unknown";
+  return left === right ? "equal" : "differ";
 }

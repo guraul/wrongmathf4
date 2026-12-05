@@ -28,6 +28,11 @@ describe("英语答案归一化", () => {
     expect(compareEnglishAnswers("is; are", "is")).toBe("differ");
   });
 
+  it("只剩标点时归一为空串，判 unknown 而不是相等", () => {
+    expect(compareEnglishAnswers("。", "。")).toBe("unknown");
+    expect(compareEnglishAnswers("  ", "yes")).toBe("unknown");
+  });
+
   it("学生没写或求解答缺失 → unknown", () => {
     expect(compareEnglishAnswers(null, "yes")).toBe("unknown");
     expect(compareEnglishAnswers("yes", null)).toBe("unknown");
