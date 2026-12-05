@@ -136,10 +136,13 @@ function push(record: BatchRecord, message: string): void {
  * 建一个模型客户端。部署形态不同 cwd 也会不同，所以按候选路径挨个加载 .env。
  * 批次处理与"按题生成动画"共用这一份，避免两边超时/额度设置漂移。
  */
+/** 单次模型调用超时：缺省 600s，允许 60s–1h 之间的覆盖值（再大等于没有超时保护） */
 function readTimeoutMs(): number {
   const raw = process.env.WM_VLM_TIMEOUT_MS?.trim();
   const parsed = raw === undefined || raw === "" ? Number.NaN : Number(raw);
-  return Number.isFinite(parsed) && parsed >= 60_000 ? parsed : 600_000;
+  const MIN = 60_000;
+  const MAX = 3_600_000;
+  return Number.isFinite(parsed) && parsed >= MIN && parsed <= MAX ? parsed : 600_000;
 }
 
 export function createClient(
