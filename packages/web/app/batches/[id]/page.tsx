@@ -162,7 +162,7 @@ export default function BatchPage({ params }: { params: { id: string } }) {
           <h2 style={styles.h2}>未收录说明</h2>
           <div style={styles.card}>
             <p style={styles.muted}>
-              下面这些题老师有标记，但系统复核后认为答案没写错，所以没有收进复刻卷（卷末也有同样说明）。
+              下面这些题老师有标记，但系统没有判定为错，所以没有收进复刻卷（卷末也有同样说明）。
             </p>
             {(batch.excluded ?? []).map((item) => (
               <div key={item.originalNo} style={{ marginTop: tokens.space[3] }}>

@@ -244,7 +244,7 @@ async function processBatch(id: string): Promise<void> {
   }
 
   record.wrong = allWrong;
-  if (allExcluded !== undefined && allExcluded.length > 0) {
+  if (allExcluded.length > 0) {
     record.excluded = allExcluded;
     push(record, `另有 ${allExcluded.length} 道题老师有标记、复核未判错，已写入卷末「未收录说明」`);
   }

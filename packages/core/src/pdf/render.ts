@@ -767,7 +767,7 @@ export async function renderWorksheetPdf(
     doc
       .fontSize(9)
       .fillColor(MUTED)
-      .text("下面这些题老师有标记，但系统复核后认为答案没写错，所以没有收进复刻卷：", MARGIN, y, {
+      .text("下面这些题老师有标记，但系统没有判定为错，所以没有收进复刻卷（理由如下）：", MARGIN, y, {
         width: CONTENT_WIDTH,
       });
     y += 16;
