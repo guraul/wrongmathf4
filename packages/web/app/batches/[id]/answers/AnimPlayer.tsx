@@ -206,8 +206,9 @@ const boxStyle = {
 } as const;
 
 const stageStyle = {
+  // 窄屏（360px）实测：minWidth 260 + 控制行不换行会让播放器横向溢出 31px
   flex: "1 1 300px",
-  minWidth: 260,
+  minWidth: 0,
   minHeight: 200,
   display: "flex",
   alignItems: "center",
@@ -219,7 +220,8 @@ const stageStyle = {
 } as const;
 
 const panelStyle = {
-  flex: "0 1 240px",
+  flex: "1 1 220px",
+  minWidth: 0,
   display: "flex",
   flexDirection: "column",
   gap: 8,

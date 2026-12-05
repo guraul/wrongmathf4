@@ -13,6 +13,7 @@
 | 数据模型、表结构、文件布局 | `docs/knowledge-base/DATA.md` |
 | 接口清单 | `docs/knowledge-base/API.md` |
 | 编码约定与红线 | `docs/knowledge-base/CONVENTIONS.md` |
+| **改前端 UI** | `docs/knowledge-base/UI.md`（样式只能从 `packages/web/lib/ui.ts` 的 `tokens` 取，禁止裸色值/随机间距） |
 | 装依赖、起服务、部署、排障 | `docs/knowledge-base/OPERATIONS.md` |
 
 术语以根目录 [`GLOSSARY.md`](GLOSSARY.md) 为准；V2 方案见

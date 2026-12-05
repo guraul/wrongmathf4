@@ -26,6 +26,9 @@ function shortTime(iso: string): string {
   return time.toLocaleString("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
 }
 
+/** 一次最多几张：与服务端校验保持一致 */
+const MAX_FILES = 5;
+
 export default function Home() {
   const [batches, setBatches] = useState<BatchSummary[]>([]);
   const [uploading, setUploading] = useState(false);
@@ -51,6 +54,21 @@ export default function Home() {
   }, [refresh]);
 
   const [mode, setMode] = useState<"graded" | "ungraded">("graded");
+  const [fileIssue, setFileIssue] = useState("");
+  
+  /** 选完立刻校验，错误提示贴在「卷子照片」这一块，不等到提交 */
+  function checkFiles(files: File[]): string {
+    if (files.length > MAX_FILES) return `一次最多 ${MAX_FILES} 张，现在选了 ${files.length} 张`;
+    const notImage = files.find((file) => !file.type.startsWith("image/"));
+    if (notImage !== undefined) return `只支持图片，${notImage.name} 不是图片`;
+    return "";
+  }
+
+  function onPickFiles(event: React.ChangeEvent<HTMLInputElement>) {
+    const files = Array.from(event.currentTarget.files ?? []);
+    setFileCount(files.length);
+    setFileIssue(checkFiles(files));
+  }
 
   async function upload(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -59,6 +77,15 @@ export default function Home() {
     if (!files || files.length === 0) {
       setMessageTone("error");
       setMessage("先选几张卷子照片");
+      return;
+    }
+
+    // 前端先拦一道：超过 5 张、不是图片，不用等服务端来回
+    const issues = checkFiles(Array.from(files));
+    if (issues !== "") {
+      setFileIssue(issues);
+      setMessageTone("error");
+      setMessage(issues);
       return;
     }
 
@@ -132,7 +159,7 @@ export default function Home() {
           <p style={styles.fieldLabel}>卷子照片</p>
           <div style={{ display: "flex", alignItems: "center", gap: tokens.space[3], flexWrap: "wrap" }}>
             {/* 原生文件框太矮，用 label 做 44px 的点击区，和下面的主按钮同高 */}
-            <label style={{ ...styles.ghost, position: "relative" }}>
+            <label className="wm-interactive wm-secondary" style={{ ...styles.ghost, position: "relative" }}>
               选择照片
               <input
                 name="images"
@@ -140,10 +167,11 @@ export default function Home() {
                 accept="image/*"
                 multiple
                 style={styles.fileInput}
-                onChange={(event) => setFileCount(event.currentTarget.files?.length ?? 0)}
+                onChange={onPickFiles}
               />
             </label>
             <span style={styles.muted}>{fileCount > 0 ? `已选 ${fileCount} 张` : "还没有选择"}</span>
+            {fileIssue !== "" && <span style={styles.errorText}>{fileIssue}</span>}
           </div>
           <p style={styles.hintBelow}>一次最多 5 张，同一批生成一份复刻卷</p>
         </div>
@@ -152,6 +180,7 @@ export default function Home() {
           <button
             type="submit"
             disabled={uploading}
+            className="wm-interactive wm-primary"
             style={{ ...styles.button, ...(uploading ? styles.disabled : null) }}
           >
             {uploading ? "上传中…" : "开始处理"}

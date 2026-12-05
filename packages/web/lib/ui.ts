@@ -86,7 +86,7 @@ export const styles = {
   page: {
     maxWidth: 860,
     margin: "0 auto",
-    padding: `${tokens.space[10]}px ${tokens.space[6]}px ${tokens.space[20]}px`,
+    padding: `${tokens.space[10]}px var(--wm-page-pad) ${tokens.space[20]}px`,
     lineHeight: tokens.font.lineHeight.normal,
     color: tokens.color.text,
   },
