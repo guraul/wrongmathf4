@@ -4,7 +4,6 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 
-import { SubjectTabs } from "../../../lib/subject-tabs";
 import { statusBadge, statusColor, statusLabel, styles, tokens } from "../../../lib/ui";
 
 interface Question {
@@ -116,15 +115,13 @@ export default function BatchPage({ params }: { params: { id: string } }) {
     <main style={styles.page}>
       <p style={styles.backRow}>
         <Link
-          href={`/${batch.subject === "english" ? "english" : "math"}`}
+          href={batch.subject === "english" ? "/?subject=english" : "/"}
           className="wm-interactive wm-secondary"
           style={styles.ghost}
         >
           ← 返回列表
         </Link>
       </p>
-
-      <SubjectTabs current={batch.subject === "english" ? "english" : "math"} />
 
       <h1 style={styles.h1}>{batch.id}</h1>
       <div style={styles.statusRow}>

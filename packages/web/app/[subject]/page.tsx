@@ -1,14 +1,9 @@
-import { notFound } from "next/navigation";
+import { redirect } from "next/navigation";
 
 import { isSubjectId } from "@wrongmath/core";
 
-import HomeScreen from "../home-screen";
-
-export const dynamic = "force-dynamic";
-
-/** 学科入口：/math、/english；未知学科 404 */
-export default async function SubjectHome({ params }: { params: Promise<{ subject: string }> }) {
+/** 旧学科链接：/math、/english → 首页并带上学科选择，保持可用 */
+export default async function LegacySubjectHome({ params }: { params: Promise<{ subject: string }> }) {
   const { subject } = await params;
-  if (!isSubjectId(subject)) notFound();
-  return <HomeScreen subject={subject} />;
+  redirect(isSubjectId(subject) ? `/?subject=${subject}` : "/");
 }
