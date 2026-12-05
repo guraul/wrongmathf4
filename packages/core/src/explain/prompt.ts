@@ -26,8 +26,13 @@ export const EXPLAIN_SYSTEM = `你是小学五年级数学老师，正在给家�
 输出格式：
 {"steps":["第一步……","第二步……"],"analysis":"考点与易错点","lostPoints":"学生错在哪里","teaching":"怎么跟孩子讲"}`;
 
+/** 追问的系统提示词（不带题目上下文；上下文由 buildChatMessages 拼在后面） */
+export const CHAT_SYSTEM = `你是小学五年级数学老师，正在和家长讨论下面这道错题。
+用口语化的中文回答，一次只说一件事，讲清楚就好，不要长篇大论。
+家长问到孩子该怎么理解时，尽量用生活里的比喻或更小的数字举例。`;
+
 /** 把一道错题拼成讲解请求 */
-export function buildExplainMessages(question: Question): ChatMessage[] {
+export function buildExplainMessages(question: Question, profile?: { system: string }): ChatMessage[] {
   const lines = [
     `题目编号：${question.originalNo}`,
     `题干：${question.stem}`,
@@ -46,7 +51,7 @@ export function buildExplainMessages(question: Question): ChatMessage[] {
   }
 
   return [
-    { role: "system", content: EXPLAIN_SYSTEM },
+    { role: "system", content: profile?.system ?? EXPLAIN_SYSTEM },
     { role: "user", content: lines.join("\n") },
   ];
 }
@@ -60,6 +65,7 @@ export function buildChatMessages(
   question: Question,
   explanation: { steps: string[]; analysis: string; lostPoints: string; teaching: string } | null,
   history: Array<{ role: "user" | "assistant"; content: string }>,
+  profile?: { chatSystem: string },
 ): ChatMessage[] {
   const context = [
     `题目编号：${question.originalNo}`,
@@ -77,11 +83,7 @@ export function buildChatMessages(
     );
   }
 
-  const system = `你是小学五年级数学老师，正在和家长讨论下面这道错题。
-用口语化的中文回答，一次只说一件事，讲清楚就好，不要长篇大论。
-家长问到孩子该怎么理解时，尽量用生活里的比喻或更小的数字举例。
-
-${context.join("\n")}`;
+  const system = `${profile?.chatSystem ?? CHAT_SYSTEM}\n\n${context.join("\n")}`;
 
   return [
     { role: "system", content: system },

@@ -129,3 +129,13 @@ export function solveUser(questions: RawQuestion[]): string {
 
   return `题目如下（JSON）：\n${JSON.stringify(list, null, 2)}\n\n请逐题解答。`;
 }
+
+/**
+ * 未批改卷的复核提示词：让模型自己算一遍，再判断学生答案对不对。
+ *
+ * 故意不给模型自己上一次的解——给出来它会锚定自己算错的数（2026-12-04 实测）。
+ */
+export const JUDGE_ANSWER_SYSTEM =
+  "你是小学数学老师，负责批改一道题。请自己把题目完整算一遍，再判断学生写的答案对不对" +
+  "（单位、格式差异不算错，只要数值对）。只输出 JSON：" +
+  '{"correct": true|false, "correctAnswer": "你算出的正确答案", "reason": "一句话"}';

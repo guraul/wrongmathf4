@@ -1,0 +1,49 @@
+import type { Question } from "../schema.js";
+import type { CompareResult } from "../judge/answer.js";
+import type { RawQuestion } from "../vlm/parse.js";
+
+/** 目前支持的学科。新增学科要同时补 subject/<id>.ts 与 web 的学科入口 */
+export const SUBJECTS = ["math", "english"] as const;
+export type SubjectId = (typeof SUBJECTS)[number];
+
+export interface TranscribePrompts {
+  /** 角色设定：这个学科要把照片转成什么样的结构化数据 */
+  system: string;
+  /** 老师已批改的卷子（找红叉/批注） */
+  user: string;
+  /** 学生做完没批改的卷子（不许编造勾叉） */
+  userUngraded: string;
+}
+
+/**
+ * 一个学科的全部差异点。
+ *
+ * 管线只认这个接口：转写、求解、判定、讲解、动画都从配置里取，
+ * 数学的单位换算不该出现在英语里，英语的大小写归一也不该污染数学。
+ */
+export interface SubjectProfile {
+  id: SubjectId;
+  /** 页面与日志里显示的名字 */
+  label: string;
+  transcribe: TranscribePrompts;
+  solve: {
+    system: () => string;
+    user: (questions: RawQuestion[]) => string;
+  };
+  /** 未批改卷的「复核学生答案」提示词，以及答案页追问的口吻 */
+  review: {
+    judgeAnswerSystem: string;
+    chatSystem: string;
+  };
+  explain: {
+    system: string;
+    /** 讲解里对单题追加的补充要求（数学讲公式、英语讲语法点） */
+    hint?: (question: Question) => string;
+  };
+  /** 答案比对：数学带单位/量词/小数精度规则，英语做大小写与标点归一 */
+  compareAnswers: (student: string | null, solver: string | null) => CompareResult;
+  /** 是否生成讲解动画（英语首版不做） */
+  animation: boolean;
+  /** 是否支持几何图形（英语关闭 polygon/composite） */
+  figures: boolean;
+}

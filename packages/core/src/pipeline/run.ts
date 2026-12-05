@@ -5,7 +5,7 @@ import { transcribeWithConsensus } from "../judge/consensus.js";
 import { countRedVerifiedMarks, inspectMarks } from "../judge/ink.js";
 import { buildQuestions } from "../judge/pipeline.js";
 import { repairStems } from "../judge/stem.js";
-import { compareAnswers } from "../judge/answer.js";
+import { getSubjectProfile, type SubjectId, type SubjectProfile } from "../subject/index.js";
 import { attachImageFigures } from "./images.js";
 import { upgradeTableFigures } from "../judge/tables.js";
 import { renderWorksheet, type RenderOptions } from "../render/html.js";
@@ -23,12 +23,13 @@ async function adjudicateWrong(
   questions: Question[],
   client: VlmClient,
   onProgress?: (message: string) => void,
+  profile: SubjectProfile = getSubjectProfile("math"),
 ): Promise<void> {
   for (const question of questions) {
     if (question.verdict !== "wrong") continue;
     if (question.studentAnswer === null || question.solverAnswer === null) continue;
     try {
-      const correct = await client.judgeAnswer(question.stem, question.studentAnswer);
+      const correct = await client.judgeAnswer(question.stem, question.studentAnswer, profile);
       if (correct === true) {
         question.verdict = "right";
         question.confidence = 0.7;
@@ -49,6 +50,8 @@ async function adjudicateWrong(
  */
 
 export interface RunPageOptions {
+  /** 学科：math（默认）| english；决定提示词与判分规则 */
+  subject?: SubjectId;
   /** 批次模式：graded = 老师已批改（默认）；ungraded = 学生做完未批改，系统自己判 */
   mode?: BatchMode;
   /** 仲裁（复核学生答案）用的模型客户端；不传就用主模型 */
@@ -63,10 +66,11 @@ export async function runPage(
   opts: RunPageOptions = {},
 ): Promise<Question[]> {
   const mode: BatchMode = opts.mode ?? "graded";
+  const profile = getSubjectProfile(opts.subject);
   const prepared = await prepareForModel(imagePath);
   const dataUrl = `data:image/png;base64,${prepared.buffer.toString("base64")}`;
 
-  const consensus = await transcribeWithConsensus(() => client.transcribe(dataUrl, mode), {
+  const consensus = await transcribeWithConsensus(() => client.transcribe(dataUrl, mode, profile), {
     onRun: (index, page) => opts.onProgress?.(`第 ${index} 轮转写：${page.questions.length} 题`),
   });
   const repaired = repairStems(consensus.page);
@@ -78,7 +82,7 @@ export async function runPage(
   }
   opts.onProgress?.(`采用 ${consensus.runs} 轮投票结果，共 ${repaired.page.questions.length} 题`);
 
-  let solver = await client.solve(repaired.page.questions);
+  let solver = await client.solve(repaired.page.questions, profile);
 
   /*
    * 未批改卷没有老师的红叉兜底，全部判错都压在模型自己解出来的答案上。
@@ -87,11 +91,11 @@ export async function runPage(
    * 让判定落到 unknown——宁可漏一道，不冤枉孩子。
    */
   if (mode === "ungraded") {
-    const second = await client.solve(repaired.page.questions);
+    const second = await client.solve(repaired.page.questions, profile);
     let dropped = 0;
     for (const [key, answer] of solver) {
       const other = second.get(key) ?? null;
-      if (other === null || compareAnswers(answer, other) !== "equal") {
+      if (other === null || profile.compareAnswers(answer, other) !== "equal") {
         solver.delete(key);
         dropped += 1;
       }
@@ -124,10 +128,11 @@ export async function runPage(
     foundClusters,
     redVerifiedMarks,
     mode,
+    compare: profile.compareAnswers,
   });
 
   if (mode === "ungraded") {
-    await adjudicateWrong(judged, opts.adjudicator ?? client, opts.onProgress);
+    await adjudicateWrong(judged, opts.adjudicator ?? client, opts.onProgress, profile);
     const wrong = judged.filter((q) => q.verdict === "wrong").length;
     opts.onProgress?.(`未批改卷：系统自行批改，判出 ${wrong} 道错题`);
   }
