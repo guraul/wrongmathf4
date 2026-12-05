@@ -557,6 +557,11 @@ export const styles = {
     color: tokens.color.textMuted,
   },
   /** 第一个讲解小节的标签：不用再撑一段上边距 */
+  subQuestionDivider: {
+    marginTop: tokens.space[4],
+    paddingTop: tokens.space[4],
+    borderTop: `1px solid ${tokens.color.border}`,
+  },
   explainLabelFirst: {
     margin: 0,
     fontSize: tokens.font.size.sm,

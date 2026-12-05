@@ -56,6 +56,11 @@ export interface WorksheetPdfOptions {
   subtitle?: string;
   /** 大标题 */
   title?: string;
+  /**
+   * 未收录说明：老师有红色标记、但系统复核认为没写错的题。
+   * 家长会问「这题怎么没收录」，所以把判定理由原样印在卷末。
+   */
+  notes?: Question[];
 }
 
 type Doc = PDFKit.PDFDocument;
@@ -748,6 +753,43 @@ export async function renderWorksheetPdf(
       doc.moveTo(MARGIN, lineY).lineTo(A4.width - MARGIN, lineY).stroke();
     }
     y += answerHeight + 10;
+  }
+
+  // 未收录说明：老师有标记但复核认为没写错，写清楚为什么没进复刻卷
+  const notes = options.notes ?? [];
+  if (notes.length > 0) {
+    if (y + 60 > BOTTOM) {
+      doc.addPage();
+      y = MARGIN;
+    }
+    doc.font(FONT).fontSize(13).fillColor(TEXT).text("未收录说明", MARGIN, y);
+    y += 20;
+    doc
+      .fontSize(9)
+      .fillColor(MUTED)
+      .text("下面这些题老师有标记，但系统复核后认为答案没写错，所以没有收进复刻卷：", MARGIN, y, {
+        width: CONTENT_WIDTH,
+      });
+    y += 16;
+
+    for (const note of notes) {
+      const markNote = typeof note.evidence.markNote === "string" ? note.evidence.markNote : "";
+      const reason = typeof note.evidence.reason === "string" ? note.evidence.reason : "复核未发现错误";
+      const lines = [
+        `${note.originalNo}：${reason}`,
+        `学生答案：${note.studentAnswer ?? "—"}　正确答案：${note.solverAnswer ?? "—"}`,
+      ];
+      if (markNote !== "") lines.push(`老师标记：${markNote}`);
+      const text = lines.join("\n");
+      doc.font(FONT).fontSize(10).fillColor(TEXT);
+      const height = measure(doc, text, CONTENT_WIDTH - 8);
+      if (y + height > BOTTOM) {
+        doc.addPage();
+        y = MARGIN;
+      }
+      doc.text(text, MARGIN + 4, y, { width: CONTENT_WIDTH - 8, lineGap: 3 });
+      y += height + 10;
+    }
   }
 
   // 页脚页码

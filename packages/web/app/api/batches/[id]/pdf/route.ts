@@ -24,7 +24,7 @@ export async function GET(_request: Request, { params }: { params: { id: string 
 
   try {
     const day = batch.createdAt.slice(0, 10);
-    const pdf = await renderWorksheetPdf(batch.wrong, { subtitle: day });
+    const pdf = await renderWorksheetPdf(batch.wrong, { subtitle: day, notes: batch.excluded ?? [] });
     const body = new Uint8Array(pdf);
     return new NextResponse(body, {
       headers: {

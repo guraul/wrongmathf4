@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { FIGURE_CSS, renderFigure } from "@wrongmath/core";
+import { FIGURE_CSS, groupSubQuestions, renderFigure, type Question as CoreQuestion } from "@wrongmath/core";
 import { useCallback, useEffect, useState } from "react";
 
 import type { Animation, Figure } from "@wrongmath/core";
@@ -321,13 +321,15 @@ export default function AnswersPage({ params }: { params: { id: string } }) {
 
       <style dangerouslySetInnerHTML={{ __html: FIGURE_CSS }} />
 
-      {batch.wrong.map((question, index) => {
-        const explanation = batch.explanations?.[index] ?? null;
+      {groupSubQuestions(batch.wrong as unknown as CoreQuestion[]).map((group, groupIndex) => {
+        const { question } = group;
+        const index = group.indices[0] ?? 0;
         return (
-          <details key={`${question.originalNo}-${index}`} style={styles.card}>
+          <details key={`${question.originalNo}-${groupIndex}`} style={styles.card}>
             <summary style={styles.summary}>
               <span style={styles.summaryMeta}>
-                第 {index + 1} 题 · 原题号 {question.originalNo}
+                第 {groupIndex + 1} 题 · 原题号 {question.originalNo}
+                {group.indices.length > 1 ? `（${group.indices.length} 个小问）` : ""}
               </span>
               <span style={styles.summaryStem}>{question.stem}</span>
             </summary>
@@ -341,28 +343,40 @@ export default function AnswersPage({ params }: { params: { id: string } }) {
                 </div>
               )}
 
-              <p style={styles.answerLine}>
-                正确答案：{question.solverAnswer ?? "—"}　学生答案：{question.studentAnswer ?? "—"}
-              </p>
+              {group.indices.map((originalIndex, subIndex) => {
+                const subQuestion = batch.wrong[originalIndex];
+                const explanation = batch.explanations?.[originalIndex] ?? null;
+                if (subQuestion === undefined) return null;
+                return (
+                  <div key={originalIndex} style={subIndex > 0 ? styles.subQuestionDivider : undefined}>
+                    {group.indices.length > 1 && (
+                      <p style={styles.explainLabelFirst}>小问 {subQuestion.originalNo}</p>
+                    )}
+                    <p style={styles.answerLine}>
+                      正确答案：{subQuestion.solverAnswer ?? "—"}　学生答案：{subQuestion.studentAnswer ?? "—"}
+                    </p>
 
-              {explanation === null ? (
-                <p style={styles.errorBlock}>这道题的讲解没有生成成功，可以重新跑这个批次。</p>
-              ) : (
-                <>
-                  <p style={styles.explainLabelFirst}>解法</p>
-                  <ol style={styles.explainList}>
-                    {explanation.steps.map((step, i) => (
-                      <li key={i}>{step}</li>
-                    ))}
-                  </ol>
-                  <p style={styles.explainLabel}>题目分析</p>
-                  <p style={styles.explainText}>{explanation.analysis}</p>
-                  <p style={styles.explainLabel}>失分原因</p>
-                  <p style={styles.explainText}>{explanation.lostPoints}</p>
-                  <p style={styles.explainLabel}>怎么跟孩子讲</p>
-                  <p style={styles.explainText}>{explanation.teaching}</p>
-                </>
-              )}
+                    {explanation === null ? (
+                      <p style={styles.errorBlock}>这道题的讲解没有生成成功，可以重新跑这个批次。</p>
+                    ) : (
+                      <>
+                        <p style={styles.explainLabel}>解法</p>
+                        <ol style={styles.explainList}>
+                          {explanation.steps.map((step, i) => (
+                            <li key={i}>{step}</li>
+                          ))}
+                        </ol>
+                        <p style={styles.explainLabel}>题目分析</p>
+                        <p style={styles.explainText}>{explanation.analysis}</p>
+                        <p style={styles.explainLabel}>失分原因</p>
+                        <p style={styles.explainText}>{explanation.lostPoints}</p>
+                        <p style={styles.explainLabel}>怎么跟孩子讲</p>
+                        <p style={styles.explainText}>{explanation.teaching}</p>
+                      </>
+                    )}
+                  </div>
+                );
+              })}
 
               <AnimSection
                 batchId={params.id}
