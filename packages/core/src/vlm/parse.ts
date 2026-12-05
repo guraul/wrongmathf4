@@ -90,8 +90,19 @@ export const SolverOutput = z.object({
   answers: z.array(
     z.object({
       originalNo: z.string().min(1),
-      /** 只写最终结果，不写过程 */
-      answer: z.string().min(1),
+      /**
+       * 只写最终结果，不写过程。
+       *
+       * 模型给「最终答案」时常常不带引号：英语填空回 `5`、判断题回 `true`。
+       * 这里只兜住输出形态，不改判定口径：数字转字符串，布尔按判断题口径转 T/F。
+       */
+      answer: z
+        .union([z.string(), z.number(), z.boolean()])
+        .transform((value) => {
+          if (typeof value === "boolean") return value ? "T" : "F";
+          return String(value).trim();
+        })
+        .refine((value) => value.length > 0, { message: "答案不能为空" }),
     }),
   ),
 });
