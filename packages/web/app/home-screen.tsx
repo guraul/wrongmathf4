@@ -55,8 +55,12 @@ export default function HomeScreen({ initialSubject = "math" }: HomeScreenProps)
   // 切换学科时把选择写进 URL：刷新、返回都还能落回同一个学科，且不触发整页跳转
   useEffect(() => {
     const url = new URL(window.location.href);
-    if (subject === "english") url.searchParams.set("subject", "english");
-    else url.searchParams.delete("subject");
+    const current = url.searchParams.get("subject");
+    const wanted = subject === "english" ? "english" : null;
+    // 已经是目标值就不要动 URL：直达 /?subject=math 时不会把参数抹掉，也不产生多余历史
+    if (current === wanted) return;
+    if (wanted === null) url.searchParams.delete("subject");
+    else url.searchParams.set("subject", wanted);
     window.history.replaceState(null, "", url);
   }, [subject]);
 
