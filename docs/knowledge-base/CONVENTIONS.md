@@ -1,7 +1,7 @@
 # CONVENTIONS.md — 编码约定与红线
 
-> 最后更新: 2026-12-04 | commit: `2e5a5e5`
-> 覆盖路径: `tsconfig.base.json`, `vitest.config.ts`, `package.json`, `packages/core/src/ingest/pixels.ts`
+> 最后更新: 2026-12-05 | commit: `d435738`
+> 覆盖路径: `tsconfig.base.json`, `vitest.config.ts`, `package.json`, `packages/core/src/ingest/pixels.ts`, `packages/core/src/pdf/render.ts`
 
 ## 代码
 
@@ -46,3 +46,5 @@
 - 不让模型输出坐标或 HTML；模型只输出结构化参数。
 - 不改 `scripts/pipeline/`（生成物），要改就改共享包后用 `dsh-pipeline shim install` 重生成。
 - 不在主工作区改码：所有改动走 `scripts/pipeline/new-task.sh` 建的 worktree。
+- 不引打印机直连：`scripts/print-agent` 与 `print-agent` 根脚本已随 b24f123 删除，打印一律走导出 PDF；
+  要动打印就改 `packages/core/src/pdf/render.ts`，别把外设依赖加回来。

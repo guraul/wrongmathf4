@@ -1,6 +1,6 @@
 # OPERATIONS.md — 运行、部署与踩坑
 
-> 最后更新: 2026-12-04 | commit: `2e5a5e5`
+> 最后更新: 2026-12-05 | commit: `d435738`
 > 覆盖路径: `packages/web/next.config.mjs`, `packages/web/lib/store.ts`, `packages/web/lib/worker.ts`, `.dsh/pipeline.json`, `pnpm-workspace.yaml`, `packages/core/src/ingest/io.ts`, `packages/core/src/pipeline/run.ts`, `packages/core/src/cli/mask.ts`
 
 ## 环境变量
@@ -12,6 +12,7 @@
 | `DEEPSEEK_API_KEY` | 无 | 备用：DeepSeek 官方接口 |
 | `WM_PROVIDER` | 自动 | 强制指定 `opencode-go` / `deepseek`，写了不存在的值直接报错 |
 | `WRONGMATH_DATA_DIR` | 仓根 `data/` | 上传件与产物根目录（`packages/web/lib/store.ts` 读它） |
+| `WM_ADJUDICATOR_MODEL` | `hy4-flash` | 未批改卷**仲裁**用的模型（`packages/web/lib/worker.ts` 的 `createAdjudicator()`）；只在 `opencode-go` 提供方下生效，换模型复核判错题 |
 
 模型提供方与 key 的对应关系：
 
@@ -129,9 +130,13 @@ WRONGMATH_DATA_DIR=/tmp/wm pnpm dev   # 换数据目录
 ## 已知陷阱
 
 - **多页合并**：一个批次产出恰好一份复刻卷，不同作业要分开上传。
+- **上传页的「卷子类型」单选决定批次模式**：`ungraded`（未批改）时系统先自动批改再挑错题，
+  批次首条日志记「模式：未批改卷（系统先自动批改）」；进度里出现
+  「未批改卷：N 道题的两次求解对不上」「仲裁模型：hy4-flash」「复核判定学生答对，移出错题」都是正常日志，不是报错。
 - **图片不要预先缩小**：V1 把图缩到 2000px 宽导致小字糊掉，V2 改成放大 2–3 倍再送模型。
 - **`low` 档位会压到 512×512**：模型接口的 `detail` 必须用 `original`，否则 10px 的字直接不可读。
-- **批次进度里的「一处裁图外扩 N%」不是报错**：`image` 图型裁原图时按边检外框线（`packages/core/src/ingest/io.ts` 的 `cropToDataUrl`），检出被切断就逐级外扩重裁，外扩比例由 `packages/core/src/pipeline/run.ts` 写进进度日志；复刻卷里出现「图略」占位才是裁图失败（框越界或过小）。
+- **批次进度里的「一处裁图外扩 N%」不是报错**：`image` 图型裁原图时按边检外框线（`packages/core/src/ingest/io.ts` 的 `cropToDataUrl`），检出被切断就逐级外扩重裁，外扩比例写进进度日志；复刻卷里出现「图略」占位才是裁图失败（框越界、过小，或复核认定不是本题的图）。
+- **进度里的「一处裁图与题干对不上，已丢弃」是复核生效**：裁完的图会再让模型看一眼是不是本题的（`pipeline/images.ts` → `client.verifyCrop`），对不上就丢弃、渲染成「图略」——宁缺不错，别当成裁图 bug。
 - **进度里的「第 X 题的表格已从截图重抽成结构化表格」不是报错**：题干指向下表、图型却是 `image` 时，`run.ts` 会调 `judge/tables.ts` 兜底抽回（每页最多 3 次），失败保留原图。
 - **讲解生成失败不影响批次**：进度日志出现「讲解生成失败（题号）」只代表这题的家长版讲解占 `null`，批次照常完成。
 - **答案页动画首次点开要等**：按题生成（通常 8–20 秒，90 秒超时快速失败），生成后缓存进 `batch.json` 的 `animations`，再点秒开；「看动画」按钮点了没反应先看服务端日志。
@@ -159,7 +164,7 @@ batch.json → PDFKit 排版（A4、14mm 边距、自动分页）→ GET /api/ba
 
 - 排版代码：`packages/core/src/pdf/render.ts`（通过 `@wrongmath/core/pdf` 子入口引入，
   不进主 barrel，避免客户端组件把 `node:fs` 打进 bundle）
-- 七种图形全部矢量绘制：表格、单位表、数卡、除法竖式、弦图、组合图形；裁图直接嵌 JPEG/PNG
+- 九种图形全部矢量绘制：表格、单位表、数卡、除法竖式、弦图、组合图形、多边形、多图并排；裁图直接嵌 JPEG/PNG
 - 中文字体：优先手机 `/system/fonts/NotoSansCJK-Regular.ttc`，开发机退 Arial Unicode；
   注册后用「汉字宽度≈数字两倍 + 全角括号同宽」校验，TTC family 给错会退化成乱码
 - `pdfkit` 必须保持 external（打进 bundle 会触发 Next require-hook 的 `import.meta.url` 报错），

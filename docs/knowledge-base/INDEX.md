@@ -1,7 +1,7 @@
 # INDEX.md — 项目知识库索引总览
 
-> 最后更新: 2026-12-04 | commit: `2e5a5e5`
-> 覆盖路径: `package.json`, `pnpm-workspace.yaml`, `.dsh/pipeline.json`, `packages/core/src/index.ts`, `packages/core/src/explain/**`, `packages/core/src/anim/**`, `packages/core/src/judge/**`, `packages/core/src/render/**`, `packages/core/src/vlm/client.ts`, `packages/web/app/**`
+> 最后更新: 2026-12-05 | commit: `d435738`
+> 覆盖路径: `package.json`, `pnpm-workspace.yaml`, `.dsh/pipeline.json`, `packages/core/src/explain/**`, `packages/core/src/anim/**`, `packages/core/src/judge/**`, `packages/core/src/render/**`, `packages/core/src/pipeline/**`, `packages/core/src/pdf/**`, `packages/web/app/**`
 
 ## 使用说明
 
@@ -30,11 +30,12 @@
 
 | 能力 | 状态 |
 |---|---|
-| 批次/页面/题目/图形四类契约 | 现行（`packages/core/src/schema.ts`） |
+| 批次/页面/题目/图形契约（含 `polygon` / `panels` / `BatchMode`） | 现行（`packages/core/src/schema.ts`） |
 | 图片放大、红笔掩膜 | 现行（`packages/core/src/ingest/`） |
 | 多轮投票与三票判定（含红圈/划线语义复核） | 现行（`packages/core/src/judge/`） |
-| 图表分级渲染（table/chord 画出来，复杂图裁原图） | 现行（`packages/core/src/render/`） |
-| HTML 复刻渲染 | 现行（`packages/core/src/render/`） |
+| 未批改卷模式（系统自动批改 + 换模型仲裁） | 现行（`packages/core/src/pipeline/run.ts`） |
+| 图表分级渲染（table/chord/polygon/panels 画出来，复杂图裁原图并复核） | 现行（`packages/core/src/render/`） |
+| HTML 复刻渲染 + 复刻卷 PDF 导出 | 现行（`packages/core/src/render/`、`packages/core/src/pdf/`） |
 | 错题讲解（家长版答案页四段 + 追问对话） | 现行（`packages/core/src/explain/`、`packages/web/app/batches/`） |
 | 讲解动画（按题生成、点开才生成、可播放） | 现行（`packages/core/src/anim/`） |
 | 上传 / 列表 / 错题清单 / 下载界面 | 现行（`packages/web/app/`） |
@@ -81,13 +82,15 @@ wrongmathf4/
 | 契约 | `packages/core/src/schema.ts` | 五类数据的 zod 定义与类型导出 |
 | 图像输入 | `packages/core/src/ingest/` | 摆正、放大、红笔掩膜 |
 | 识别 | `packages/core/src/vlm/` | 图片 → 结构化题目（两轮：转写 / 独立求解）；`chat()` 供讲解/追问复用 |
+| 管线编排 | `packages/core/src/pipeline/` | 单页链路：预处理 → 转写投票 → 求解 → 判定 → 裁图复核；`run.ts` 也放未批改卷的双解与仲裁 |
 | 判定 | `packages/core/src/judge/` | 三票收敛、圈注语义复核、答案比对、掩膜聚类与对账、表格抽回 |
 | 讲解 | `packages/core/src/explain/` | 家长版答案页四段讲解的提示词与生成 |
 | 动画 | `packages/core/src/anim/` | 讲解动画分镜 schema / 提示词 / 生成 + 弦图参数化模板 |
-| 渲染 | `packages/core/src/render/` | 结构化数据 → HTML |
-| 图形 | `packages/core/src/render/figures.ts` | 参数 → SVG；`table` 出 HTML 表格，`image` 内联裁图 |
-| 接口 | `packages/web/app/api/` | 上传、查询、下载 |
-| 界面 | `packages/web/app/` | 上传页、列表页、预览页 |
+| 渲染 | `packages/core/src/render/` | 结构化数据 → HTML；渲染前带圈小问合并（`merge.ts`） |
+| 图形 | `packages/core/src/render/figures.ts` | 参数 → SVG；`table` 出 HTML 表格，`image` 内联裁图；`FIGURE_CSS` 供答案页复用 |
+| PDF | `packages/core/src/pdf/` | PDFKit 排版复刻卷 A4 PDF（七种图形矢量绘制） |
+| 接口 | `packages/web/app/api/` | 上传、查询、下载、PDF、追问、动画 |
+| 界面 | `packages/web/app/` | 上传页、列表页、预览页、答案页 |
 
 ## 速查表
 
