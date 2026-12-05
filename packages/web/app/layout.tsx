@@ -48,6 +48,10 @@ const rootVars = `
 .wm-input:focus { border-color: var(--wm-primary) !important; box-shadow: 0 0 0 3px var(--wm-border); outline: none; }
 
 .wm-input::placeholder { color: var(--wm-text-muted); opacity: 1; }
+
+.wm-link { text-decoration: none; }
+.wm-link:hover { text-decoration: underline; }
+.wm-link:focus-visible { outline: 2px solid var(--wm-info); outline-offset: 2px; border-radius: 4px; }
 `;
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

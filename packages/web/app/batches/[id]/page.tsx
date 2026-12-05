@@ -143,6 +143,16 @@ export default function BatchPage({ params }: { params: { id: string } }) {
               查看答案与讲解
             </Link>
 
+            <a
+              href={`/batches/${batch.id}/original`}
+              className="wm-interactive wm-secondary"
+              target="_blank"
+              rel="noreferrer"
+              style={styles.ghost}
+            >
+              看原图
+            </a>
+
             <a href={`/api/batches/${batch.id}/download`} className="wm-interactive wm-secondary"
               style={styles.ghost}>
               下载（HTML）
@@ -227,6 +237,15 @@ export default function BatchPage({ params }: { params: { id: string } }) {
                   {statusLabel(page.status)}
                   {page.status === "done" && ` · ${page.questions} 题 · ${page.wrong} 道错题`}
                   {page.error !== undefined && ` · ${page.error}`}
+                  <a
+                    href={`/batches/${batch.id}/original#page-${index + 1}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="wm-link"
+                    style={{ marginLeft: tokens.space[2], color: tokens.color.info }}
+                  >
+                    看原图
+                  </a>
                 </div>
               </div>
             ))}
