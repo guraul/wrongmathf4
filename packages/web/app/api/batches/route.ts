@@ -13,10 +13,11 @@ export async function GET(request: Request) {
   const batches = await listBatches();
   // 学科入口各看各的：不传 subject 时保持旧行为（全部）
   const subject = new URL(request.url).searchParams.get("subject");
+  if (subject !== null && !isSubjectId(subject)) {
+    return NextResponse.json({ error: `未知学科：${subject}` }, { status: 400 });
+  }
   const filtered =
-    subject === null
-      ? batches
-      : batches.filter((batch) => (batch.subject ?? "math") === (isSubjectId(subject) ? subject : "math"));
+    subject === null ? batches : batches.filter((batch) => (batch.subject ?? "math") === subject);
   return NextResponse.json({ batches: filtered });
 }
 

@@ -133,7 +133,7 @@ export default function BatchPage({ params }: { params: { id: string } }) {
 
       {batch.error !== undefined && <p style={styles.errorBlock}>失败原因：{batch.error}</p>}
 
-      {batch.status === "done" && (
+      {batch.status === "done" && batch.wrong.length > 0 && (
         <>
           <a href={`/api/batches/${batch.id}/pdf`} className="wm-interactive wm-primary"
           style={{ ...styles.button, width: "100%" }}>
