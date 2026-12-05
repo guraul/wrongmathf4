@@ -35,6 +35,14 @@ export interface BatchRecord {
   explanations?: Array<Explanation | null>;
   /** 每道错题的讲解动画脚本，与 wrong 同序（未生成/失败为 null）；点开才生成 */
   animations?: Array<Animation | null>;
+  /**
+   * 未收录的题：老师有红色标记、但系统复核认为没写错，所以没进复刻卷。
+   *
+   * 典型（2026-12-05 实测）：工厂题 6.(2) 学生算出 16 块是对的，
+   * 老师批的是「应写 ≈16，不要写 16块……0.12kg」——书写格式问题，判定模型没有这个类别。
+   * 家长会问「这题怎么没收录」，所以把理由原样留下，卷末写出来。
+   */
+  excluded?: WrongItem[];
   /** 处理日志，前端直接显示，省得猜"卡在哪了" */
   log: string[];
   error?: string;

@@ -15,3 +15,4 @@ export * from "./anim/prompt.js";
 export * from "./anim/generate.js";
 export * from "./anim/chordTemplate.js";
 export * from "./render/figures.js";
+export * from "./render/merge.js";

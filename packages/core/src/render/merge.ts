@@ -23,13 +23,26 @@ function commonPrefix(a: string, b: string): string {
  * 只合并**带圈小问**（①…⑩）且父编号相同、题干共享足够长前缀的相邻题；
  * `（1）（2）` 那种并列小题不合并——它们是独立题目，合起来反而看不懂。
  */
-export function mergeSubQuestions(questions: Question[]): Question[] {
-  const merged: Question[] = [];
+export interface SubQuestionGroup {
+  /** 合并后的题目（单小问时就是原题） */
+  question: Question;
+  /** 这一组在原始数组里的下标，答案页按它取讲解与动画 */
+  indices: number[];
+}
 
-  for (const question of questions) {
+/**
+ * 按带圈小问分组，返回合并后的题目 + 原始下标。
+ *
+ * 复刻卷只要合并后的题目；答案页还要按原始下标取每个小问的讲解，所以两件事分开做。
+ */
+export function groupSubQuestions(questions: Question[]): SubQuestionGroup[] {
+  const merged: SubQuestionGroup[] = [];
+
+  for (const [index, question] of questions.entries()) {
     const current = splitCircled(question.originalNo);
     const previousIndex = merged.length - 1;
-    const previous = previousIndex >= 0 ? merged[previousIndex] : undefined;
+    const previousGroup = previousIndex >= 0 ? merged[previousIndex] : undefined;
+    const previous = previousGroup?.question;
     const previousSplit = previous === undefined ? null : splitCircled(previous.originalNo);
 
     // 已经是合并后的编号（父编号），后续小问要能接上
@@ -40,13 +53,13 @@ export function mergeSubQuestions(questions: Question[]): Question[] {
         : previous.originalNo === current?.parent);
 
     if (current === null || previous === undefined || !sameParent) {
-      merged.push(question);
+      merged.push({ question, indices: [index] });
       continue;
     }
 
     const prefix = commonPrefix(previous.stem, question.stem);
     if (prefix.length < 12) {
-      merged.push(question);
+      merged.push({ question, indices: [index] });
       continue;
     }
 
@@ -56,13 +69,21 @@ export function mergeSubQuestions(questions: Question[]): Question[] {
     const rightLine = rightRest.startsWith(current.marker) ? rightRest : `${current.marker}${rightRest}`;
 
     merged[previousIndex] = {
-      ...previous,
-      originalNo: current.parent,
-      stem: `${prefix.trim()} ${leftLine} ${rightLine}`.replace(/\s+/g, " ").trim(),
-      // 图形只留一份：两个小问共用同一幅图
-      figures: previous.figures.length > 0 ? previous.figures : question.figures,
+      question: {
+        ...previous,
+        originalNo: current.parent,
+        stem: `${prefix.trim()} ${leftLine} ${rightLine}`.replace(/\s+/g, " ").trim(),
+        // 图形只留一份：两个小问共用同一幅图
+        figures: previous.figures.length > 0 ? previous.figures : question.figures,
+      },
+      indices: [...(previousGroup?.indices ?? []), index],
     };
   }
 
   return merged;
+}
+
+/** 复刻卷只要合并后的题目 */
+export function mergeSubQuestions(questions: Question[]): Question[] {
+  return groupSubQuestions(questions).map((group) => group.question);
 }

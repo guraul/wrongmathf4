@@ -20,6 +20,14 @@ interface Batch {
   createdAt: string;
   pages: Array<{ name: string; status: string; wrong: number; questions: number; error?: string }>;
   wrong: Question[];
+  /** 老师有标记、但复核认为没错，所以没进复刻卷的题 */
+  excluded?: Array<{
+    originalNo: string;
+    stem: string;
+    studentAnswer: string | null;
+    solverAnswer: string | null;
+    evidence: Record<string, unknown>;
+  }>;
   log: string[];
   error?: string;
 }
@@ -130,14 +138,7 @@ export default function BatchPage({ params }: { params: { id: string } }) {
             <Link href={`/batches/${batch.id}/answers`} style={styles.ghost}>
               查看答案与讲解
             </Link>
-            <a
-              href={`/api/batches/${batch.id}/download?inline=1`}
-              target="_blank"
-              rel="noreferrer"
-              style={styles.ghost}
-            >
-              网页预览
-            </a>
+
             <a href={`/api/batches/${batch.id}/download`} style={styles.ghost}>
               下载（HTML）
             </a>
@@ -152,6 +153,31 @@ export default function BatchPage({ params }: { params: { id: string } }) {
               src={`/api/batches/${batch.id}/download?inline=1&embed=1`}
               style={styles.previewIframe}
             />
+          </div>
+        </>
+      )}
+
+      {(batch.excluded ?? []).length > 0 && (
+        <>
+          <h2 style={styles.h2}>未收录说明</h2>
+          <div style={styles.card}>
+            <p style={styles.muted}>
+              下面这些题老师有标记，但系统没有判定为错，所以没有收进复刻卷（卷末也有同样说明）。
+            </p>
+            {(batch.excluded ?? []).map((item) => (
+              <div key={item.originalNo} style={{ marginTop: tokens.space[3] }}>
+                <div style={{ fontSize: tokens.font.size.sm, fontWeight: tokens.font.weight.semibold }}>
+                  {item.originalNo}
+                </div>
+                <div style={{ ...styles.muted, marginTop: 2 }}>
+                  {String(item.evidence.reason ?? "复核未发现错误")}
+                </div>
+                <div style={{ ...styles.muted, marginTop: 2 }}>
+                  学生答案：{item.studentAnswer ?? "—"}　正确答案：{item.solverAnswer ?? "—"}
+                  {typeof item.evidence.markNote === "string" ? `　老师标记：${item.evidence.markNote}` : ""}
+                </div>
+              </div>
+            ))}
           </div>
         </>
       )}

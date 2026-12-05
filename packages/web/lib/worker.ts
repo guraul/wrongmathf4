@@ -206,6 +206,7 @@ async function processBatch(id: string): Promise<void> {
   if (adjudicator !== null) push(record, `仲裁模型：${adjudicator.label}`);
 
   const allWrong: BatchRecord["wrong"] = [];
+  const allExcluded: BatchRecord["excluded"] = [];
 
   for (const [index, page] of record.pages.entries()) {
     page.status = "processing";
@@ -223,7 +224,11 @@ async function processBatch(id: string): Promise<void> {
       page.questions = questions.length;
 
       for (const q of questions) {
-        if (q.verdict !== "wrong") continue;
+        if (q.verdict !== "wrong") {
+          // 老师标了叉/做了批注，但系统复核认为没错——留下理由，卷末写「未收录说明」
+          if (q.teacherMark === "wrong" || q.teacherMark === "annotated") allExcluded.push(q);
+          continue;
+        }
         page.wrong += 1;
         allWrong.push(q);
       }
@@ -239,6 +244,10 @@ async function processBatch(id: string): Promise<void> {
   }
 
   record.wrong = allWrong;
+  if (allExcluded.length > 0) {
+    record.excluded = allExcluded;
+    push(record, `另有 ${allExcluded.length} 道题老师有标记、复核未判错，已写入卷末「未收录说明」`);
+  }
 
   const donePages = record.pages.filter((p) => p.status === "done").length;
   if (donePages === 0) {
