@@ -38,7 +38,7 @@ export async function generateAnimation(
 
   let lastError: unknown = null;
   for (let attempt = 0; attempt < 2; attempt++) {
-    const text = await client.chat(messages);
+    const text = await client.chat(messages, { json: true });
     try {
       const animation = Animation.parse(extractJson(text));
       return animationTimelineValid(animation) ? animation : normalizeTimeline(animation);

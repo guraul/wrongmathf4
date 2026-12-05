@@ -16,7 +16,7 @@ export async function generateExplanation(client: VlmClient, question: Question)
   // 所以解析失败再要一遍——一次重试能救回绝大多数，仍失败才往上抛。
   let lastError: unknown = null;
   for (let attempt = 0; attempt < 2; attempt++) {
-    const text = await client.chat(messages);
+    const text = await client.chat(messages, { json: true });
     try {
       return Explanation.parse(extractJson(text));
     } catch (error) {

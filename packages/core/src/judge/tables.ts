@@ -78,7 +78,7 @@ export async function upgradeTableFigures(
               { type: "image_url", image_url: { url: dataUrl, detail: "original" } },
             ],
           },
-        ]);
+        ], { json: true });
         // 模型不一定会带 "type":"table"，这里补上再校验（其余未知字段会被 zod 丢掉）
         const raw = extractJson(text);
         const parsed = TableFigure.safeParse(

@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { VlmClient, buildChatMessages, resolveProvider } from "@wrongmath/core";
 import { loadEnv } from "@wrongmath/core/env";
 
+import { plainReply } from "../../../../../lib/chat";
 import { envCandidates, getBatch } from "../../../../../lib/store";
 
 export const runtime = "nodejs";
@@ -73,8 +74,8 @@ export async function POST(request: Request, { params }: { params: { id: string 
   const messages = buildChatMessages(question, batch.explanations?.[index] ?? null, history);
 
   try {
-    const reply = await client.chat(messages);
-    return NextResponse.json({ reply });
+    const raw = await client.chat(messages);
+    return NextResponse.json({ reply: plainReply(raw) });
   } catch (error) {
     return NextResponse.json(
       { error: error instanceof Error ? error.message : String(error) },

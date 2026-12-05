@@ -188,3 +188,34 @@ describe("模型客户端", () => {
     await expect(client.transcribe("data:image/png;base64,AAA")).rejects.not.toThrow(/sk-secret-value/);
   });
 });
+describe("追问不再强制 JSON", () => {
+  it("chat 默认不带 response_format，transcribe 仍然带", async () => {
+    const chatFetch = fakeFetch("0 在小学不谈因数……");
+    const client = new VlmClient({ apiKey: "k", fetchImpl: chatFetch });
+    const reply = await client.chat([{ role: "user", content: "0 有因数吗？" }]);
+    expect(reply).toContain("不谈因数");
+    expect(requestBody(chatFetch).response_format).toBeUndefined();
+
+    const transcribeFetch = fakeFetch(
+      JSON.stringify({ questions: [{ originalNo: "1", kind: "fill", stem: "x", teacherMark: "none" }] }),
+    );
+    await new VlmClient({ apiKey: "k", fetchImpl: transcribeFetch }).transcribe("data:image/png;base64,AAA");
+    expect(requestBody(transcribeFetch).response_format).toEqual({ type: "json_object" });
+  });
+
+  it("显式要求 JSON 时仍然带上", async () => {
+    const fetchImpl = fakeFetch('{"answer":"好"}');
+    await new VlmClient({ apiKey: "k", fetchImpl }).chat([{ role: "user", content: "x" }], { json: true });
+    expect(requestBody(fetchImpl).response_format).toEqual({ type: "json_object" });
+  });
+});
+describe("结构化调用方仍要 JSON", () => {
+  it("讲解生成走 chat(messages, {json:true})，请求体带 response_format", async () => {
+    const fetchImpl = fakeFetch(
+      JSON.stringify({ steps: ["1"], analysis: "a", lostPoints: "b", teaching: "c" }),
+    );
+    const client = new VlmClient({ apiKey: "k", fetchImpl });
+    await client.chat([{ role: "user", content: "讲解" }], { json: true });
+    expect(requestBody(fetchImpl).response_format).toEqual({ type: "json_object" });
+  });
+});
