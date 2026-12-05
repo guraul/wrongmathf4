@@ -1,7 +1,7 @@
 # DATA.md — 数据与文件
 
-> 最后更新: 2026-12-04 | commit: `2e5a5e5`
-> 覆盖路径: `packages/core/src/schema.ts`, `packages/core/src/ingest/pixels.ts`
+> 最后更新: 2026-12-05 | commit: `d435738`
+> 覆盖路径: `packages/core/src/schema.ts`, `packages/core/src/ingest/pixels.ts`, `packages/web/lib/store.ts`
 
 ## 数据模型
 
@@ -9,16 +9,19 @@
 
 | 对象 | 关键字段 | 说明 |
 |---|---|---|
-| `Batch` | `id, source, createdAt, status, pages, questions, htmlPath` | 一次上传 = 一个批次 = 一份复刻卷 |
+| `Batch` | `id, source, createdAt, status, pages, questions, htmlPath` | 一次上传 = 一个批次 = 一份复刻卷；批次记录另带 `mode`（`graded` 默认 / `ungraded`，见下） |
 | `Page` | `id, index, imagePath, width, height` | 批次里的一页 |
 | `Question` | `originalNo, sequence, kind, stem, figures, teacherMark, studentAnswer, solverAnswer, verdict, confidence, evidence` | 一道题 |
-| `Figure` | `type` + 参数 | 七种：`composite` / `division` / `cards` / `unitTable` / `table` / `image` / `chord` |
+| `Figure` | `type` + 参数 | 九种：`composite` / `division` / `cards` / `unitTable` / `table` / `image` / `chord` / `polygon` / `panels` |
 | `Explanation` | `steps, analysis, lostPoints, teaching` | 一道错题的讲解（家长版答案页用）：解法 → 分析 → 失分原因 → 教学建议 |
 
 约定：
 
 - **尺寸是字符串**（`"0.8"`），不用浮点，避免 `0.1+0.2` 这类误差进契约；生成器自己做转换并报错。
 - `originalNo` 保留卷面原印编号（`2(1)`、`3(5)①`），`sequence` 只用于排序。
+- `mode`（`BatchMode`，`schema.ts` 的 `graded` / `ungraded`）存在 Web 侧批次记录（`packages/web/lib/store.ts`），
+  不在 `Batch` 契约里；老批次缺省 `graded`，无数据迁移。决定这一批怎么批改，见 ARCHITECTURE「未批改卷模式」。
+- `polygon` / `panels` 的顶点、线段、方格纸参数都进 `figures`（JSON 往返保留），渲染按包围盒归一化，模型给的尺度不影响版面。
 - `teacherMark` 四值：`right` / `wrong` / `annotated`（红圈、划线等批改痕迹）/ `none`。
 - `studentAnswer` 是学生写在卷面上的原样答案（家长版答案页对照用），与 `solverAnswer`（模型独立求解）分开存。
 - `Explanation` 四段都有默认值，模型少给一段不至于整条解析失败；批次记录里与 `wrong` 同序存
