@@ -6,7 +6,8 @@
  */
 export function plainReply(raw: string): string {
   const text = raw.trim();
-  const fenced = text.match(/```(?:json)?\s*([\s\S]*?)```/);
+  // 只在「整段被围栏包住」时解包：正文中部的行内代码围栏不能当外壳，否则围栏外的正文会被丢掉
+  const fenced = text.match(/^```(?:json)?\s*([\s\S]*?)```$/);
   const body = (fenced?.[1] ?? text).trim();
   if (!body.startsWith("{")) return body;
 

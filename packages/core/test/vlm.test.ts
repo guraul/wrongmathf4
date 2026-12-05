@@ -209,3 +209,13 @@ describe("追问不再强制 JSON", () => {
     expect(requestBody(fetchImpl).response_format).toEqual({ type: "json_object" });
   });
 });
+describe("结构化调用方仍要 JSON", () => {
+  it("讲解生成走 chat(messages, {json:true})，请求体带 response_format", async () => {
+    const fetchImpl = fakeFetch(
+      JSON.stringify({ steps: ["1"], analysis: "a", lostPoints: "b", teaching: "c" }),
+    );
+    const client = new VlmClient({ apiKey: "k", fetchImpl });
+    await client.chat([{ role: "user", content: "讲解" }], { json: true });
+    expect(requestBody(fetchImpl).response_format).toEqual({ type: "json_object" });
+  });
+});
