@@ -53,7 +53,7 @@ export default function HomeScreen({ subject = "math" }: HomeScreenProps) {
 
   useEffect(() => {
     void refresh();
-    // 有批次在跑就每秒刷新，全部结束后放慢
+    // 每 3 秒刷新一次：有批次在跑时状态跟得上，跑完也不会一直空转
     const timer = setInterval(() => {
       void refresh();
     }, 3000);

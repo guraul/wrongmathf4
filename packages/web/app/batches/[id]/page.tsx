@@ -68,13 +68,14 @@ export default function BatchPage({ params }: { params: { id: string } }) {
         if (res.status === 409) throw new Error(data.error ?? "批次正在处理中，等它跑完再删");
         throw new Error(data.error ?? `删除失败（HTTP ${res.status}）`);
       }
-      router.push("/");
+      // 删完回自己的学科列表，不要把人从英语带到数学
+      router.push(batch?.subject === "english" ? "/english" : "/math");
     } catch (error) {
       // 手机上一屏就能看到错误，不弹 alert 打断
       setDeleteError(`删除失败：${(error as Error).message}`);
       setDeleting(false);
     }
-  }, [params.id, router]);
+  }, [params.id, router, batch?.subject]);
 
   useEffect(() => {
     void refresh();
