@@ -29,12 +29,11 @@ describe("学科配置（数学）", () => {
     expect(mathProfile.figures).toBe(true);
   });
 
-  it("英文还没接入时显式报错，不静默按数学处理", () => {
-    // english 是合法学科 id，但配置还没落地
+  it("英文已接入；未知学科显式报错，不静默按数学处理", () => {
     expect(isSubjectId("math")).toBe(true);
     expect(isSubjectId("english")).toBe(true);
     expect(isSubjectId("physics")).toBe(false);
-    expect(hasSubjectProfile("english")).toBe(false);
-    expect(() => getSubjectProfile("english")).toThrow(/还没有接入/);
+    expect(hasSubjectProfile("english")).toBe(true);
+    expect(getSubjectProfile("english").label).toBe("英语");
   });
 });

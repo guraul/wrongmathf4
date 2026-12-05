@@ -74,6 +74,17 @@ export async function runPage(
     onRun: (index, page) => opts.onProgress?.(`第 ${index} 轮转写：${page.questions.length} 题`),
   });
   const repaired = repairStems(consensus.page);
+  // 不开几何图的学科（英语）：转写就算返了图形参数也丢掉，只保留裁图/表格这类兜底形态
+  if (!profile.figures) {
+    const kept = new Set(["image", "table"]);
+    for (const question of repaired.page.questions) {
+      const before = question.figures.length;
+      question.figures = question.figures.filter((figure) => kept.has(figure.type));
+      if (question.figures.length !== before) {
+        opts.onProgress?.(`  ${question.originalNo}：该学科不用几何图，已丢弃 ${before - question.figures.length} 个图形`);
+      }
+    }
+  }
   if (repaired.inherited.length > 0) {
     opts.onProgress?.(`${repaired.inherited.length} 道题沿用了大题公共题干`);
   }
@@ -129,6 +140,7 @@ export async function runPage(
     redVerifiedMarks,
     mode,
     compare: profile.compareAnswers,
+    subjectiveReason: profile.subjectiveReason,
   });
 
   if (mode === "ungraded") {

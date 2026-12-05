@@ -46,4 +46,6 @@ export interface SubjectProfile {
   animation: boolean;
   /** 是否支持几何图形（英语关闭 polygon/composite） */
   figures: boolean;
+  /** 主观题（作文、翻译）的说明文案；缺省「主观题，不参与判定」 */
+  subjectiveReason?: string;
 }

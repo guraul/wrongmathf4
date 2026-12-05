@@ -27,6 +27,8 @@ export interface JudgeInput {
   annotationError?: boolean | null;
   /** 老师标出位置的原文（余数 8 米、周长 10），进 evidence 供人核对 */
   markNote?: string;
+  /** 主观题说明文案；缺省「主观题，不参与判定」，英语用「作文/翻译暂不支持自动批改」 */
+  subjectiveReason?: string;
 }
 
 export interface JudgeResult {
@@ -51,7 +53,7 @@ export function decide(input: JudgeInput): JudgeResult {
     return {
       verdict: "unknown",
       confidence: 0,
-      evidence: { reason: "主观题，不参与判定", rulesFailed },
+      evidence: { reason: input.subjectiveReason ?? "主观题，不参与判定", rulesFailed },
     };
   }
 
