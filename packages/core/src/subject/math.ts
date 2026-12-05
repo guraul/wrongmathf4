@@ -37,6 +37,7 @@ export const mathProfile: SubjectProfile = {
     system: EXPLAIN_SYSTEM,
   },
   compareAnswers,
+  solverFallback: true,
   animation: true,
   figures: true,
 };

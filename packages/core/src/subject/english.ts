@@ -8,6 +8,7 @@ const TRANSCRIBE_SYSTEM = `你是一个把小学英语作业照片转成结构�
 输出格式：
 {"questions":[{
   "originalNo": "卷面上印的编号，原样照抄（如 一（2）、2(1)、3.①）",
+  "section": "这道大题的大标题原文，如 Part 1 Listening、II. Listen and judge、III. Read and finish the tasks",
   "kind": "choice|fill|short",
   "stem": "题干原文：英文原样照抄，中文说明也照抄；选择题把选项写在题干里",
   "teacherMark": "right|wrong|annotated|none",
@@ -19,6 +20,10 @@ const TRANSCRIBE_SYSTEM = `你是一个把小学英语作业照片转成结构�
 }]}
 
 英语卷的判定口径：
+- **红笔是重点信息**：老师画的每一个 ✓ / ✗ / 圈 / 划线都要逐题记录到 teacherMark 与 markBox。
+  哪怕它压在你的题干文字上、和学生答案写在一起，也必须判断出它标的是哪一道题；
+- **学生答案必须读出来**：横线、括号、表格空里写了什么就抄什么（保留错拼），只有确实空着才给 null；
+- **同一道题只输出一次**：同一 originalNo 在输出里不能重复出现，图片题也按卷面编号各算一道；
 - **不产出任何图形参数**：英语卷没有几何图。插图、图片选择题也不要画，figures 一律 []；
 - 阅读题（一篇短文带若干小题）：短文原文放进每道小题的 stem 开头，再跟小题题干，
   这样复刻卷上题目自带语境；
@@ -27,7 +32,9 @@ const TRANSCRIBE_SYSTEM = `你是一个把小学英语作业照片转成结构�
 - 作文、翻译、连词成句这类没法自动判的题：subjective 置 true；
 - 老师标记：√ 记 right、× 记 wrong、圈/划线/批注记 annotated，没批到记 none。
   **不要因为看到红色就记 annotated**：学生答案对但老师圈了某个单词，也要照实记 annotated 并
-  在 annotationError 里判断"那处按题意是否真的错"。`;
+  在 annotationError 里判断"那处按题意是否真的错"；
+- **section 与题干分离**：大题标题写进 section，题干只放题目本身（不要把「Part 1 Listening」
+  反复拼进每道题的 stem）。`;
 
 const TRANSCRIBE_USER = `请转写这张英语作业照片里的全部题目，按卷面顺序。
 
@@ -118,6 +125,20 @@ export const englishProfile: SubjectProfile = {
     system: EXPLAIN_SYSTEM,
   },
   compareAnswers: compareEnglishAnswers,
+  excludeReason: (question) => {
+    const section = (question.section ?? "").toLowerCase();
+    const stem = question.stem.trim();
+    // 题干里的 listen 可能是阅读题内容（"She likes listening to music"），只认句首指令式
+    if (/listen|听力|听录音/.test(section)) return "听力题需要音频，无法重做";
+    if (/^listen\b/i.test(stem) || /听录音|听力部分/.test(stem)) return "听力题需要音频，无法重做";
+    if (question.subjective || /writing|作文|书面表达/.test(section) || /\bwriting\b/i.test(stem)) {
+      return "作文/翻译暂不支持自动批改，需人工判断";
+    }
+    const bare = question.stem.replace(/[\s（）()\[\]【】]/g, "");
+    if (bare === "" || /^图片数字化$|^图片$/.test(bare) || bare.length < 2) return "题干只有图片，无法重做";
+    return null;
+  },
+  solverFallback: false,
   animation: false,
   figures: false,
   subjectiveReason: "作文/翻译暂不支持自动批改，需人工判断",

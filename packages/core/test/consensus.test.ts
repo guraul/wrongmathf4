@@ -17,6 +17,7 @@ function page(entries: Array<[string, "right" | "wrong" | "none", string?]>): Ra
   return {
     questions: entries.map(([originalNo, teacherMark, stem]) => ({
       originalNo,
+      section: "",
       kind: "geometry" as const,
       stem: stem ?? `${originalNo} 的题干`,
       figures: [],
@@ -399,6 +400,7 @@ describe("同号多题（填空行）", () => {
   const make = (marks: Array<"right" | "wrong">) => ({
     questions: marks.map((teacherMark, i) => ({
       originalNo: "一",
+      section: "",
       kind: "unitFill" as const,
       stem: `第 ${i + 1} 行填空`,
       figures: [],
