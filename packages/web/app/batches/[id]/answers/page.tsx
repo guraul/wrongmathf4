@@ -32,6 +32,33 @@ interface Batch {
   animations?: Array<Animation | null>;
 }
 
+/**
+ * 追问气泡里的正文。
+ *
+ * 模型偶尔会带 `**加粗**` 或 markdown 标题，直接当纯文本显示会露出星号；
+ * 这里只认加粗与分段——数学讲解不需要更复杂的排版，多余语法一律当普通字符。
+ */
+function RichText({ text }: { text: string }) {
+  const paragraphs = text.split(/\n{2,}/);
+  return (
+    <>
+      {paragraphs.map((paragraph, index) => (
+        <p key={index} style={{ margin: index === 0 ? 0 : "8px 0 0" }}>
+          {paragraph.split(/(\*\*[^*]+\*\*)/g).map((piece, pieceIndex) => {
+            const bold = /^\*\*[^*]+\*\*$/.test(piece);
+            if (!bold) return <span key={pieceIndex}>{piece}</span>;
+            return (
+              <strong key={pieceIndex} style={{ fontWeight: 600 }}>
+                {piece.slice(2, -2)}
+              </strong>
+            );
+          })}
+        </p>
+      ))}
+    </>
+  );
+}
+
 /** 单题的对话区：围绕这道题的讲解继续追问 */
 function ChatBox({ batchId, index }: { batchId: string; index: number }) {
   const [messages, setMessages] = useState<Array<{ role: "user" | "assistant"; content: string }>>([]);
@@ -64,28 +91,90 @@ function ChatBox({ batchId, index }: { batchId: string; index: number }) {
 
   return (
     <div style={{ marginTop: 12, borderTop: "1px dashed #ddd", paddingTop: 12 }}>
-      <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-        {messages.map((m, i) => (
-          <div
-            key={i}
-            style={{
-              alignSelf: m.role === "user" ? "flex-end" : "flex-start",
-              maxWidth: "88%",
-              background: m.role === "user" ? "#111" : "#f6f6f4",
-              color: m.role === "user" ? "#fff" : "#111",
-              borderRadius: 10,
-              padding: "8px 12px",
-              whiteSpace: "pre-wrap",
-              lineHeight: 1.7,
-            }}
-          >
-            {m.content}
+      <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+        {messages.map((m, i) =>
+          m.role === "user" ? (
+            <div
+              key={i}
+              style={{
+                alignSelf: "flex-end",
+                maxWidth: "82%",
+                background: "#111",
+                color: "#fff",
+                borderRadius: "14px 14px 4px 14px",
+                padding: "9px 14px",
+                lineHeight: 1.65,
+                fontSize: 14.5,
+                whiteSpace: "pre-wrap",
+                wordBreak: "break-word",
+              }}
+            >
+              {m.content}
+            </div>
+          ) : (
+            <div key={i} style={{ alignSelf: "flex-start", maxWidth: "92%", display: "flex", gap: 8 }}>
+              <div
+                aria-hidden
+                style={{
+                  flex: "0 0 auto",
+                  width: 26,
+                  height: 26,
+                  marginTop: 2,
+                  borderRadius: "50%",
+                  background: "#e8eef7",
+                  color: "#3b67a8",
+                  fontSize: 12,
+                  fontWeight: 600,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                }}
+              >
+                师
+              </div>
+              <div
+                style={{
+                  background: "#fff",
+                  border: "1px solid #e6e6e3",
+                  boxShadow: "0 1px 2px rgba(0,0,0,0.04)",
+                  borderRadius: "4px 14px 14px 14px",
+                  padding: "10px 14px",
+                  color: "#1a1a1a",
+                  lineHeight: 1.78,
+                  fontSize: 14.5,
+                  wordBreak: "break-word",
+                }}
+              >
+                <RichText text={m.content} />
+              </div>
+            </div>
+          ),
+        )}
+        {busy && (
+          <div style={{ alignSelf: "flex-start", display: "flex", gap: 8, alignItems: "center" }}>
+            <div
+              aria-hidden
+              style={{
+                width: 26,
+                height: 26,
+                borderRadius: "50%",
+                background: "#e8eef7",
+                color: "#3b67a8",
+                fontSize: 12,
+                fontWeight: 600,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+              }}
+            >
+              师
+            </div>
+            <span style={{ ...styles.muted, fontSize: 13 }}>老师正在想…</span>
           </div>
-        ))}
-        {busy && <p style={styles.muted}>老师正在想…</p>}
+        )}
       </div>
 
-      <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
+      <div style={{ display: "flex", gap: 8, marginTop: 14 }}>
         <input
           value={input}
           onChange={(e) => setInput(e.target.value)}
@@ -93,7 +182,15 @@ function ChatBox({ batchId, index }: { batchId: string; index: number }) {
             if (e.key === "Enter") void send();
           }}
           placeholder="继续问，比如：这题还有别的解法吗？"
-          style={{ flex: 1, padding: "8px 10px", borderRadius: 8, border: "1px solid #ccc", fontSize: 14 }}
+          style={{
+            flex: 1,
+            padding: "11px 14px",
+            borderRadius: 999,
+            border: "1.5px solid #dcdcd8",
+            fontSize: 14.5,
+            outline: "none",
+            background: "#fff",
+          }}
         />
         <button type="button" onClick={() => void send()} disabled={busy} style={styles.button}>
           发送

@@ -88,12 +88,12 @@ export class VlmClient {
    * 前面 3 轮的转写白做。这里对**连接类**错误重试，HTTP 5xx / 429 也重试，
    * 4xx（鉴权、参数错）不重试——重试也不会变好，只会拖时间。
    */
-  private async complete(messages: ChatMessage[]): Promise<string> {
+  private async complete(messages: ChatMessage[], opts: { json?: boolean } = {}): Promise<string> {
     const attempts = 3;
     let lastError: unknown = null;
     for (let attempt = 1; attempt <= attempts; attempt++) {
       try {
-        return await this.completeOnce(messages);
+        return await this.completeOnce(messages, opts.json ?? this.jsonMode);
       } catch (error) {
         lastError = error;
         const message = error instanceof Error ? error.message : String(error);
@@ -108,7 +108,7 @@ export class VlmClient {
     throw lastError;
   }
 
-  private async completeOnce(messages: ChatMessage[]): Promise<string> {
+  private async completeOnce(messages: ChatMessage[], jsonMode = this.jsonMode): Promise<string> {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), this.timeoutMs);
 
@@ -124,7 +124,7 @@ export class VlmClient {
           model: this.model,
           messages,
           max_tokens: this.maxTokens,
-          ...(this.jsonMode ? { response_format: { type: "json_object" } } : {}),
+          ...(jsonMode ? { response_format: { type: "json_object" } } : {}),
         }),
         signal: controller.signal,
       });
@@ -174,8 +174,15 @@ export class VlmClient {
 
   /** 第一轮：图片 → 题目（含学生作答与老师标记）。 */
   /** 通用文本对话：讲解生成、答案解析页的追问都走这里 */
-  async chat(messages: ChatMessage[]): Promise<string> {
-    return this.complete(messages);
+  /**
+   * 自由问答（答案解析页的追问）。
+   *
+   * 默认**不套 response_format: json_object**：追问要的是一段人话，
+   * 强制 JSON 会让模型把回答塞进 {"answer": ...}，前端直接把原始 JSON 显示给家长
+   * （2026-12-05 实测）。需要结构化时才显式传 { json: true }。
+   */
+  async chat(messages: ChatMessage[], opts: { json?: boolean } = {}): Promise<string> {
+    return this.complete(messages, { json: opts.json ?? false });
   }
 
   async transcribe(imageDataUrl: string, mode: BatchMode = "graded"): Promise<RawPage> {
