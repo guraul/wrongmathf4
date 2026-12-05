@@ -98,3 +98,15 @@ describe("英语 v1：判错只认红笔", () => {
     expect(judge(false, "wrong")?.verdict).toBe("wrong");
   });
 });
+
+describe("英语 v1：排除规则的口径边界", () => {
+  const exclude = (q: RawPage["questions"][number]) => englishProfile.excludeReason?.(q) ?? null;
+
+  it("阅读题干里出现 listening 不算听力题", () => {
+    expect(exclude(raw({ stem: "My sister likes listening to music after school." }))).toBeNull();
+  });
+
+  it("以 Listen 开头的指令式题干仍算听力", () => {
+    expect(exclude(raw({ stem: "Listen and judge. 1. Tom practised running." }))).not.toBeNull();
+  });
+});

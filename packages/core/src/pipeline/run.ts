@@ -93,6 +93,13 @@ export async function runPage(
   }
   opts.onProgress?.(`采用 ${consensus.runs} 轮投票结果，共 ${repaired.page.questions.length} 题`);
 
+  // 投票明细按「题号 + 题干」记一份：后面去重会删题，按下标取 votes 会错位
+  const votesByKey = new Map<string, (typeof consensus.votes)[number]>();
+  for (const [index, question] of consensus.page.questions.entries()) {
+    const vote = consensus.votes[index];
+    if (vote !== undefined) votesByKey.set(`${question.originalNo}\u0000${question.stem.trim()}`, vote);
+  }
+
   // 完全重复的题（同题号 + 同题干 + 同学生答案）只留一条：英语卷实测会重复 3–5 次
   const beforeDedupe = repaired.page.questions.length;
   const seen = new Set<string>();
@@ -209,7 +216,7 @@ export async function runPage(
 
   // 把投票与补题的来龙去脉记进 evidence，排查「为什么这题被判 none」时有据可查
   return questions.map((q, index) => {
-    const verdict = consensus.votes[index];
+    const verdict = votesByKey.get(`${q.originalNo}\u0000${q.stem.trim()}`);
     const evidence: Record<string, unknown> = { ...q.evidence };
     if (verdict !== undefined && verdict.votes.includes("unread")) evidence.markUnread = true;
     if (repaired.inherited.includes(q.originalNo)) evidence.stemInherited = true;

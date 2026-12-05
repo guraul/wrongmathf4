@@ -126,9 +126,12 @@ export const englishProfile: SubjectProfile = {
   },
   compareAnswers: compareEnglishAnswers,
   excludeReason: (question) => {
-    const text = `${question.section ?? ""} ${question.stem}`.toLowerCase();
-    if (/listen|听力|听录音/.test(text)) return "听力题需要音频，无法重做";
-    if (question.subjective || /writing|作文|书面表达/.test(text)) {
+    const section = (question.section ?? "").toLowerCase();
+    const stem = question.stem.trim();
+    // 题干里的 listen 可能是阅读题内容（"She likes listening to music"），只认句首指令式
+    if (/listen|听力|听录音/.test(section)) return "听力题需要音频，无法重做";
+    if (/^listen\b/i.test(stem) || /听录音|听力部分/.test(stem)) return "听力题需要音频，无法重做";
+    if (question.subjective || /writing|作文|书面表达/.test(section) || /\bwriting\b/i.test(stem)) {
       return "作文/翻译暂不支持自动批改，需人工判断";
     }
     const bare = question.stem.replace(/[\s（）()\[\]【】]/g, "");
