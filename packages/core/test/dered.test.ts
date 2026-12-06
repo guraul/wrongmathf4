@@ -67,6 +67,26 @@ describe("学科开关", () => {
     expect(excluded).toBeNull();
   });
 
+  it("选项不在本页的补全对话判 unknown（学生填对 d/e/f 曾被误判）", () => {
+    const reason = englishProfile.excludeReason?.({
+      section: "Part 3 Reading and writing",
+      stem: "Sally: What did you do to change? Minmin: 4. ____",
+      studentAnswer: "d",
+      subjective: false,
+    });
+    expect(reason).toContain("补全对话的选项在上一页");
+  });
+
+  it("题干里带选项列表的选择题不受影响", () => {
+    const reason = englishProfile.excludeReason?.({
+      section: "Part 3 Reading and writing",
+      stem: "1. ____? A. What's the matter? B. I'm sorry. C. Not at all.",
+      studentAnswer: "a",
+      subjective: false,
+    });
+    expect(reason).toBeNull();
+  });
+
   it("语音辨析题判 unknown，不进错题", () => {
     const reason = englishProfile.excludeReason?.({
       section: "Part 2",
