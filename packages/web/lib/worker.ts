@@ -243,8 +243,13 @@ async function processBatch(id: string): Promise<void> {
 
       for (const q of questions) {
         if (q.verdict !== "wrong") {
-          // 老师标了叉/做了批注，但系统复核认为没错——留下理由，卷末写「未收录说明」
-          if (q.teacherMark === "wrong" || q.teacherMark === "annotated") allExcluded.push(q);
+          // 老师标了叉/做了批注，但系统复核认为没错——留下理由，卷末写「未收录说明」，
+          // 同时作为「疑似错题」候选让人勾选确认。
+          // 学科规则已排除的题（听力/作文/语音）不参与判错，不该出现在候选清单里。
+          const excludedBySubject = q.evidence?.excludedBySubject === true;
+          if (!excludedBySubject && (q.teacherMark === "wrong" || q.teacherMark === "annotated")) {
+            allExcluded.push(q);
+          }
           continue;
         }
         page.wrong += 1;
