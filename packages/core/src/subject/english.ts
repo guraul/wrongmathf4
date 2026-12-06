@@ -159,6 +159,16 @@ export const englishProfile: SubjectProfile = {
     }
     const bare = question.stem.replace(/[\s（）()\[\]【】]/g, "");
     if (bare === "" || /^图片数字化$|^图片$/.test(bare) || bare.length < 2) return "题干只有图片，无法重做";
+    // 补全对话的选项框常印在上一页：本页只剩「4. ____」+ 学生填的字母时，
+    // 题干里没有 a–f 选项文本，求解和仲裁都在盲猜（实测学生填对 d/e/f 被判错）
+    const answer = question.studentAnswer?.trim() ?? "";
+    if (
+      /^[a-fA-F]$/.test(answer) &&
+      /_{2,}|（\s*）|\(\s*\)/.test(question.stem) &&
+      !/[a-fA-F]\s*[.、)）]/.test(question.stem)
+    ) {
+      return "补全对话的选项在上一页，无法自动判定，需人工核对";
+    }
     return null;
   },
   solverFallback: true,

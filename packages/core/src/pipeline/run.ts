@@ -130,7 +130,12 @@ async function runSinglePage(
   const excludedReasons = new Map<number, string>();
   if (profile.excludeReason !== undefined) {
     for (const [index, question] of repaired.page.questions.entries()) {
-      const reason = profile.excludeReason(question);
+      const reason = profile.excludeReason({
+        section: question.section,
+        stem: question.stem,
+        subjective: question.subjective,
+        studentAnswer: question.studentAnswer,
+      });
       if (reason !== null) excludedReasons.set(index, reason);
     }
     if (excludedReasons.size > 0) {
