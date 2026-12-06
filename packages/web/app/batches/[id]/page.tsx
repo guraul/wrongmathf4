@@ -40,6 +40,10 @@ export default function BatchPage({ params }: { params: { id: string } }) {
   const [deleteError, setDeleteError] = useState("");
   const [batch, setBatch] = useState<Batch | null>(null);
   const [missing, setMissing] = useState(false);
+  /** 疑似错题里勾选的条目（excluded 下标） */
+  const [picked, setPicked] = useState<number[]>([]);
+  const [including, setIncluding] = useState(false);
+  const [includeNotice, setIncludeNotice] = useState("");
 
   const refresh = useCallback(async () => {
     const res = await fetch(`/api/batches/${params.id}`, { cache: "no-store" });
@@ -50,6 +54,29 @@ export default function BatchPage({ params }: { params: { id: string } }) {
     const data = (await res.json()) as { batch: Batch };
     setBatch(data.batch);
   }, [params.id]);
+
+  /** 把勾选的疑似错题加入复刻卷，成功后刷新批次 */
+  const includePicked = useCallback(async () => {
+    if (picked.length === 0) return;
+    setIncluding(true);
+    setIncludeNotice("");
+    try {
+      const res = await fetch(`/api/batches/${params.id}/include`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ indices: picked }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { batch?: Batch; error?: string };
+      if (!res.ok) throw new Error(data.error ?? `加入失败（HTTP ${res.status}）`);
+      if (data.batch !== undefined) setBatch(data.batch);
+      setPicked([]);
+      setIncludeNotice(`已加入 ${picked.length} 道，复刻卷和 PDF 已更新。`);
+    } catch (error) {
+      setIncludeNotice(`加入失败：${(error as Error).message}`);
+    } finally {
+      setIncluding(false);
+    }
+  }, [params.id, picked]);
 
   /** 删除批次：先二次确认，再删（原图、复刻卷、讲解一起没） */
   const remove = useCallback(async () => {
@@ -181,25 +208,58 @@ export default function BatchPage({ params }: { params: { id: string } }) {
 
       {(batch.excluded ?? []).length > 0 && (
         <>
-          <h2 style={styles.h2}>未收录说明</h2>
+          <h2 style={styles.h2}>疑似错题（请勾选确认）</h2>
           <div style={styles.card}>
             <p style={styles.muted}>
-              下面这些题老师有标记，但系统没有判定为错，所以没有收进复刻卷（卷末也有同样说明）。
+              下面这些题老师有标记，但系统没能确定判错，所以先没放进复刻卷。
+              确认哪几道是错题就勾上，点「加入复刻卷」——复刻卷和 PDF 会立刻更新。
             </p>
-            {(batch.excluded ?? []).map((item) => (
-              <div key={item.originalNo} style={{ marginTop: tokens.space[3] }}>
-                <div style={{ fontSize: tokens.font.size.sm, fontWeight: tokens.font.weight.semibold }}>
-                  {item.originalNo}
-                </div>
-                <div style={{ ...styles.muted, marginTop: 2 }}>
-                  {String(item.evidence.reason ?? "复核未发现错误")}
-                </div>
-                <div style={{ ...styles.muted, marginTop: 2 }}>
-                  学生答案：{item.studentAnswer ?? "—"}　正确答案：{item.solverAnswer ?? "—"}
-                  {typeof item.evidence.markNote === "string" ? `　老师标记：${item.evidence.markNote}` : ""}
-                </div>
-              </div>
+            {(batch.excluded ?? []).map((item, index) => (
+              <label
+                key={`${item.originalNo}-${index}`}
+                style={{
+                  display: "flex",
+                  gap: tokens.space[3],
+                  alignItems: "flex-start",
+                  marginTop: tokens.space[3],
+                  cursor: "pointer",
+                }}
+              >
+                <input
+                  type="checkbox"
+                  checked={picked.includes(index)}
+                  onChange={() =>
+                    setPicked((current) =>
+                      current.includes(index) ? current.filter((value) => value !== index) : [...current, index],
+                    )
+                  }
+                  style={{ width: 20, height: 20, marginTop: 2, flexShrink: 0 }}
+                />
+                <span style={{ flex: 1 }}>
+                  <span style={{ display: "block", fontSize: tokens.font.size.sm, fontWeight: tokens.font.weight.semibold }}>
+                    {item.originalNo}
+                  </span>
+                  <span style={{ ...styles.muted, display: "block", marginTop: 2 }}>
+                    {String(item.evidence.reason ?? "复核未发现错误")}
+                  </span>
+                  <span style={{ ...styles.muted, display: "block", marginTop: 2 }}>
+                    学生答案：{item.studentAnswer ?? "—"}　正确答案：{item.solverAnswer ?? "—"}
+                    {typeof item.evidence.markNote === "string" ? `　老师标记：${item.evidence.markNote}` : ""}
+                  </span>
+                </span>
+              </label>
             ))}
+            <div style={{ display: "flex", gap: tokens.space[3], alignItems: "center", marginTop: tokens.space[4] }}>
+              <button
+                type="button"
+                onClick={() => void includePicked()}
+                disabled={picked.length === 0 || including}
+                style={{ ...styles.button, opacity: picked.length === 0 || including ? 0.5 : 1 }}
+              >
+                {including ? "正在加入…" : `加入复刻卷（已选 ${picked.length} 道）`}
+              </button>
+              {includeNotice !== "" && <span style={styles.muted}>{includeNotice}</span>}
+            </div>
           </div>
         </>
       )}
