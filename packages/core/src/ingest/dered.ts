@@ -19,8 +19,22 @@ export interface DeInked {
  *
  * 只用于「读学生答案」这一步；老师标记仍看原图（数学的红叉、英语的红圈都在原图上）。
  */
-export async function removeRedInk(imagePath: string): Promise<DeInked> {
-  const img = await loadImage(imagePath);
+export async function removeRedInk(input: string | Buffer): Promise<DeInked> {
+  // 传 Buffer 时直接当作已放大好的图（转写前那步会先放大到长边 3000，
+  // 去红必须作用在放大后的图上，否则小字会重新变糊）
+  const img =
+    typeof input === "string"
+      ? await loadImage(input)
+      : await sharp(input)
+          .rotate()
+          .ensureAlpha()
+          .raw()
+          .toBuffer({ resolveWithObject: true })
+          .then(({ data, info }) => ({
+            width: info.width,
+            height: info.height,
+            data: new Uint8ClampedArray(data),
+          }));
   const { mask } = redMask(img);
   const data = new Uint8ClampedArray(img.data);
 

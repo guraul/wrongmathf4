@@ -82,7 +82,7 @@ async function runSinglePage(
   // （数学不能这么做：红叉就是判错依据，刷白了等于把证据抹掉）
   let redRemoved = false;
   if (mode === "graded" && profile.usesRedRemovedTranscribe === true) {
-    const dered = await removeRedInk(imagePath);
+    const dered = await removeRedInk(prepared.buffer);
     dataUrl = `data:image/png;base64,${dered.buffer.toString("base64")}`;
     redRemoved = true;
   }
