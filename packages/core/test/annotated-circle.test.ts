@@ -21,8 +21,63 @@ function raw(overrides: Partial<RawPage["questions"][number]> = {}): RawPage["qu
   };
 }
 
-describe("英语：红圈算错（annotatedAsWrong）", () => {
-  it("英语 annotated 直接判错，即使复核说没发现错误", () => {
+describe("英语红圈：红圈 + 求解不一致才判错", () => {
+  it("红圈 + 求解不一致 → 错（老师在改错）", () => {
+    const result = decide({
+      teacherMark: "annotated",
+      subjective: false,
+      studentAnswer: "drinks",
+      solverAnswer: "drink",
+      rules: [],
+      annotationError: null,
+      annotatedPolicy: "promoteBySolver",
+    });
+    expect(result.verdict).toBe("wrong");
+    expect(result.evidence.reason).toContain("红圈");
+  });
+
+  it("红圈 + 求解一致 → 对（老师圈的是正确答案，如音标题）", () => {
+    const result = decide({
+      teacherMark: "annotated",
+      subjective: false,
+      studentAnswer: "fish",
+      solverAnswer: "fish",
+      rules: [],
+      annotationError: null,
+      annotatedPolicy: "promoteBySolver",
+    });
+    expect(result.verdict).toBe("right");
+  });
+
+  it("红圈但没求解答案时，退回复核结论", () => {
+    const noSolver = decide({
+      teacherMark: "annotated",
+      subjective: false,
+      studentAnswer: "fish",
+      solverAnswer: null,
+      rules: [],
+      annotationError: true,
+      annotatedPolicy: "promoteBySolver",
+    });
+    expect(noSolver.verdict).toBe("wrong");
+    expect(noSolver.evidence.reason).toContain("红色标记指出此处写错");
+  });
+
+  it("复核明确说写错时优先：求解一致也判错", () => {
+    const result = decide({
+      teacherMark: "annotated",
+      subjective: false,
+      studentAnswer: "fish",
+      solverAnswer: "fish",
+      rules: [],
+      annotationError: true,
+      annotatedPolicy: "promoteBySolver",
+    });
+    expect(result.verdict).toBe("wrong");
+    expect(result.evidence.reason).toContain("指出此处写错");
+  });
+
+  it("数学保持 review：复核说没发现错误 → 对", () => {
     const result = decide({
       teacherMark: "annotated",
       subjective: false,
@@ -30,41 +85,27 @@ describe("英语：红圈算错（annotatedAsWrong）", () => {
       solverAnswer: "drink",
       rules: [],
       annotationError: false,
-      annotatedAsWrong: true,
-    });
-    expect(result.verdict).toBe("wrong");
-    expect(result.evidence.reason).toContain("红圈");
-  });
-
-  it("数学保持原规则：annotated + 复核未发现错误 → right", () => {
-    const result = decide({
-      teacherMark: "annotated",
-      subjective: false,
-      studentAnswer: "drinks",
-      solverAnswer: "drinks",
-      rules: [],
-      annotationError: false,
     });
     expect(result.verdict).toBe("right");
   });
 
-  it("buildQuestions 把学科开关透传下去", () => {
+  it("buildQuestions 透传学科策略", () => {
     const page: RawPage = { questions: [raw()] };
-    const english = buildQuestions({
+    const common = {
       page,
-      solver: new Map([["1", "drink"]]),
       foundClusters: 0,
       redVerifiedMarks: 0,
-      mode: "graded",
+      mode: "graded" as const,
+    };
+    const english = buildQuestions({
+      ...common,
+      solver: new Map([["1", "drink"]]),
       compare: englishProfile.compareAnswers,
-      annotatedAsWrong: englishProfile.annotatedAsWrong,
+      annotatedPolicy: englishProfile.annotatedPolicy,
     });
     const math = buildQuestions({
-      page,
+      ...common,
       solver: new Map([["1", "drink"]]),
-      foundClusters: 0,
-      redVerifiedMarks: 0,
-      mode: "graded",
       compare: mathProfile.compareAnswers,
     });
     expect(english.questions[0]?.verdict).toBe("wrong");

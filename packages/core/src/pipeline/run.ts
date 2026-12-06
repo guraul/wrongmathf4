@@ -171,7 +171,7 @@ export async function runPage(
     compare: profile.compareAnswers,
     subjectiveReason: profile.subjectiveReason,
     solverFallback: profile.solverFallback,
-    annotatedAsWrong: profile.annotatedAsWrong,
+    annotatedPolicy: profile.annotatedPolicy,
   });
 
   for (const [index, reason] of excludedReasons) {
