@@ -1,4 +1,5 @@
 import { cropToDataUrl, loadImage, prepareForModel } from "../ingest/io.js";
+import { removeRedInk } from "../ingest/dered.js";
 import { redMask } from "../ingest/pixels.js";
 import { clusterMask } from "../judge/cluster.js";
 import { transcribeWithConsensus } from "../judge/consensus.js";
@@ -76,9 +77,17 @@ async function runSinglePage(
   const mode: BatchMode = opts.mode ?? "graded";
   const profile = getSubjectProfile(opts.subject);
   const prepared = await prepareForModel(imagePath);
-  const dataUrl = `data:image/png;base64,${prepared.buffer.toString("base64")}`;
+  let dataUrl = `data:image/png;base64,${prepared.buffer.toString("base64")}`;
+  // 英语已批改卷：先把老师红笔刷白再转写，避免「红笔更正被读成学生答案」
+  // （数学不能这么做：红叉就是判错依据，刷白了等于把证据抹掉）
+  let redRemoved = false;
+  if (mode === "graded" && profile.usesRedRemovedTranscribe === true) {
+    const dered = await removeRedInk(prepared.buffer);
+    dataUrl = `data:image/png;base64,${dered.buffer.toString("base64")}`;
+    redRemoved = true;
+  }
 
-  const consensus = await transcribeWithConsensus(() => client.transcribe(dataUrl, mode, profile), {
+  const consensus = await transcribeWithConsensus(() => client.transcribe(dataUrl, mode, profile, { redRemoved }), {
     onRun: (index, page) => opts.onProgress?.(`第 ${index} 轮转写：${page.questions.length} 题`),
   });
   const repaired = repairStems(consensus.page);
