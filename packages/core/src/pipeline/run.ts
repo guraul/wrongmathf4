@@ -29,6 +29,8 @@ async function adjudicateWrong(
   profile: SubjectProfile = getSubjectProfile("math"),
   /** 只复核这些题（缺省全部错题）；英语 graded 只复核求解兜底判出的那些 */
   only?: (question: Question) => boolean,
+  /** 文案口径：未批改卷 / 已批改卷 */
+  reason = "未批改卷：复核后确认学生答案正确，不列入错题",
 ): Promise<void> {
   for (const question of questions) {
     if (question.verdict !== "wrong") continue;
@@ -39,7 +41,7 @@ async function adjudicateWrong(
       if (correct === true) {
         question.verdict = "right";
         question.confidence = 0.7;
-        question.evidence = { ...question.evidence, reason: "未批改卷：复核后确认学生答案正确，不列入错题" };
+        question.evidence = { ...question.evidence, reason };
         onProgress?.(`  ${question.originalNo}：复核判定学生答对，移出错题`);
       }
     } catch (error) {
@@ -194,7 +196,14 @@ async function runSinglePage(
     // 只复核「老师没标记、靠求解不一致判错」的题：标记判出的错是硬证据，不必再问
     const promoted = (question: Question) => question.teacherMark === "none";
     if (judged.some((q) => q.verdict === "wrong" && promoted(q))) {
-      await adjudicateWrong(judged, opts.adjudicator ?? client, opts.onProgress, profile, promoted);
+      await adjudicateWrong(
+        judged,
+        opts.adjudicator ?? client,
+        opts.onProgress,
+        profile,
+        promoted,
+        "复核后确认学生答案正确：求解与作答不一致是措辞差异，不列入错题",
+      );
     }
   }
 
@@ -264,8 +273,8 @@ export async function runPage(
       const part = await runSinglePage(half, client, opts);
       questions.push(...part);
     }
-    // 切页后题号会各自从 1 开始：按顺序重排 sequence，题干不动
-    return questions.map((question, index) => ({ ...question, sequence: index + 1 }));
+    // 切页后每半页各自从 q1 排起：按合并顺序重排 id 与 sequence，题干不动
+    return questions.map((question, index) => ({ ...question, id: `q${index + 1}`, sequence: index + 1 }));
   } finally {
     await split.cleanup();
   }
