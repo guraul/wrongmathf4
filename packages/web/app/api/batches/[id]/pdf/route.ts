@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { renderWorksheetPdf } from "@wrongmath/core/pdf";
+import { getSubjectProfile } from "@wrongmath/core";
 
 import { getBatch } from "../../../../../lib/store";
 
@@ -24,7 +25,8 @@ export async function GET(_request: Request, { params }: { params: { id: string 
 
   try {
     const day = batch.createdAt.slice(0, 10);
-    const pdf = await renderWorksheetPdf(batch.wrong, { subtitle: day, notes: batch.excluded ?? [] });
+    const title = `${getSubjectProfile(batch.subject ?? "math").label} 错题`;
+    const pdf = await renderWorksheetPdf(batch.wrong, { subtitle: day, notes: batch.excluded ?? [], title });
     const body = new Uint8Array(pdf);
     return new NextResponse(body, {
       headers: {
