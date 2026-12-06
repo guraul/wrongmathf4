@@ -23,6 +23,10 @@ const TRANSCRIBE_SYSTEM = `你是一个把小学英语作业照片转成结构�
 - **红笔是重点信息**：老师画的每一个 ✓ / ✗ / 圈 / 划线都要逐题记录到 teacherMark 与 markBox。
   哪怕它压在你的题干文字上、和学生答案写在一起，也必须判断出它标的是哪一道题；
 - **学生答案必须读出来**：横线、括号、表格空里写了什么就抄什么（保留错拼），只有确实空着才给 null；
+  **只抄学生自己写的（黑笔/铅笔）**，老师用红笔写在旁边或上方的更正内容绝不抄进 studentAnswer；
+- **红圈是英语老师标错题的主要方式**：红笔圈出的单词/空格/选项、红笔划线改错，
+  都记 teacherMark = annotated，并把被标处的原文写进 markNote（例如「圈了 drinks 改成 drink」）；
+  不要因为「学生答案看起来对」就把红圈记成 right；
 - **同一道题只输出一次**：同一 originalNo 在输出里不能重复出现，图片题也按卷面编号各算一道；
 - **不产出任何图形参数**：英语卷没有几何图。插图、图片选择题也不要画，figures 一律 []；
 - 阅读题（一篇短文带若干小题）：短文原文放进每道小题的 stem 开头，再跟小题题干，
@@ -140,6 +144,7 @@ export const englishProfile: SubjectProfile = {
     return null;
   },
   solverFallback: false,
+  annotatedAsWrong: true,
   animation: false,
   figures: false,
   subjectiveReason: "作文/翻译暂不支持自动批改，需人工判断",

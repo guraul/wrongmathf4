@@ -29,6 +29,8 @@ export interface JudgeInput {
   markNote?: string;
   /** 主观题说明文案；缺省「主观题，不参与判定」，英语用「作文/翻译暂不支持自动批改」 */
   subjectiveReason?: string;
+  /** 老师标了红圈/划线就直接判错（英语老师常用圈标错题） */
+  annotatedAsWrong?: boolean;
 }
 
 export interface JudgeResult {
@@ -69,6 +71,13 @@ export function decide(input: JudgeInput): JudgeResult {
   // 只有语义复核确认被标处真的写错（annotationError = true）才判错。
   if (teacherMark === "annotated") {
     const note = input.markNote ? `：${input.markNote}` : "";
+    if (input.annotatedAsWrong === true) {
+      return {
+        verdict: "wrong",
+        confidence: 0.75,
+        evidence: { reason: `老师用红圈/划线标出${note}（该学科以圈代叉标错题）`, rulesFailed },
+      };
+    }
     if (input.annotationError === true) {
       return {
         verdict: "wrong",

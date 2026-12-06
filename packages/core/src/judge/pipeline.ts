@@ -16,6 +16,8 @@ export interface BuildInput {
   subjectiveReason?: string;
   /** graded 模式能否用求解兜底判错；英语 false（听力题求解靠猜，误报多） */
   solverFallback?: boolean;
+  /** 老师标红圈就直接判错（英语） */
+  annotatedAsWrong?: boolean;
   /** 红笔掩膜聚出来的簇数 */
   foundClusters: number;
   /** 框里真的压着红笔的标记数（0 = 红笔机制不可信，如黑笔批改） */
@@ -35,6 +37,7 @@ function toQuestion(
   canPromoteBySolver: boolean,
   compare?: (student: string | null, solver: string | null) => CompareResult,
   subjectiveReason?: string,
+  annotatedAsWrong?: boolean,
 ): Question {
   // 正常情况下投票后已经没有 unread；真漏到这一步就按"没批到"处理，但不假装读过
   const mark: TeacherMark = q.teacherMark === "unread" ? "none" : q.teacherMark;
@@ -42,6 +45,7 @@ function toQuestion(
   const judged = decide({
     compare,
     subjectiveReason,
+    annotatedAsWrong,
     teacherMark: mark,
     studentAnswer: q.studentAnswer,
     subjective: q.subjective,
@@ -98,7 +102,15 @@ export function buildQuestions(input: BuildInput): BuildResult {
         claimedMarks > 0 &&
         ((input.redVerifiedMarks ?? 0) > 0 ||
           (input.foundClusters > 0 && input.foundClusters >= claimedMarks)));
-    const built = toQuestion(q, i + 1, solverAnswer, canPromoteBySolver, input.compare, input.subjectiveReason);
+    const built = toQuestion(
+      q,
+      i + 1,
+      solverAnswer,
+      canPromoteBySolver,
+      input.compare,
+      input.subjectiveReason,
+      input.annotatedAsWrong,
+    );
 
     if (built.verdict === "unknown") return built;
 

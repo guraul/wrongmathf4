@@ -51,6 +51,13 @@ export interface SubjectProfile {
   excludeReason?: (question: { section?: string | null; stem: string; subjective: boolean }) => string | null;
   /** graded 模式下能否用「求解 vs 学生作答」兜底判错（数学可以，英语不行——听力题求解靠猜） */
   solverFallback: boolean;
+  /**
+   * 老师标了「红圈/划线」就直接算错。
+   *
+   * 英语老师习惯用圈而不是叉标错题（2026-12-06 用户反馈），而复核对红圈的语义
+   * 判断不稳定（真实批次里「红笔把 and 改为 or」被复核成没发现错误）。英语置 true。
+   */
+  annotatedAsWrong?: boolean;
   /** 是否生成讲解动画（英语首版不做） */
   animation: boolean;
   /** 是否支持几何图形（英语关闭 polygon/composite） */

@@ -147,3 +147,14 @@ describe("填空线渲染", () => {
     expect(html).toContain('class="blank" style="width:2.4em"');
   });
 });
+
+describe("复刻卷标题", () => {
+  it("英语批次传 title 后卷面写「英语 错题」，默认仍是「数学 错题」", () => {
+    const english = renderWorksheet([wrongQuestion], { title: "英语 错题" });
+    expect(english).toContain("英语 错题");
+    expect(english).not.toContain("数学 错题");
+
+    const fallback = renderWorksheet([wrongQuestion]);
+    expect(fallback).toContain("数学 错题");
+  });
+});
