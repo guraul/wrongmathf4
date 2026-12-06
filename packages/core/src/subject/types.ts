@@ -64,6 +64,13 @@ export interface SubjectProfile {
    */
   solverFallbackGate?: "redInk" | "none";
   /**
+   * 转写前是否先把老师红笔刷白（英语 true，数学 false）。
+   *
+   * 英语老师用红笔写正确答案，模型常把它当成学生答案（漏题主因之一）；
+   * 数学的红叉本身就是判错依据，刷白等于抹掉证据。
+   */
+  usesRedRemovedTranscribe?: boolean;
+  /**
    * 用求解兜底判出的错题，是否再用仲裁模型复核一遍学生答案。
    *
    * 英语阅读简答这类自由作答，措辞不同 ≠ 答错；让第二个模型判断「学生答的是不是对」。

@@ -21,6 +21,11 @@ export interface VlmOptions {
   maxTokens?: number;
 }
 
+export interface TranscribeOptions {
+  /** 送进去的图已去掉老师红笔（英语读学生答案时用） */
+  redRemoved?: boolean;
+}
+
 export interface ChatMessage {
   role: "system" | "user";
   content: string | Array<Record<string, unknown>>;
@@ -187,10 +192,17 @@ export class VlmClient {
     imageDataUrl: string,
     mode: BatchMode = "graded",
     profile: SubjectProfile = getSubjectProfile("math"),
+    opts: TranscribeOptions = {},
   ): Promise<RawPage> {
     // 未批改卷上没有红笔，提示词要明确禁止编造勾叉，否则模型会顺着"找错题"的预期幻觉标记
     const { system, user, userUngraded } = profile.transcribe;
-    const userText = mode === "ungraded" ? `${user}\n${userUngraded}` : user;
+    const base = mode === "ungraded" ? `${user}\n${userUngraded}` : user;
+    // 送进来的图已经把红笔刷白了：明确告诉模型，免得它按"找红圈"的预期硬猜标记
+    const userText = opts.redRemoved
+      ? `${base}\n\n注意：这张图已经用图像处理去掉了老师的红笔，图上看不到红笔痕迹。\n` +
+        "teacherMark 只按图上真实可见的痕迹记；看不到就一律记 none，绝对不能凭印象猜勾叉。\n" +
+        "学生答案照实抄图上的黑色手写内容（拼写错误也照抄）。"
+      : base;
     const text = await this.complete([
       { role: "system", content: system },
       {

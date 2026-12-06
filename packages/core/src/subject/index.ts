@@ -1,11 +1,11 @@
-import { englishProfile } from "./english.js";
+import { englishProfile, isWritingSection } from "./english.js";
 import { mathProfile } from "./math.js";
 
 import { SUBJECTS } from "./types.js";
 import type { SubjectId, SubjectProfile } from "./types.js";
 
 export * from "./types.js";
-export { englishProfile, mathProfile };
+export { englishProfile, isWritingSection, mathProfile };
 
 /**
  * 学科注册表。

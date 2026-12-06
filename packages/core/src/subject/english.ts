@@ -110,6 +110,20 @@ const CHAT_SYSTEM = `你是小学英语老师，正在和家长讨论下面这�
  * 与数学的差异都在这里：提示词、判分口径、以及「不做动画 / 不开几何图」两条能力开关。
  * 作文、翻译这类主观题在转写阶段就标 subjective，判定层不再猜。
  */
+/**
+ * 作文/写作大题的识别。
+ *
+ * 注意 `Part 3 Reading and writing` 是整个阅读+写作大题的**总标题**：
+ * 直接按 `writing` 关键字过滤会把阅读填空、改写句子一起排除掉
+ * （2026-12-06 实测：第 2 页 15 题全被排除，判错 0）。
+ * 所以总标题要放行，只排除真正的写作小节（`IV Writing`、`作文`、`书面表达`）。
+ */
+export function isWritingSection(section: string): boolean {
+  const lower = section.toLowerCase();
+  if (/reading\s+and\s+writing/.test(lower)) return false;
+  return /\bwriting\b|作文|书面表达/.test(lower);
+}
+
 export const englishProfile: SubjectProfile = {
   id: "english",
   label: "英语",
@@ -136,8 +150,12 @@ export const englishProfile: SubjectProfile = {
     // 题干里的 listen 可能是阅读题内容（"She likes listening to music"），只认句首指令式
     if (/listen|听力|听录音/.test(section)) return "听力题需要音频，无法重做";
     if (/^listen\b/i.test(stem) || /听录音|听力部分/.test(stem)) return "听力题需要音频，无法重做";
-    if (question.subjective || /writing|作文|书面表达/.test(section) || /\bwriting\b/i.test(stem)) {
+    if (question.subjective || isWritingSection(section) || /\bwriting\b/i.test(stem)) {
       return "作文/翻译暂不支持自动批改，需人工判断";
+    }
+    // 语音辨析（圈出含某音标的单词）：答案是一组单词，求解给不出可靠结果，容易误判
+    if (/音标|语音|发音/.test(section) || /圈出含|圈出.*发音|读音/.test(stem) || /\/\w{1,3}\//.test(stem)) {
+      return "语音辨析题机器无法判定，需人工核对";
     }
     const bare = question.stem.replace(/[\s（）()\[\]【】]/g, "");
     if (bare === "" || /^图片数字化$|^图片$/.test(bare) || bare.length < 2) return "题干只有图片，无法重做";
@@ -145,6 +163,7 @@ export const englishProfile: SubjectProfile = {
   },
   solverFallback: true,
   solverFallbackGate: "none",
+  usesRedRemovedTranscribe: true,
   verifySolverWrong: true,
   annotatedPolicy: "promoteBySolver",
   animation: false,
