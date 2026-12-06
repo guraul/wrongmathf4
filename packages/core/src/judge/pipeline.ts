@@ -14,8 +14,10 @@ export interface BuildInput {
   compare?: (student: string | null, solver: string | null) => CompareResult;
   /** 主观题说明文案（学科口径不同） */
   subjectiveReason?: string;
-  /** graded 模式能否用求解兜底判错；英语 false（听力题求解靠猜，误报多） */
+  /** graded 模式能否用求解兜底判错 */
   solverFallback?: boolean;
+  /** 求解兜底要不要等红笔闸门（缺省要；英语不等） */
+  solverFallbackGate?: "redInk" | "none";
   /** 老师标红圈时怎么判（英语走求解对照） */
   annotatedPolicy?: "review" | "promoteBySolver";
   /** 红笔掩膜聚出来的簇数 */
@@ -99,9 +101,10 @@ export function buildQuestions(input: BuildInput): BuildResult {
     const canPromoteBySolver =
       input.mode === "ungraded" ||
       ((input.solverFallback ?? true) &&
-        claimedMarks > 0 &&
-        ((input.redVerifiedMarks ?? 0) > 0 ||
-          (input.foundClusters > 0 && input.foundClusters >= claimedMarks)));
+        (input.solverFallbackGate === "none" ||
+          (claimedMarks > 0 &&
+            ((input.redVerifiedMarks ?? 0) > 0 ||
+              (input.foundClusters > 0 && input.foundClusters >= claimedMarks)))));
     const built = toQuestion(
       q,
       i + 1,

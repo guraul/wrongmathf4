@@ -143,7 +143,9 @@ export const englishProfile: SubjectProfile = {
     if (bare === "" || /^图片数字化$|^图片$/.test(bare) || bare.length < 2) return "题干只有图片，无法重做";
     return null;
   },
-  solverFallback: false,
+  solverFallback: true,
+  solverFallbackGate: "none",
+  verifySolverWrong: true,
   annotatedPolicy: "promoteBySolver",
   animation: false,
   figures: false,
