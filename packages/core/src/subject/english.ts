@@ -144,7 +144,7 @@ export const englishProfile: SubjectProfile = {
     return null;
   },
   solverFallback: false,
-  annotatedAsWrong: true,
+  annotatedPolicy: "promoteBySolver",
   animation: false,
   figures: false,
   subjectiveReason: "作文/翻译暂不支持自动批改，需人工判断",

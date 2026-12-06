@@ -29,8 +29,8 @@ export interface JudgeInput {
   markNote?: string;
   /** 主观题说明文案；缺省「主观题，不参与判定」，英语用「作文/翻译暂不支持自动批改」 */
   subjectiveReason?: string;
-  /** 老师标了红圈/划线就直接判错（英语老师常用圈标错题） */
-  annotatedAsWrong?: boolean;
+  /** 老师标了红圈/划线时怎么判；缺省走复核（review） */
+  annotatedPolicy?: "review" | "promoteBySolver";
 }
 
 export interface JudgeResult {
@@ -71,12 +71,26 @@ export function decide(input: JudgeInput): JudgeResult {
   // 只有语义复核确认被标处真的写错（annotationError = true）才判错。
   if (teacherMark === "annotated") {
     const note = input.markNote ? `：${input.markNote}` : "";
-    if (input.annotatedAsWrong === true) {
-      return {
-        verdict: "wrong",
-        confidence: 0.75,
-        evidence: { reason: `老师用红圈/划线标出${note}（该学科以圈代叉标错题）`, rulesFailed },
-      };
+    if (input.annotatedPolicy === "promoteBySolver") {
+      // 英语老师用圈代替叉：圈 + 求解不一致 → 错；圈 + 一致 → 对（圈的是正确答案）
+      const compare = input.compare ?? compareAnswers;
+      if (studentAnswer !== null && solverAnswer !== null) {
+        const cmp = compare(studentAnswer, solverAnswer);
+        if (cmp === "differ") {
+          return {
+            verdict: "wrong",
+            confidence: 0.7,
+            evidence: { reason: `老师用红圈/划线标出${note}，作答与独立求解不一致`, studentAnswer, solverAnswer, rulesFailed },
+          };
+        }
+        if (cmp === "equal") {
+          return {
+            verdict: "right",
+            confidence: 0.7,
+            evidence: { reason: `老师做了红色标记${note}，但作答与独立求解一致`, rulesFailed },
+          };
+        }
+      }
     }
     if (input.annotationError === true) {
       return {
