@@ -58,7 +58,10 @@ describe("英语 v1：可重做题筛选", () => {
   it("数学不设排除规则（模型能算出图形，听力/写作这类问题不存在）", () => {
     expect(mathProfile.excludeReason).toBeUndefined();
     expect(mathProfile.solverFallback).toBe(true);
-    expect(englishProfile.solverFallback).toBe(false);
+    // 英语也开求解兜底：老师红圈记漏时靠求解兜住；自由作答由仲裁复核
+    expect(englishProfile.solverFallback).toBe(true);
+    expect(englishProfile.verifySolverWrong).toBe(true);
+    expect(mathProfile.verifySolverWrong).toBeUndefined();
   });
 });
 

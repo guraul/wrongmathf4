@@ -216,7 +216,10 @@ async function processBatch(id: string): Promise<void> {
   const subjectProfile = getSubjectProfile(subject);
   push(record, `学科：${subjectProfile.label}`);
 
-  const adjudicator = record.mode === "ungraded" ? createAdjudicator() : null;
+  // 未批改模式要仲裁；英语 graded 也要（求解兜底判出的错题需要复核，
+  // 自由作答「措辞不同」不等于答错）
+  const needsAdjudicator = record.mode === "ungraded" || subjectProfile.verifySolverWrong === true;
+  const adjudicator = needsAdjudicator ? createAdjudicator() : null;
   if (adjudicator !== null) push(record, `仲裁模型：${adjudicator.label}`);
 
   const allWrong: BatchRecord["wrong"] = [];
@@ -231,7 +234,7 @@ async function processBatch(id: string): Promise<void> {
       const questions = await runPage(join(batchDir(id), "images", page.file), client, {
         subject,
         mode: record.mode ?? "graded",
-        adjudicator: record.mode === "ungraded" ? adjudicator?.client : undefined,
+        adjudicator: adjudicator?.client,
         onProgress: (message) => push(record, `  页 ${index + 1}：${message}`),
       });
 

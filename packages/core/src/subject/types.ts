@@ -49,8 +49,26 @@ export interface SubjectProfile {
    * 被排除的题不参与判错，只在「未收录说明」里带理由出现。
    */
   excludeReason?: (question: { section?: string | null; stem: string; subjective: boolean }) => string | null;
-  /** graded 模式下能否用「求解 vs 学生作答」兜底判错（数学可以，英语不行——听力题求解靠猜） */
+  /**
+   * graded 模式下能否用「求解 vs 学生作答」兜底判错。
+   *
+   * 英语也开：老师用红圈标记，转写经常漏挂标记，只认标记会大量漏题；
+   * 听力题在判定前已被学科规则排除，不会因猜答案误判。
+   */
   solverFallback: boolean;
+  /**
+   * 求解兜底要不要等红笔闸门放行：
+   * - `redInk`（缺省，数学）：整页要有可对账的红笔标记，防黑笔卷转录噪声被当成错
+   * - `none`（英语）：不设闸门——英语老师本来就用红笔批，转写漏挂标记时（正是要修的漏题场景）
+   *   也不该把兜底关掉；误判由 `verifySolverWrong` 的仲裁复核兜住
+   */
+  solverFallbackGate?: "redInk" | "none";
+  /**
+   * 用求解兜底判出的错题，是否再用仲裁模型复核一遍学生答案。
+   *
+   * 英语阅读简答这类自由作答，措辞不同 ≠ 答错；让第二个模型判断「学生答的是不是对」。
+   */
+  verifySolverWrong?: boolean;
   /**
    * 老师标了红圈/划线时怎么判（英语老师常用圈标错题，不用叉）：
    *

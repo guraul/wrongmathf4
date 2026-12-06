@@ -5,7 +5,10 @@ import { transcribeWithConsensus } from "../judge/consensus.js";
 import { countRedVerifiedMarks, inspectMarks } from "../judge/ink.js";
 import { buildQuestions } from "../judge/pipeline.js";
 import { repairStems } from "../judge/stem.js";
+import sharp from "sharp";
+
 import { getSubjectProfile, type SubjectId, type SubjectProfile } from "../subject/index.js";
+import { looksLikeSpread, splitSpread } from "../ingest/split.js";
 import { attachImageFigures } from "./images.js";
 import { upgradeTableFigures } from "../judge/tables.js";
 import { renderWorksheet, type RenderOptions } from "../render/html.js";
@@ -24,16 +27,21 @@ async function adjudicateWrong(
   client: VlmClient,
   onProgress?: (message: string) => void,
   profile: SubjectProfile = getSubjectProfile("math"),
+  /** 只复核这些题（缺省全部错题）；英语 graded 只复核求解兜底判出的那些 */
+  only?: (question: Question) => boolean,
+  /** 文案口径：未批改卷 / 已批改卷 */
+  reason = "未批改卷：复核后确认学生答案正确，不列入错题",
 ): Promise<void> {
   for (const question of questions) {
     if (question.verdict !== "wrong") continue;
+    if (only !== undefined && !only(question)) continue;
     if (question.studentAnswer === null || question.solverAnswer === null) continue;
     try {
       const correct = await client.judgeAnswer(question.stem, question.studentAnswer, profile);
       if (correct === true) {
         question.verdict = "right";
         question.confidence = 0.7;
-        question.evidence = { ...question.evidence, reason: "未批改卷：复核后确认学生答案正确，不列入错题" };
+        question.evidence = { ...question.evidence, reason };
         onProgress?.(`  ${question.originalNo}：复核判定学生答对，移出错题`);
       }
     } catch (error) {
@@ -60,7 +68,7 @@ export interface RunPageOptions {
   onProgress?: (message: string) => void;
 }
 
-export async function runPage(
+async function runSinglePage(
   imagePath: string,
   client: VlmClient,
   opts: RunPageOptions = {},
@@ -171,6 +179,7 @@ export async function runPage(
     compare: profile.compareAnswers,
     subjectiveReason: profile.subjectiveReason,
     solverFallback: profile.solverFallback,
+    solverFallbackGate: profile.solverFallbackGate,
     annotatedPolicy: profile.annotatedPolicy,
   });
 
@@ -181,6 +190,21 @@ export async function runPage(
     question.confidence = 0;
     question.evidence = { ...question.evidence, reason, excludedBySubject: true };
     question.solverAnswer = null;
+  }
+
+  if (mode === "graded" && profile.verifySolverWrong === true) {
+    // 只复核「老师没标记、靠求解不一致判错」的题：标记判出的错是硬证据，不必再问
+    const promoted = (question: Question) => question.teacherMark === "none";
+    if (judged.some((q) => q.verdict === "wrong" && promoted(q))) {
+      await adjudicateWrong(
+        judged,
+        opts.adjudicator ?? client,
+        opts.onProgress,
+        profile,
+        promoted,
+        "复核后确认学生答案正确：求解与作答不一致是措辞差异，不列入错题",
+      );
+    }
   }
 
   if (mode === "ungraded") {
@@ -223,6 +247,37 @@ export async function runPage(
     if (inspected.report.noRedInk.includes(q.originalNo)) evidence.markNoRedInk = true;
     return { ...q, evidence };
   });
+}
+
+/**
+ * 一页（或一张对开照片）的完整链路。
+ *
+ * 一张照片里并排拍了两页时先切成左右两页分别跑：整张一次转写会把老师的红笔更正
+ * 读成学生答案、漏标记，还会因内容太密触发输出截断（2026-12-06 真实英语批次实测）。
+ */
+export async function runPage(
+  imagePath: string,
+  client: VlmClient,
+  opts: RunPageOptions = {},
+): Promise<Question[]> {
+  const meta = await sharp(imagePath).metadata();
+  const spread = looksLikeSpread(meta.width ?? 0, meta.height ?? 0);
+  if (!spread) return runSinglePage(imagePath, client, opts);
+
+  opts.onProgress?.("照片是并排两页，切成单页分别识别");
+  const split = await splitSpread(imagePath);
+  try {
+    const questions: Question[] = [];
+    for (const [index, half] of split.paths.entries()) {
+      opts.onProgress?.(`  第 ${index + 1}/2 页`);
+      const part = await runSinglePage(half, client, opts);
+      questions.push(...part);
+    }
+    // 切页后每半页各自从 q1 排起：按合并顺序重排 id 与 sequence，题干不动
+    return questions.map((question, index) => ({ ...question, id: `q${index + 1}`, sequence: index + 1 }));
+  } finally {
+    await split.cleanup();
+  }
 }
 
 export function renderBatch(questions: Question[], opts: RenderOptions = {}): string {

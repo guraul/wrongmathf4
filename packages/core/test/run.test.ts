@@ -96,3 +96,52 @@ describe("整批渲染", () => {
     expect(html).toContain("<svg");
   });
 });
+
+describe("英语 graded：求解兜底 + 仲裁复核", () => {
+  function englishPage(): RawPage {
+    return {
+      questions: [
+        {
+          originalNo: "II.1",
+          section: "Part 2",
+          kind: "fill",
+          stem: "The students ____ (take) photos now.",
+          figures: [],
+          teacherMark: "none",
+          markBox: null,
+          studentAnswer: "take",
+          annotationError: null,
+          markNote: "",
+          subjective: false,
+        },
+      ],
+    };
+  }
+
+  function clientWith(mark: "none" | "annotated", solved: string, judge: boolean): VlmClient {
+    return {
+      transcribe: vi.fn(async () => englishPage()),
+      solve: vi.fn(async () => new Map([["II.1", solved]])),
+      judgeAnswer: vi.fn(async () => judge),
+    } as unknown as VlmClient;
+  }
+
+  it("老师没标记但求解不一致：兜底判错，复核说错 → 保留", async () => {
+    const client = clientWith("none", "are taking", false);
+    const questions = await runPage(`${FIXTURES}p1-geo5.jpg`, client, {
+      subject: "english",
+      adjudicator: client,
+    });
+    expect(questions[0]?.verdict).toBe("wrong");
+    expect((client.judgeAnswer as any).mock.calls).toHaveLength(1);
+  });
+
+  it("老师没标记、求解不一致，但复核确认学生答对 → 翻回 right", async () => {
+    const client = clientWith("none", "are taking", true);
+    const questions = await runPage(`${FIXTURES}p1-geo5.jpg`, client, {
+      subject: "english",
+      adjudicator: client,
+    });
+    expect(questions[0]?.verdict).toBe("right");
+  });
+});
