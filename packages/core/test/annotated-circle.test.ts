@@ -63,6 +63,20 @@ describe("英语红圈：红圈 + 求解不一致才判错", () => {
     expect(noSolver.evidence.reason).toContain("红色标记指出此处写错");
   });
 
+  it("复核明确说写错时优先：求解一致也判错", () => {
+    const result = decide({
+      teacherMark: "annotated",
+      subjective: false,
+      studentAnswer: "fish",
+      solverAnswer: "fish",
+      rules: [],
+      annotationError: true,
+      annotatedPolicy: "promoteBySolver",
+    });
+    expect(result.verdict).toBe("wrong");
+    expect(result.evidence.reason).toContain("指出此处写错");
+  });
+
   it("数学保持 review：复核说没发现错误 → 对", () => {
     const result = decide({
       teacherMark: "annotated",

@@ -71,6 +71,17 @@ export function decide(input: JudgeInput): JudgeResult {
   // 只有语义复核确认被标处真的写错（annotationError = true）才判错。
   if (teacherMark === "annotated") {
     const note = input.markNote ? `：${input.markNote}` : "";
+    // 复核明确说「标处写错」时优先：这条比任何启发式都硬（转写可能误收红笔更正）
+    if (input.annotationError === true) {
+      return {
+        verdict: "wrong",
+        confidence: 0.8,
+        evidence: {
+          reason: `老师用红色标记指出此处写错${note}`,
+          rulesFailed,
+        },
+      };
+    }
     if (input.annotatedPolicy === "promoteBySolver") {
       // 英语老师用圈代替叉：圈 + 求解不一致 → 错；圈 + 一致 → 对（圈的是正确答案）
       const compare = input.compare ?? compareAnswers;
@@ -92,17 +103,6 @@ export function decide(input: JudgeInput): JudgeResult {
         }
       }
     }
-    if (input.annotationError === true) {
-      return {
-        verdict: "wrong",
-        confidence: 0.8,
-        evidence: {
-          reason: `老师用红色标记指出此处写错${note}`,
-          rulesFailed,
-        },
-      };
-    }
-
     if (input.annotationError === false) {
       return {
         verdict: "right",
