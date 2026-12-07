@@ -91,6 +91,9 @@ export function trimTrailingBlank(text: string): string {
   return text.replace(/[\s_＿]{2,}$/, "").trim();
 }
 
+/**
+ * 英语题答题行数：改写/提问类 2 行，阅读简答 3 行，填空 1 行，选择题不留。
+ */
 export function englishAnswerLines(question: Question, split: SplitStem): number {
   if (question.kind === "choice") return 0;
   if (split.passage !== null) return 3;

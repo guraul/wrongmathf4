@@ -775,9 +775,12 @@ export async function renderWorksheetPdf(
     }
 
     // 答题空白：两条淡色横线（英语按题型 0~3 行）。放不下就换页，不为空白硬开新页
-    const lineCount = split === null ? 2 : englishAnswerLines(question, split);
-    const lineGapPx = 26;
-    const answerHeight = lineCount * lineGapPx;
+    // 数学卷保持原几何常量（22/24/56），英语卷才用新的行距，避免数学 PDF 出现漂移
+    const isMathLayout = split === null;
+    const lineCount = isMathLayout ? 2 : englishAnswerLines(question, split);
+    const startOffset = isMathLayout ? 22 : 20;
+    const lineGapPx = isMathLayout ? 24 : 26;
+    const answerHeight = isMathLayout ? 56 : lineCount * lineGapPx;
     if (lineCount > 0) {
       const available = BOTTOM - y;
       if (available < answerHeight) {
@@ -786,7 +789,7 @@ export async function renderWorksheetPdf(
       }
       doc.lineWidth(0.7).strokeColor(LINE);
       for (let line = 0; line < lineCount; line++) {
-        const lineY = y + 20 + line * lineGapPx;
+        const lineY = y + startOffset + line * lineGapPx;
         doc.moveTo(MARGIN, lineY).lineTo(A4.width - MARGIN, lineY).stroke();
       }
       y += answerHeight + 10;
