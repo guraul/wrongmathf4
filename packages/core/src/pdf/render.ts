@@ -12,6 +12,7 @@ import { readFile } from "node:fs/promises";
 import PDFDocument from "pdfkit";
 import sharp from "sharp";
 
+import { englishAnswerLines, splitPassage, trimTrailingBlank } from "../render/english.js";
 import { mergeSubQuestions } from "../render/merge.js";
 
 import type { Figure, Question } from "../schema.js";
@@ -54,6 +55,8 @@ const MUTED = "#5d7285";
 export interface WorksheetPdfOptions {
   /** 副标题，如日期 */
   subtitle?: string;
+  /** 学科：english 走英文排版（阅读材料分块、按题型给答题行、不印原卷标签） */
+  subject?: string;
   /** 大标题 */
   title?: string;
   /**
@@ -713,12 +716,43 @@ export async function renderWorksheetPdf(
 
   for (const [index, question] of questions.entries()) {
     // 题号沿用卷面原文（如「3.(1)」），不再套一层括号，否则会出现「（(10)①）」
-    const label = question.originalNo.trim();
-    const stem = `${index + 1}. ${label === "" ? "" : `${label} `}${question.stem}`;
+    // 英语卷不印原卷标签（「任务二 2」这种），只保留重排后的题号
+    const english = options.subject === "english";
+    const label = english ? "" : question.originalNo.trim();
+    const split = english ? splitPassage(question.stem) : null;
+    const stemText =
+      split === null ? question.stem : englishAnswerLines(question, split) >= 2 ? trimTrailingBlank(split.question) : split.question;
+    const stem = `${index + 1}. ${label === "" ? "" : `${label} `}${stemText}`;
 
-    doc.font(FONT).fontSize(12).fillColor(TEXT);
+    doc.font(FONT).fontSize(english ? 11.5 : 12).fillColor(TEXT);
     const stemHeight = measure(doc, stem, CONTENT_WIDTH);
     const figures = question.figures ?? [];
+
+    // 英语卷：任务说明 + 阅读材料单独成块（小字、缩进、浅色），再画小问
+    if (split !== null) {
+      if (split.instruction !== null) {
+        doc.font(FONT).fontSize(9.5).fillColor(TEXT);
+        const instructionHeight = measure(doc, split.instruction, CONTENT_WIDTH - 10);
+        if (y + instructionHeight > BOTTOM) {
+          doc.addPage();
+          y = MARGIN;
+        }
+        doc.text(split.instruction, MARGIN, y, { width: CONTENT_WIDTH - 10, lineGap: 3 });
+        y += instructionHeight + 3;
+      }
+      if (split.passage !== null) {
+        doc.font(FONT).fontSize(9).fillColor(MUTED);
+        const passageHeight = measure(doc, split.passage, CONTENT_WIDTH - 16);
+        if (y + passageHeight > BOTTOM - 80) {
+          doc.addPage();
+          y = MARGIN;
+        }
+        doc.rect(MARGIN, y - 2, 2, passageHeight + 6).fill("#d9d9d9");
+        doc.text(split.passage, MARGIN + 10, y, { width: CONTENT_WIDTH - 16, lineGap: 3 });
+        y += passageHeight + 8;
+      }
+      doc.font(FONT).fontSize(11.5).fillColor(TEXT);
+    }
 
     // 题号 + 题干
     if (y + stemHeight > BOTTOM - 60) {
@@ -740,19 +774,25 @@ export async function renderWorksheetPdf(
       y = Math.max(nextY, y) + 6;
     }
 
-    // 答题空白：两条淡色横线。放不下就只在当前页画够用的行数，不为空白硬开新页
-    const answerHeight = 56;
-    const available = BOTTOM - y;
-    if (available < answerHeight) {
-      doc.addPage();
-      y = MARGIN;
+    // 答题空白：两条淡色横线（英语按题型 0~3 行）。放不下就换页，不为空白硬开新页
+    const lineCount = split === null ? 2 : englishAnswerLines(question, split);
+    const lineGapPx = 26;
+    const answerHeight = lineCount * lineGapPx;
+    if (lineCount > 0) {
+      const available = BOTTOM - y;
+      if (available < answerHeight) {
+        doc.addPage();
+        y = MARGIN;
+      }
+      doc.lineWidth(0.7).strokeColor(LINE);
+      for (let line = 0; line < lineCount; line++) {
+        const lineY = y + 20 + line * lineGapPx;
+        doc.moveTo(MARGIN, lineY).lineTo(A4.width - MARGIN, lineY).stroke();
+      }
+      y += answerHeight + 10;
+    } else {
+      y += 6;
     }
-    doc.lineWidth(0.7).strokeColor(LINE);
-    for (let line = 0; line < 2; line++) {
-      const lineY = y + 22 + line * 24;
-      doc.moveTo(MARGIN, lineY).lineTo(A4.width - MARGIN, lineY).stroke();
-    }
-    y += answerHeight + 10;
   }
 
   // 未收录说明：老师有标记但复核认为没写错，写清楚为什么没进复刻卷
