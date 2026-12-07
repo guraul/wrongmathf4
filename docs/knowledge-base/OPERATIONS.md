@@ -1,7 +1,7 @@
 # OPERATIONS.md — 运行、部署与踩坑
 
-> 最后更新: 2026-12-05 | commit: `d435738`
-> 覆盖路径: `packages/web/next.config.mjs`, `packages/web/lib/store.ts`, `packages/web/lib/worker.ts`, `.dsh/pipeline.json`, `pnpm-workspace.yaml`, `packages/core/src/ingest/io.ts`, `packages/core/src/pipeline/run.ts`, `packages/core/src/cli/mask.ts`
+> 最后更新: 2026-12-07 | commit: `af3bcbd`
+> 覆盖路径: `packages/web/next.config.mjs`, `packages/web/lib/store.ts`, `packages/web/lib/worker.ts`, `.dsh/pipeline.json`, `pnpm-workspace.yaml`, `packages/core/src/ingest/io.ts`, `packages/core/src/pipeline/run.ts`, `packages/core/src/cli/mask.ts`, `packages/core/src/anim/chordTemplate.ts`, `packages/core/src/pdf/render.ts`
 
 ## 环境变量
 
@@ -12,7 +12,8 @@
 | `DEEPSEEK_API_KEY` | 无 | 备用：DeepSeek 官方接口 |
 | `WM_PROVIDER` | 自动 | 强制指定 `opencode-go` / `deepseek`，写了不存在的值直接报错 |
 | `WRONGMATH_DATA_DIR` | 仓根 `data/` | 上传件与产物根目录（`packages/web/lib/store.ts` 读它） |
-| `WM_ADJUDICATOR_MODEL` | `hy4-flash` | 未批改卷**仲裁**用的模型（`packages/web/lib/worker.ts` 的 `createAdjudicator()`）；只在 `opencode-go` 提供方下生效，换模型复核判错题 |
+| `WM_VLM_TIMEOUT_MS` | `600000`（600s） | 单次模型调用超时；只接受 60s–1h 之间的值，越界回落缺省（`packages/web/lib/worker.ts` 的 `readTimeoutMs()`） |
+| `WM_ADJUDICATOR_MODEL` | `hy4-flash` | **仲裁**（换模型复核判错题）用的模型（`packages/web/lib/worker.ts` 的 `createAdjudicator()`）：未批改卷全量复核 + 英语「求解兜底判出的错题」复核；仅 `opencode-go` 提供方下有缺省值，与主模型相同或为空则不建仲裁 |
 
 模型提供方与 key 的对应关系：
 
@@ -25,7 +26,8 @@
 `.env` 由 `process.loadEnvFile()` 自动加载（Node 自带，不引 dotenv），文件不存在就跳过。
 
 **真机耗时**：整卷转写单次 110–175 秒（推理占约 1 万 tokens），两轮投票后约 5 分钟/页；
-`maxTokens` 必须给到 32000，16000 会出现 JSON 被截断。
+英语样张信息量大，单轮实测 4–5 分钟——所以单次模型调用超时缺省 600s，短了会整页失败
+（`WM_VLM_TIMEOUT_MS` 可覆盖，见上表）。`maxTokens` 必须给到 32000，16000 会出现 JSON 被截断。
 
 `response_format: json_object` 只对 DeepSeek 官方发送——opencode go 的网关没验证过是否支持，
 关掉它不影响解析（`extractJson` 自己会剥围栏找 JSON）。`WM_ENDPOINT` 可临时把请求指向别的端点。
@@ -133,6 +135,14 @@ WRONGMATH_DATA_DIR=/tmp/wm pnpm dev   # 换数据目录
 - **上传页的「卷子类型」单选决定批次模式**：`ungraded`（未批改）时系统先自动批改再挑错题，
   批次首条日志记「模式：未批改卷（系统先自动批改）」；进度里出现
   「未批改卷：N 道题的两次求解对不上」「仲裁模型：hy4-flash」「复核判定学生答对，移出错题」都是正常日志，不是报错。
+- **首页的「学科」选择块决定提示词与判分**：`subject`（`math` / `english`）随表单提交，历史列表按
+  `GET /api/batches?subject=` 过滤。英语批次进度里出现「学科：英语」「N 道题按英语规则不参与判定
+  （听力/图片/主观题等）」「去掉 N 道重复题」「照片是并排两页，切成单页分别识别」都是正常日志。
+- **「另有 N 道题老师有标记、复核未判错，已写入卷末『未收录说明』」不是报错**：这些题进批次页
+  「疑似错题（请勾选确认）」清单，勾选后点「加入复刻卷」会记「人工确认 N 道疑似错题为错题，已重新生成复刻卷」；
+  学科规则排除的题（听力/作文/语音）不进清单。
+- **「本批没有错题，未生成复刻卷」是正常完成**：批次照样置 `done`（不是 `failed`），英语卷常见；
+  此时没有复刻卷与 PDF 可下载。
 - **图片不要预先缩小**：V1 把图缩到 2000px 宽导致小字糊掉，V2 改成放大 2–3 倍再送模型。
 - **`low` 档位会压到 512×512**：模型接口的 `detail` 必须用 `original`，否则 10px 的字直接不可读。
 - **批次进度里的「一处裁图外扩 N%」不是报错**：`image` 图型裁原图时按边检外框线（`packages/core/src/ingest/io.ts` 的 `cropToDataUrl`），检出被切断就逐级外扩重裁，外扩比例写进进度日志；复刻卷里出现「图略」占位才是裁图失败（框越界、过小，或复核认定不是本题的图）。

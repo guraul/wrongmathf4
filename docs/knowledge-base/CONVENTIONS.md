@@ -1,6 +1,6 @@
 # CONVENTIONS.md — 编码约定与红线
 
-> 最后更新: 2026-12-05 | commit: `d435738`
+> 最后更新: 2026-12-07 | commit: `af3bcbd`
 > 覆盖路径: `tsconfig.base.json`, `vitest.config.ts`, `package.json`, `packages/core/src/ingest/pixels.ts`, `packages/core/src/pdf/render.ts`
 
 ## 代码
@@ -16,7 +16,8 @@
 ## 测试
 
 - vitest，只测纯逻辑；不引入浏览器测试依赖（会动 lockfile）。
-- 契约测试放在 `packages/core/test/`，用真实卷面数据当样例（见 `test/fixtures/`）。
+- 契约与管线测试放在 `packages/core/test/`，用真实卷面数据当样例（见 `test/fixtures/`）。
+- Web 侧的纯函数测试（`applyIncluded`、学科搜索过滤这类）放 `packages/web/test/`，与页面代码同包。
 - golden 回归只比结构化数据，不比像素。
 
 ## 依赖

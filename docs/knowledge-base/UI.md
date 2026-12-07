@@ -1,7 +1,7 @@
 # UI.md — 界面设计规范
 
-> 最后更新: 2026-12-05 | commit: `d435738`
-> 覆盖路径: `packages/web/lib/ui.ts`, `packages/web/app/layout.tsx`, `packages/web/app/page.tsx`, `packages/web/app/batches/**`, `packages/web/app/api/batches/**`
+> 最后更新: 2026-12-07 | commit: `af3bcbd`
+> 覆盖路径: `packages/web/lib/ui.ts`, `packages/web/app/**`, `packages/web/lib/subject.ts`, `packages/web/lib/use-elapsed.ts`
 
 本文是界面样式的**唯一规范**；代码里的唯一真源是 `packages/web/lib/ui.ts` 的 `tokens`。
 页面里出现裸十六进制值或随手写的 px，说明规范漏了一档——先补 token，再用。
@@ -173,7 +173,7 @@
 
 ### 7.2 次按钮 `styles.ghost`
 
-- **场景**：次要动作——返回、网页预览、下载 HTML、重新生成；也可以跟主按钮并排。
+- **场景**：次要动作——返回、看原图、下载 HTML、重新生成；也可以跟主按钮并排。
 - **视觉**：白底，1px `#dcdcd8` 描边，墨字 14px / 500，圆角 8，最小高 44，左右内边距 16。
 - **交互态**：hover 底 `#f4f4f1`；active 底 `#e6e6e3`；disabled 描边 `#e6e6e3`、字 `#b9b9b2`；
   focus-visible 同主按钮。
@@ -245,6 +245,20 @@
 - **视觉**：白底，1px 主色描边，墨字 14px / 600，圆角 8，最小高 44，左右内边距 20，无阴影。
 - **交互态**：hover 底 `#f4f4f1`；active 底 `#e6e6e3`；disabled 与 focus-visible 同主按钮。
 - **分工**：一屏只有一个 `styles.button`；`buttonSecondary` 用来把「重点功能」从一排 ghost 里拎出来，同屏也最多一个。
+
+### 7.12 疑似错题候选清单 `styles.card` + 原生 checkbox
+
+- **场景**：批次跑完后，老师有标记但系统复核没判错的题（`batch.excluded`）列出来，请家长勾选确认；
+  区块标题 `styles.h2`「疑似错题（请勾选确认）」，没有候选题时整个区块不渲染。
+- **视觉**：整块包 `styles.card`；顶部说明用 `styles.muted`，一句话讲清「为什么没进复刻卷、勾了会怎样」。
+  每条是一个可点的 `label`（整行可点，不用只点复选框）：左侧原生 checkbox 20×20（`flexShrink: 0`），
+  右侧三段——题号（`font.size.sm` / `semibold`）→ 判定理由（`styles.muted`）→
+  「学生答案 / 正确答案 / 老师标记」（`styles.muted`）；条目之间 `space[3]`，段与段之间贴 2px。
+- **交互态**：主按钮 `styles.button` 文案带计数「加入复刻卷（已选 N 道）」；没勾选或提交中禁用
+  （`opacity: 0.5` + `disabled`）；提交中文案换「正在加入…」；结果提示用 `styles.muted` 贴在按钮旁，
+  不用 `window.alert`。成功后列表与复刻卷一起刷新（接口返回新 `batch`）。
+- **规则**：复选框是选中态第一信号，不靠背景色区分；说明文字必须写清「复刻卷和 PDF 会立刻更新」，
+  让人知道点了会发生什么。
 
 ## 8. 交互规则
 
@@ -357,6 +371,9 @@ pnpm typecheck && pnpm test && pnpm build
 
 - 首页只有一个入口 `/`：表单里第一组是「学科」，两张选项卡（数学 / 英语），
   样式与「卷子类型」完全一致——单选圆点 + 标题 + 一行说明，选中项描边加粗、底色变浅
+- 选项文案与 URL 查询串的换算集中在 `packages/web/lib/subject.ts`
+  （`SUBJECT_OPTIONS` / `subjectSearchFor` / `sameSubjectSearch`），页面不自己拼字符串；
+  数学是缺省、URL 不带参数，`subject=math` 视同默认不主动改写
 - 选中学科后同页联动：标题「上传数学/英语卷子」、上传携带 `subject`、
   历史批次只列该学科（`GET /api/batches?subject=`）；不跳路由、不刷新页面
 - 学科写进 URL 查询参数（`/?subject=english`），刷新/收藏仍落在同一学科；
@@ -379,7 +396,8 @@ pnpm typecheck && pnpm test && pnpm build
     `buttonSecondary` / `animFrame` / `avatar` / `avatarRow` / `chatHint` / `chatRow` / `bubbleParagraph*`）、
     骨架（`brand` / `backRow`）；四个可交互按钮统一 `boxSizing: border-box` + `whiteSpace: nowrap` + `flexShrink: 0`。
     新增 `statusBadge(status)` / `statusLabel(status)`：状态徽标的「文字 + 浅底 + 细边」只在 `ui.ts` 拼一次。
-  - `app/page.tsx`：改成「品牌小字 → 动作标题 → 说明」三层；卷子类型改纵向整行可点的单选项（选中只换描边与浅底）；
+  - `app/home-screen.tsx`（`app/page.tsx` 只读 `?subject=` 转成 `initialSubject`）：改成
+    「品牌小字 → 动作标题 → 说明」三层；卷子类型改纵向整行可点的单选项（选中只换描边与浅底）；
     原生文件框换成 44px 的 label 点击区，与「开始处理」同高；提示分错误（红）/ 信息（淡蓝）两档；
     历史批次卡片按「批次号 → 页数 / 错题数 → 时间」分三行，状态用徽标，时间缩成 `12/5 10:52`。
   - `app/batches/[id]/page.tsx`：状态徽标与统计单独一行；主操作（下载 PDF）占满一行、次操作自然换行，
@@ -416,5 +434,15 @@ pnpm typecheck && pnpm test && pnpm build
   - `AnimPlayer` 的字号 / 间距 / 圆角全部走 token，只剩舞台布局尺寸是像素（进度点、公式卡高度）；
   - `print/page.tsx` 的行高/字号/间距走 token（行高 `loose` 1.9），A4 左右边距保留像素属版面数值；
   - 上传与追问发送超过 10 秒会显示「（已等 N 秒）」（`lib/use-elapsed.ts`）。
+- **播放器控制行 360px 收口**（2026-12-05）：控制行改分组 + 允许换行——播放/停止一组不压缩，
+  「滑杆 + 时间」整组在窄屏换到第二行，时间 `minWidth` 78 → 64；360 / 420 实测都不再横向溢出（`AnimPlayer.tsx`）。
+- **看原图**（2026-12-05）：批次页主操作区加「看原图」次按钮（`target="_blank"` 打开
+  `/batches/[id]/original`），逐页进度每行再给一个直达 `#page-N` 锚点的小链接；原图页逐页列
+  「第 N 页 · 原文件名」+ 图片，`<img>` 带 width/height 预留占位（大图加载完页面不往下跳），
+  点图用浏览器原生缩放，不自研查看器。图片走 `GET /api/batches/:id/images/:name` 白名单接口。
+- **疑似错题候选清单**（2026-12-06）：批次页把「未收录说明」升级为可勾选清单（规格见 §7.12），
+  勾选后点「加入复刻卷」→ 复刻卷与 PDF 立刻更新；学科规则排除的题（听力/作文/语音）不进清单。
+- **学科入口改选择式**（2026-12-06）：去掉 tab（手机上点 tab 会报错），换成与「卷子类型」同款的
+  选项卡，落地规格见 §10.5；英语批次的答案页不渲染「看动画」入口（`batch.subject !== "english"` 才显示）。
 - **仍待后续**（已知未落地，别当成已做）：
   - `AnimPlayer` 进度点之间的 `gap: 6` 与舞台 `minHeight` 仍是像素（属布局尺寸，暂不强制）。
