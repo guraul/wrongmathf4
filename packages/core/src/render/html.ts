@@ -1,4 +1,5 @@
 import type { Figure, Question } from "../schema.js";
+import { englishAnswerLines, prettifyEnglishText, splitPassage, trimTrailingBlank } from "./english.js";
 import { escapeHtml } from "./escape.js";
 import { renderFigure } from "./figures.js";
 import { mergeSubQuestions } from "./merge.js";
@@ -21,8 +22,10 @@ export interface RenderOptions {
   subtitle?: string;
   /** 图形渲染器；默认走 renderFigure，测试里可替换 */
   figureRenderer?: (figure: Figure, index: number) => string;
-  /** 每题下方留给答题的空白高度（px） */
+  /** 每题下方留给答题的空白高度（px）；英语按题型自动算行数，不看这个值 */
   answerSpacePx?: number;
+  /** 学科：english 走英文排版（阅读材料分块、按题型给答题行），缺省数学 */
+  subject?: string;
 }
 
 const DEFAULT_TITLE = "数学 错题";
@@ -41,6 +44,30 @@ function renderBlanks(stem: string): string {
   });
 }
 
+function renderEnglishQuestion(
+  question: Question,
+  index: number,
+  opts: RenderOptions,
+  figureBlock: string,
+): string {
+  const split = splitPassage(question.stem);
+  const instruction =
+    split.instruction === null
+      ? ""
+      : `\n      <div class="instruction">${escapeHtml(split.instruction)}</div>`;
+  const passage =
+    split.passage === null
+      ? ""
+      : `\n      <div class="passage">${escapeHtml(split.passage).replace(/\n/g, "<br>")}</div>`;
+  const lines = englishAnswerLines(question, split);
+  const questionText = lines >= 2 ? trimTrailingBlank(split.question) : split.question;
+  const answer =
+    lines === 0 ? "" : `\n      <div class="answer-space lined" style="height:${lines * 30}px"></div>`;
+  return `    <section class="question">${instruction}${passage}
+      <p class="stem"><span class="no">${index + 1}.</span>${renderBlanks(questionText)}</p>${figureBlock}${answer}
+    </section>`;
+}
+
 function renderQuestion(
   question: Question,
   index: number,
@@ -52,6 +79,8 @@ function renderQuestion(
     .join("\n      ");
 
   const figureBlock = figures === "" ? "" : `\n      <div class="figures">\n      ${figures}\n      </div>`;
+
+  if (opts.subject === "english") return renderEnglishQuestion(question, index, opts, figureBlock);
 
   return `    <section class="question">
       <p class="stem"><span class="no">${index + 1}.</span>${renderBlanks(question.stem)}</p>${figureBlock}
@@ -93,6 +122,22 @@ const STYLE = `
     box-shadow: 0 4px 14px rgba(20, 40, 70, .18);
   }
   .print-fab:hover { background: #125c9e; }
+  /* 英语卷：英文用衬线字体栈、左对齐（justify 会把英文拉出大空隙），
+     阅读材料单独成块（浅底 + 左边线），答题区画等距横线 */
+  body.en { font-family: Georgia, "Times New Roman", "Songti SC", "SimSun", serif; font-size: 12.5pt; line-height: 1.85; }
+  body.en h1 { font-size: 15pt; }
+  body.en .stem { text-align: left; }
+  body.en .instruction { margin: 0 0 4px; font-weight: 600; font-size: .95em; }
+  body.en .passage {
+    margin: 0 0 8px; padding: 8px 12px; border-left: 3px solid #d9d9d9; background: #f7f7f7;
+    font-size: .9em; line-height: 1.7; text-align: left; color: #222;
+  }
+  body.en .answer-space.lined {
+    border-bottom: none;
+    background-image: repeating-linear-gradient(to bottom, transparent 0, transparent 28px, #e2e2e2 28px, #e2e2e2 29px);
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
   @media print { body { padding: 14mm; } .answer-space { border-bottom: none; } .print-fab { display: none; } }
 `;
 
@@ -114,6 +159,8 @@ export function renderWorksheet(input: Question[], opts: RenderOptions = {}): st
     .map((q, i) => renderQuestion(q, i, { ...opts, answerSpacePx }))
     .join("\n");
 
+  const bodyClass = opts.subject === "english" ? ' class="en"' : "";
+
   return `<!doctype html>
 <html lang="zh-CN">
 <head>
@@ -122,7 +169,7 @@ export function renderWorksheet(input: Question[], opts: RenderOptions = {}): st
 <title>${escapeHtml(title)}</title>
 <style>${STYLE}</style>
 </head>
-<body>
+<body${bodyClass}>
 <button type="button" class="print-fab" onclick="window.print()">保存为 PDF</button>
 <script>
 (function () {

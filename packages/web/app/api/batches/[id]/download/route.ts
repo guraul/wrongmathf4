@@ -3,7 +3,9 @@ import { readFile } from "node:fs/promises";
 import { NextResponse } from "next/server";
 
 import { tokens } from "../../../../../lib/ui";
-import { worksheetPath } from "../../../../../lib/store";
+import { getBatch, worksheetPath } from "../../../../../lib/store";
+import { renderBatch } from "@wrongmath/core/pipeline";
+import { getSubjectProfile } from "@wrongmath/core";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -54,7 +56,20 @@ export async function GET(request: Request, { params }: { params: { id: string }
   const embed = search.get("embed") === "1";
 
   try {
-    const raw = await readFile(worksheetPath(params.id), "utf8");
+    // 优先按当前代码重新渲染：排版规则（尤其英语卷）会随版本变，
+    // 老批次存的 worksheet.html 是旧排版，直接用会让家长看到过期样式。
+    const batch = await getBatch(params.id);
+    let raw: string;
+    if (batch !== null && batch.wrong.length > 0) {
+      const profile = getSubjectProfile(batch.subject);
+      raw = renderBatch(batch.wrong, {
+        subtitle: batch.createdAt.slice(0, 10),
+        title: `${profile.label} 错题`,
+        subject: profile.id,
+      });
+    } else {
+      raw = await readFile(worksheetPath(params.id), "utf8");
+    }
     const html = embed ? withoutPrintButton(raw) : withPrintButton(raw);
     return new NextResponse(html, {
       headers: {

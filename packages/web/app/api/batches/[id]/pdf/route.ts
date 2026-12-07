@@ -26,7 +26,7 @@ export async function GET(_request: Request, { params }: { params: { id: string 
   try {
     const day = batch.createdAt.slice(0, 10);
     const title = `${getSubjectProfile(batch.subject ?? "math").label} 错题`;
-    const pdf = await renderWorksheetPdf(batch.wrong, { subtitle: day, notes: batch.excluded ?? [], title });
+    const pdf = await renderWorksheetPdf(batch.wrong, { subtitle: day, notes: batch.excluded ?? [], title, subject: getSubjectProfile(batch.subject).id });
     const body = new Uint8Array(pdf);
     return new NextResponse(body, {
       headers: {

@@ -283,7 +283,7 @@ async function processBatch(id: string): Promise<void> {
     push(record, "本批没有错题，未生成复刻卷");
   } else {
     const subtitle = new Date().toISOString().slice(0, 10);
-    await writeWorksheet(id, renderBatch(allWrong, { subtitle, title: `${subjectProfile.label} 错题` }));
+    await writeWorksheet(id, renderBatch(allWrong, { subtitle, title: `${subjectProfile.label} 错题`, subject: subjectProfile.id }));
 
     // 讲解在批次末尾逐题生成：家长打开答案页就能直接看，不用等
     const explanations: Array<Awaited<ReturnType<typeof generateExplanation>> | null> = [];

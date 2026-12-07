@@ -41,7 +41,7 @@ export async function POST(request: Request, { params }: { params: { id: string 
     const title = `${getSubjectProfile(applied.batch.subject).label} 错题`;
     await writeWorksheet(
       applied.batch.id,
-      renderBatch(applied.batch.wrong, { subtitle: new Date().toISOString().slice(0, 10), title }),
+      renderBatch(applied.batch.wrong, { subtitle: new Date().toISOString().slice(0, 10), title, subject: getSubjectProfile(applied.batch.subject).id }),
     );
   } catch (error) {
     return NextResponse.json(
