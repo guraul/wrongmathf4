@@ -1,7 +1,7 @@
 # DATA.md — 数据与文件
 
-> 最后更新: 2026-12-05 | commit: `d435738`
-> 覆盖路径: `packages/core/src/schema.ts`, `packages/core/src/ingest/pixels.ts`, `packages/web/lib/store.ts`
+> 最后更新: 2026-12-07 | commit: `af3bcbd`
+> 覆盖路径: `packages/core/src/schema.ts`, `packages/core/src/ingest/pixels.ts`, `packages/web/lib/store.ts`, `packages/web/lib/include.ts`
 
 ## 数据模型
 
@@ -21,6 +21,12 @@
 - `originalNo` 保留卷面原印编号（`2(1)`、`3(5)①`），`sequence` 只用于排序。
 - `mode`（`BatchMode`，`schema.ts` 的 `graded` / `ungraded`）存在 Web 侧批次记录（`packages/web/lib/store.ts`），
   不在 `Batch` 契约里；老批次缺省 `graded`，无数据迁移。决定这一批怎么批改，见 ARCHITECTURE「未批改卷模式」。
+- `subject`（`SubjectId`：`math` / `english`）同样只在 Web 侧批次记录上，不在 `Batch` 契约里；
+  老批次缺省 `math`。上传时由 `POST /api/batches` 写入，worker 据此取学科配置（见 ARCHITECTURE「学科是配置」）。
+- `excluded`（`BatchRecord.excluded?: Question[]`）：**疑似错题候选**——老师有标记（✗ / 圈注）但系统复核
+  没判错、所以没进复刻卷的题，连同 `evidence.reason` 原样留着，批次页勾选确认后由
+  `packages/web/lib/include.ts` 的 `applyIncluded` 移进 `wrong`（同时给 `explanations` / `animations`
+  补 `null` 占位）。学科规则排除的题（听力/作文/语音，`evidence.excludedBySubject === true`）不进这个清单。
 - `polygon` / `panels` 的顶点、线段、方格纸参数都进 `figures`（JSON 往返保留），渲染按包围盒归一化，模型给的尺度不影响版面。
 - `teacherMark` 四值：`right` / `wrong` / `annotated`（红圈、划线等批改痕迹）/ `none`。
 - `studentAnswer` 是学生写在卷面上的原样答案（家长版答案页对照用），与 `solverAnswer`（模型独立求解）分开存。
@@ -51,7 +57,7 @@ SQLite，单文件 `data/wrongmath.db`：
 
 ```
 data/batches/<id>/
-├── batch.json         # 批次记录：pages / wrong / explanations / animations / log
+├── batch.json         # 批次记录：subject / mode / pages / wrong / excluded / explanations / animations / log
 ├── images/            # 原始上传件（每页一张）
 └── worksheet.html     # 复刻卷产物
 ```

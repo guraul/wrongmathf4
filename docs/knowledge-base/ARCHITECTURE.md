@@ -1,7 +1,7 @@
 # ARCHITECTURE.md — 管线与判定
 
-> 最后更新: 2026-12-05 | commit: `d435738`
-> 覆盖路径: `packages/core/src/schema.ts`, `packages/core/src/ingest/pixels.ts`, `packages/core/src/ingest/io.ts`, `packages/core/src/judge/**`, `packages/core/src/pipeline/**`, `packages/core/src/render/html.ts`, `packages/core/src/render/figures.ts`, `packages/core/src/render/merge.ts`, `packages/core/src/vlm/client.ts`, `packages/core/src/vlm/prompt.ts`
+> 最后更新: 2026-12-07 | commit: `af3bcbd`
+> 覆盖路径: `packages/core/src/schema.ts`, `packages/core/src/ingest/**`, `packages/core/src/judge/**`, `packages/core/src/pipeline/**`, `packages/core/src/render/**`, `packages/core/src/vlm/**`, `packages/core/src/subject/**`, `packages/core/src/explain/**`, `packages/web/lib/worker.ts`
 
 ## 五段管线
 
@@ -40,12 +40,15 @@
 
 补充三条英语实测口径（2026-12-06 真实批次 20261206005217-yf9m）：
 
-- **横拍的对开会自动切页**：宽高比 ≥ 1.55 的照片按左右两页切开分别识别。
+- **横拍的对开会自动切页**：宽高比 ≥ 1.55 的照片按左右两页切开分别识别
+  （`ingest/split.ts` 的 `looksLikeSpread` / `splitSpread`，`runPage` 外层先判比例再切，切完各自跑单页链路）。
   整张对开一次转写会把老师的红笔更正读成学生答案、漏标记，还会因内容过密触发输出截断；
   实测同一页切出来后三处红笔更正（take→are taking、drinks→drink、temperature）全部读到。
   竖拍照片一律不切（竖拍单页与叠放对开比例上分不开，误切会劈开题目）——
   竖拍的对开请横拍或一页一张。
-- **转写前先去红笔**：英语已批改卷先把 `redMask` 判出的红笔像素刷白，再送转写，
+- **转写前先去红笔**：英语已批改卷先把 `redMask` 判出的红笔像素刷白
+  （`ingest/dered.ts` 的 `removeRedInk`，`runPage` 只在 graded + `usesRedRemovedTranscribe` 时启用），
+  再送转写，
   物理上避免「老师红笔写的正确答案被当成学生答案」（提示词约束不稳定，实测同一页里
   take/drinks 能分开、tradition/temperature 分不开）。数学不能这么做——红叉就是判错依据。
   语音辨析题（`/pr/`、圈出含某发音的单词）答案是一组词，求解不可靠，判 unknown 让人工核对。
@@ -70,14 +73,20 @@
 | 词汇/语法选择、词汇/语法填空、阅读选择/填表 | 收 | 有明确答案，能重做 |
 | 听力（`section` 或题干含 Listen / 听力 / 听录音） | 排除 | 没有音频，重做不了；求解靠猜会大量误判 |
 | 写作、翻译、改写句子 | 排除 | 主观题，需人工判断 |
+| 语音辨析（音标/发音类，题干含 `/xx/`） | 排除 | 答案是一组词，求解不可靠，判 unknown 让人工核对 |
+| 补全对话但选项印在上一页（本页只剩 `4. ____` + 学生填的字母） | 排除 | 题干里没有 a–f 选项文本，求解与仲裁都在盲猜（实测 d/e/f 被误判错题） |
 | 题干只有「（图片）」 | 排除 | 没有题干，复刻卷上做不了 |
 
 实现方式：
 - `RawQuestion.section` 存大题标题原文（数学不填，缺省空串）
 - `SubjectProfile.excludeReason` 判定是否可重做，返回排除理由；
-  `runPage` 把被排除的题标成 `verdict: unknown` + `evidence.reason`，老师标了叉的会进「未收录说明」
-- `SubjectProfile.solverFallback = false`（英语）：graded 模式**不用求解兜底判错**，只认老师红笔；
-  ungraded 模式仍走双解 + 仲裁
+  `runPage` 把被排除的题标成 `verdict: unknown` + `evidence.reason`（并记 `evidence.excludedBySubject`）。
+  这类题**不进**批次的「疑似错题」候选清单——学科规则说做不了的题，让人勾选确认没有意义；
+  清单只收老师标了 ✗ / 圈注、但系统复核没判错的题（见 API.md 的 `include` 接口）
+- `SubjectProfile.solverFallback = true` + `solverFallbackGate: "none"`（英语）：graded 模式**也用**
+  「求解 vs 学生作答」兜底判错，且不等红笔闸门——英语老师用红圈标错、转写常漏挂标记，只认标记会大量漏题；
+  兜底判出的错题再过 `verifySolverWrong` 仲裁复核（见上文「求解兜底 + 仲裁复核」），误判由它兜住；
+  ungraded 模式仍走双解 + 仲裁。数学保持 `solverFallbackGate: "redInk"`（红笔闸门，见下文 M9）
 - 转写后丢弃完全重复的题（同题号 + 同题干 + 同学生答案）
 
 样张实测（对开双页、57 条转写结果）：
@@ -145,7 +154,10 @@
 （它的 modalities 含 jpeg/png/webp，图片链路可用），备用 DeepSeek 官方 `deepseek-flash`。
 
 两次调用共用同一个客户端：第一次给图（`detail: "original"`，`low` 会把图压到 512×512 把小字磨掉），
-第二次只给题干与图形参数。客户端另开了通用文本对话出口 `chat(messages, opts)`（`ChatMessage` 已导出）——
+第二次只给题干与图形参数。求解结果只兜输出形态、不改判定口径：`answer` 回数字/布尔时
+（模型常不带引号给 `5`、`true`）转成字符串 / 判断题的 T/F，空答案逐条丢弃（当作没解出来，不让整页失败），
+题号「1.」「1、」这类写法差异归一后再放一份，查表两种写法都命中（`vlm/parse.ts` 的 `SolverOutput`、
+`vlm/client.ts` 的 `solve`）。客户端另开了通用文本对话出口 `chat(messages, opts)`（`ChatMessage` 已导出）——
 讲解生成、动画脚本、表格抽回、答案页追问都走它，超时与 key 和转写同一套。
 `chat` 默认**不带** `response_format: json_object`（追问要的是一段人话，强制 JSON 会让前端显示 `{"answer": …}` 原文）；
 要结构化的调用方显式传 `{ json: true }`。对外失败一律抛出、不静默降级——判定宁可停，不可拿错结果继续。
@@ -186,9 +198,13 @@
 - 纯函数：不读盘、不取时间，同一输入两次渲染字节相同（`test/render.test.ts` 有断言）
 - 题干来自模型转写，必须 `escapeHtml` 后再拼进文档
 - 渲染前先过 `render/merge.ts` 的 `mergeSubQuestions`：带圈小问（`3.(7)①`②）在卷面上是一道题，
-  合成一条再渲染，公共题干只印一次、图形只留一份；`（1）（2）` 并列小题不合并（它们是独立题目）
+  合成一条再渲染，公共题干只印一次、图形只留一份；`（1）（2）` 并列小题不合并（它们是独立题目）。
+  分组本身是同文件的 `groupSubQuestions()`（返回合并后的题 + 原始下标）：复刻卷只要合并后的题，
+  答案页按原始下标逐小问取讲解与动画，两件事共用一套分组规则
 - 图形由 `render/figures.ts` 按参数出 SVG（`table` 出 HTML 表格、`image` 出内联 `<img>`，见下节）；
-  同文件导出 `FIGURE_CSS`，答案页注入同一套样式（否则表格没边框、挤成一列）
+  同文件导出 `FIGURE_CSS`，答案页注入同一套样式（否则表格没边框、挤成一列）。
+  窄屏保护要写两个选择器：`.figure svg, svg.figure`——几何图直接渲染成自带 `figure` 类的 `<svg>`，
+  不是 `.figure` 的后代，只写前者会让固定 `width` 在 360px 下撑破容器
 - 填空线不输出下划线字符：题干里连续的 `_` / `＿` 换成带下边框的 `.blank` span，打印宽度稳定不断线
 - 打印样式：`break-inside: avoid` 保证一道题不被切成两页；`@page` 边距归零、版心交给 body 的 14mm padding
 - 屏幕上有浮动「保存为 PDF」按钮（纸上不出现）：嵌在批次页 iframe 里（`?embed=1`）自动隐藏，
