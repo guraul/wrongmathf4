@@ -1,7 +1,7 @@
 # UI.md — 界面设计规范
 
-> 最后更新: 2026-12-07 | commit: `af3bcbd`
-> 覆盖路径: `packages/web/lib/ui.ts`, `packages/web/app/**`, `packages/web/lib/subject.ts`, `packages/web/lib/use-elapsed.ts`
+> 最后更新: 2026-12-08 | commit: `1397e25`
+> 覆盖路径: `packages/web/lib/ui.ts`, `packages/web/app/**`, `packages/web/lib/subject.ts`, `packages/web/lib/use-elapsed.ts`, `packages/core/src/render/html.ts`
 
 本文是界面样式的**唯一规范**；代码里的唯一真源是 `packages/web/lib/ui.ts` 的 `tokens`。
 页面里出现裸十六进制值或随手写的 px，说明规范漏了一档——先补 token，再用。
@@ -303,6 +303,9 @@
 - 页面内联样式**只允许写布局属性**：`display`、`flex*`、`gap`（取 `tokens.space`）、`align*`、`justify*`、
   `maxWidth`、`width`、`height`、`overflow`、`position`、`textAlign`。
 - 打印/导出页例外：`@page`、serif 字体族、`pt` 单位与纸张排版的 px 数值可以留在 `styled-jsx` 里，但**颜色仍要来自 token**；服务端生成的 HTML 模板（下载的复刻卷、弦图兜底页）同样只允许从 `tokens` 取色，用模板字符串插值。
+  这里的「下载的复刻卷」指 web 侧注入的部分（打印按钮、弦图兜底页）；复刻卷**正文**模板在
+  `packages/core/src/render/html.ts`，属 `packages/core`、不能依赖 web 的 `tokens`，色值是打印模板
+  自己的字面量——别去那里套 token，它也不在 `app/**` 的裸色值扫描范围内。
 - 新增颜色的顺序：先找现有 token 有没有同义 → 没有才在 `tokens.color` 加一个 → 再在页面用；
   同一轮里不要加近似色。
 
@@ -444,5 +447,9 @@ pnpm typecheck && pnpm test && pnpm build
   勾选后点「加入复刻卷」→ 复刻卷与 PDF 立刻更新；学科规则排除的题（听力/作文/语音）不进清单。
 - **学科入口改选择式**（2026-12-06）：去掉 tab（手机上点 tab 会报错），换成与「卷子类型」同款的
   选项卡，落地规格见 §10.5；英语批次的答案页不渲染「看动画」入口（`batch.subject !== "english"` 才显示）。
+- **英语复刻卷排版 + 下载实时渲染**（2026-12-07）：`GET /api/batches/:id/download` 不再直接读存盘的
+  `worksheet.html`，改成按当前代码重渲染，排版规则一改老批次下载也拿到新样式；英语卷在复刻卷里挂
+  `body.en`——Georgia 衬线栈、左对齐、阅读材料浅底独立块、按题型给答题行（选择 0 / 填空 1 / 改写 2 / 阅读简答 3）。
+  批次页的「下载 HTML」入口与按钮样式不变，变的只是拿到的卷面。
 - **仍待后续**（已知未落地，别当成已做）：
   - `AnimPlayer` 进度点之间的 `gap: 6` 与舞台 `minHeight` 仍是像素（属布局尺寸，暂不强制）。
