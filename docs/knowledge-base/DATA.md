@@ -17,6 +17,8 @@
 - 去重口径：学科 + 归一化题干 + 归一化答案（`dedupeKeyOf`）；同键已 active 跳过，已 removed 则恢复
 - `passedAt` 记录最近一次做对；`askedCount` 记录被组卷抽中次数
 - 实现：`packages/web/lib/bank.ts`；接口 `/api/bank`
+- 组卷：`POST /api/bank/papers { subject, ids }` → 生成 `kind: "bank-paper"` 批次
+  （`wrong` 由题库条目还原，`explanations`/`animations` 补 null，题库侧 `askedCount +1`）
 
 
 五类对象，定义在 `packages/core/src/schema.ts`，用 zod 校验：
