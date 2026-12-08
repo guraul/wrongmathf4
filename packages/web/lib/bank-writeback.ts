@@ -4,14 +4,26 @@ import type { Question } from "@wrongmath/core";
  * 批改回写：把「这次做对了哪些题库题」算出来。
  *
  * 组卷批次里每道题都带 `evidence.bankItemId`；做完的卷子重新拍照批改后，
- * 按「归一化题干」把本次判定结果对回源题——题干是同一份转写来源，
- * 归一化后能稳定对上（同一次识别用的还是同一套题面）。
+ * 用「词元重叠度」把本次判定对回源题：
+ * 卷面上的填空横线在做过之后已经被答案填上，且重新转写的标点/空格都会有差异，
+ * 归一化全等对不上，只能按内容相似度匹配。
+ *
+ * 宁可漏记（missing），也不误记做对。
  */
-export function normalizeStem(text: string): string {
-  return text
-    .toLowerCase()
-    .replace(/\s+/g, "")
-    .replace(/[（）()\[\]【】,，.。;；:：!！?？"'“”‘’]/g, "");
+
+function tokens(stem: string): string[] {
+  const english = stem.toLowerCase().match(/[a-z]{2,}/g) ?? [];
+  const chinese = stem.match(/[\u4e00-\u9fa5]/g) ?? [];
+  return [...english, ...chinese];
+}
+
+/** 相似度：组卷题干里有多少词元出现在本次判定题干里 */
+export function stemSimilarity(paperStem: string, gradedStem: string): number {
+  const paper = tokens(paperStem);
+  const graded = new Set(tokens(gradedStem));
+  if (paper.length === 0) return 0;
+  const hit = paper.filter((token) => graded.has(token)).length;
+  return hit / paper.length;
 }
 
 export interface WritebackResult {
@@ -19,16 +31,14 @@ export interface WritebackResult {
   passed: string[];
   /** 做过但仍是错的题库条目 id */
   stillWrong: string[];
-  /** 本次卷子里没找到对应题（漏拍/漏识别）的题库条目 id */
+  /** 本次卷子里没找到唯一对应题（漏拍/漏识别/歧义）的题库条目 id */
   missing: string[];
 }
 
-export function matchPassedBankItems(paperItems: Question[], gradedQuestions: Question[]): WritebackResult {
-  const verdictByStem = new Map<string, Question["verdict"]>();
-  for (const question of gradedQuestions) {
-    verdictByStem.set(normalizeStem(question.stem), question.verdict);
-  }
+const MIN_SIMILARITY = 0.6;
+const MIN_MARGIN = 0.15;
 
+export function matchPassedBankItems(paperItems: Question[], gradedQuestions: Question[]): WritebackResult {
   const passed: string[] = [];
   const stillWrong: string[] = [];
   const missing: string[] = [];
@@ -36,9 +46,20 @@ export function matchPassedBankItems(paperItems: Question[], gradedQuestions: Qu
   for (const item of paperItems) {
     const bankItemId = typeof item.evidence?.bankItemId === "string" ? item.evidence.bankItemId : null;
     if (bankItemId === null) continue;
-    const verdict = verdictByStem.get(normalizeStem(item.stem));
-    if (verdict === undefined) missing.push(bankItemId);
-    else if (verdict === "right") passed.push(bankItemId);
+
+    const scored = gradedQuestions
+      .map((question) => ({ question, score: stemSimilarity(item.stem, question.stem) }))
+      .sort((left, right) => right.score - left.score);
+    const best = scored[0];
+    const second = scored[1];
+
+    const ambiguous = second !== undefined && best !== undefined && best.score - second.score < MIN_MARGIN;
+    if (best === undefined || best.score < MIN_SIMILARITY || ambiguous) {
+      missing.push(bankItemId);
+      continue;
+    }
+
+    if (best.question.verdict === "right") passed.push(bankItemId);
     else stillWrong.push(bankItemId);
   }
 
