@@ -33,6 +33,10 @@ export interface BatchRecord {
   mode?: BatchMode;
   /** 批次来源：缺省上传；bank-paper = 从错题库组卷生成 */
   kind?: "upload" | "bank-paper";
+  /** 这份卷子批改自哪个组卷批次（题库回写用） */
+  fromPaper?: string;
+  /** 回写题库时判定为做对的题库条目 id（页面提供「移出题库」） */
+  passedBankIds?: string[];
   pages: PageRecord[];
   wrong: WrongItem[];
   /** 每道错题的讲解，与 wrong 同序（生成失败的位置为 null）；只在网页看，不打印 */
@@ -134,6 +138,7 @@ export async function createBatch(
   files: Array<{ name: string; buffer: Buffer }>,
   mode: BatchMode = "graded",
   subject: SubjectId = "math",
+  fromPaper?: string,
 ): Promise<BatchRecord> {
   const id = new Date().toISOString().replace(/[-:T]/g, "").slice(0, 14) + "-" + Math.random().toString(36).slice(2, 6);
   const dir = batchDir(id);
@@ -153,6 +158,7 @@ export async function createBatch(
     status: "queued",
     subject,
     mode,
+    ...(fromPaper === undefined ? {} : { fromPaper }),
     pages,
     wrong: [],
     log: [

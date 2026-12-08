@@ -57,7 +57,13 @@ export async function POST(request: Request) {
   }
   const subject = rawSubject === null ? "math" : (String(rawSubject) as "math" | "english");
 
-  const batch = await createBatch(images, mode, subject);
+  const rawFromPaper = form.get("fromPaper");
+  if (rawFromPaper !== null && !/^[\w-]{1,64}$/.test(String(rawFromPaper))) {
+    return NextResponse.json({ error: "来源卷子 id 不合法" }, { status: 400 });
+  }
+  const fromPaper = rawFromPaper === null ? undefined : String(rawFromPaper);
+
+  const batch = await createBatch(images, mode, subject, fromPaper);
   enqueue(batch.id);
 
   return NextResponse.json({ id: batch.id }, { status: 201 });

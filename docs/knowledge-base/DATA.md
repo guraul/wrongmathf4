@@ -19,6 +19,9 @@
 - 实现：`packages/web/lib/bank.ts`；接口 `/api/bank`
 - 组卷：`POST /api/bank/papers { subject, ids }` → 生成 `kind: "bank-paper"` 批次
   （`wrong` 由题库条目还原，`explanations`/`animations` 补 null，题库侧 `askedCount +1`）
+- 批改回写：组卷批次页「批改做完的卷子」→ 上传时带 `fromPaper`；worker 处理完按
+  **归一化题干**把本次判定对回 `evidence.bankItemId`，做对的记 `passedAt`，
+  结果存 `passedBankIds`，批次页可勾选移出题库（软删，可复原）
 
 
 五类对象，定义在 `packages/core/src/schema.ts`，用 zod 校验：
