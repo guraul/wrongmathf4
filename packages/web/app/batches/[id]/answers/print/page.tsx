@@ -10,6 +10,7 @@ import {
 } from "@wrongmath/core";
 
 import { getBatch } from "../../../../../lib/store";
+import { tokens } from "../../../../../lib/ui";
 
 export const dynamic = "force-dynamic";
 
@@ -46,10 +47,14 @@ async function PrintBody({
       <script
         dangerouslySetInnerHTML={{
           __html: `(function(){
-  var params = new URLSearchParams(location.search);
   var button = document.getElementById("print-button");
   if (button) button.addEventListener("click", function(){ window.print(); });
-  if (params.get("print") === "1" && button) { button.remove(); window.print(); }
+  if (new URLSearchParams(location.search).get("print") !== "1") return;
+  // 等正文解析完再调打印：整页加载时脚本在正文之前，早了会打出空白页
+  if (button) button.style.display = "none";
+  function go(){ setTimeout(function(){ window.print(); }, 50); }
+  if (document.readyState === "complete") go();
+  else window.addEventListener("load", go);
 })();`,
         }}
       />
@@ -61,6 +66,9 @@ async function PrintBody({
           <p className="note">仅供家长查看。复刻卷不含答案；这份是讲解稿，打印后可拿着给孩子讲。</p>
         </header>
         <main>
+          {batch.status !== "done" && (
+            <p className="missing">这个批次还没处理完（状态：{batch.status}），讲解可能不完整。</p>
+          )}
           {groups.map((group, groupIndex) => {
             const { question } = group;
             return (
@@ -96,7 +104,7 @@ async function PrintBody({
                         <>
                           <p className="label">解法</p>
                           <ol>
-                            {explanation.steps.map((step, i) => (
+                            {(Array.isArray(explanation.steps) ? explanation.steps : []).map((step, i) => (
                               <li key={i}>{step}</li>
                             ))}
                           </ol>
@@ -132,34 +140,34 @@ const PRINT_CSS = `
 @page { size: A4; margin: 0; }
 * { box-sizing: border-box; }
 body {
-  margin: 0; padding: 24px 28px; background: #fff; color: #111;
-  font-family: "Songti SC", "SimSun", "Noto Serif CJK SC", serif;
+  margin: 0; padding: 24px 28px; background: ${tokens.color.surface}; color: ${tokens.color.text};
+  font-family: ${tokens.font.family.serif};
   font-size: 10.5pt; line-height: 1.75;
 }
-header { margin-bottom: 14px; border-bottom: 1px solid #ddd; padding-bottom: 8px; }
-h1 { margin: 0; font-size: 16pt; font-weight: 600; letter-spacing: 1px; }
-.meta { margin: 4px 0 0; font-size: 9pt; color: #666; }
-.note { margin: 6px 0 0; font-size: 9pt; color: #666; }
-.block { break-inside: avoid; page-break-inside: avoid; margin: 0 0 16px; padding-bottom: 10px; border-bottom: 1px solid #eee; }
-h2 { margin: 0 0 4px; font-size: 11.5pt; font-weight: 600; }
-h2 .muted { font-size: 9.5pt; color: #777; font-weight: 400; }
+header { margin-bottom: 14px; border-bottom: 1px solid ${tokens.color.border}; padding-bottom: 8px; }
+h1 { margin: 0; font-size: 16pt; font-weight: ${tokens.font.weight.semibold}; letter-spacing: 1px; }
+.meta { margin: 4px 0 0; font-size: 9pt; color: ${tokens.color.textSecondary}; }
+.note { margin: 6px 0 0; font-size: 9pt; color: ${tokens.color.textSecondary}; }
+.block { break-inside: avoid; page-break-inside: avoid; margin: 0 0 16px; padding-bottom: 10px; border-bottom: 1px solid ${tokens.color.divider}; }
+h2 { margin: 0 0 4px; font-size: 11.5pt; font-weight: ${tokens.font.weight.semibold}; }
+h2 .muted { font-size: 9.5pt; color: ${tokens.color.textSecondary}; font-weight: ${tokens.font.weight.regular}; }
 .stem { margin: 0 0 6px; text-align: justify; }
 .figures { margin: 6px 0 8px; text-align: center; }
 .figures img { max-width: 70%; }
 .subquestion { margin-top: 6px; }
-.divider { border-top: 1px dashed #ddd; padding-top: 6px; }
+.divider { border-top: 1px dashed ${tokens.color.border}; padding-top: 6px; }
 .answer { margin: 0 0 4px; }
-.label { margin: 6px 0 2px; font-weight: 600; color: #333; }
+.label { margin: 6px 0 2px; font-weight: ${tokens.font.weight.semibold}; color: ${tokens.color.text}; }
 .text { margin: 0 0 2px; text-align: justify; }
 ol { margin: 0 0 2px; padding-left: 1.4em; }
 ol li { margin: 2px 0; }
-.missing { margin: 4px 0; color: #a33; }
+.missing { margin: 4px 0; color: ${tokens.color.danger}; }
 .print-fab {
   position: fixed; top: 14px; right: 14px; z-index: 10;
-  padding: 9px 18px; border-radius: 999px; border: 1px solid #1673c4;
-  background: #1673c4; color: #fff; font-size: 14px; cursor: pointer;
-  box-shadow: 0 4px 14px rgba(20, 40, 70, .18);
+  padding: 9px 18px; border-radius: 999px; border: 1px solid ${tokens.color.info};
+  background: ${tokens.color.info}; color: ${tokens.color.onPrimary}; font-size: 14px; cursor: pointer;
+  box-shadow: ${tokens.shadow.md};
 }
-.print-fab:hover { background: #125c9e; }
+.print-fab:hover { background: ${tokens.color.infoDeep}; }
 @media print { body { padding: 14mm; } .print-fab { display: none; } footer { display: none; } }
 `;
