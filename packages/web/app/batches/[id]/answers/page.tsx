@@ -324,9 +324,9 @@ export default function AnswersPage({ params }: { params: { id: string } }) {
         </span>
       </div>
 
-      <Link href={`/batches/${params.id}/answers/print`} className="wm-interactive wm-primary"
+      <Link href={`/batches/${params.id}/answers/print?print=1`} className="wm-interactive wm-primary"
         style={{ ...styles.button, width: "100%" }}>
-        导出讲解 PDF
+        打印讲解（A4）
       </Link>
       <p style={styles.hintBlock}>仅供家长查看，打印的复刻卷不含答案。</p>
 
