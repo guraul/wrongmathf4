@@ -1,210 +1,173 @@
-"use client";
-
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { notFound } from "next/navigation";
 
-import { styles, tokens } from "../../../../../lib/ui";
+import {
+  FIGURE_CSS,
+  groupSubQuestions,
+  renderFigure,
+  type Explanation,
+  type Question as CoreQuestion,
+} from "@wrongmath/core";
 
-interface Explanation {
-  steps: string[];
-  analysis: string;
-  lostPoints: string;
-  teaching: string;
+import { getBatch } from "../../../../../lib/store";
+import { tokens } from "../../../../../lib/ui";
+
+export const dynamic = "force-dynamic";
+
+/** 讲解打印页：A4 家长版，纯静态、无交互，直接调浏览器打印 */
+export default function AnswersPrintPage({ params }: { params: { id: string } }) {
+  return <PrintContent id={params.id} />;
 }
 
-interface Question {
-  originalNo: string;
-  stem: string;
-  studentAnswer: string | null;
-  solverAnswer: string | null;
+function PrintContent({ id }: { id: string }) {
+  const batchPromise = getBatch(id);
+  return <PrintBody id={id} batchPromise={batchPromise} />;
 }
 
-interface Batch {
+async function PrintBody({
+  id,
+  batchPromise,
+}: {
   id: string;
-  status: string;
-  wrong: Question[];
-  explanations?: Array<Explanation | null>;
+  batchPromise: ReturnType<typeof getBatch>;
+}) {
+  const batch = await batchPromise;
+  if (batch === null) notFound();
+
+  const groups = groupSubQuestions(batch.wrong as unknown as CoreQuestion[]);
+  const title = `${batch.subject === "english" ? "英语" : "数学"} 错题讲解`;
+  const meta = `${groups.length} 道题 · ${batch.createdAt.slice(0, 10)}`;
+
+  return (
+    <>
+      <style dangerouslySetInnerHTML={{ __html: PRINT_CSS + FIGURE_CSS }} />
+      <button type="button" className="print-fab" id="print-button">
+        打印（A4）
+      </button>
+      <script
+        dangerouslySetInnerHTML={{
+          __html: `(function(){
+  var button = document.getElementById("print-button");
+  if (button) button.addEventListener("click", function(){ window.print(); });
+  if (new URLSearchParams(location.search).get("print") !== "1") return;
+  // 等正文解析完再调打印：整页加载时脚本在正文之前，早了会打出空白页
+  if (button) button.style.display = "none";
+  function go(){ setTimeout(function(){ window.print(); }, 50); }
+  if (document.readyState === "complete") go();
+  else window.addEventListener("load", go);
+})();`,
+        }}
+      />
+      <header>
+          <h1>{title}</h1>
+          <p className="meta">
+            {meta} · 批次 {id}
+          </p>
+          <p className="note">仅供家长查看。复刻卷不含答案；这份是讲解稿，打印后可拿着给孩子讲。</p>
+        </header>
+        <main>
+          {batch.status !== "done" && (
+            <p className="missing">这个批次还没处理完（状态：{batch.status}），讲解可能不完整。</p>
+          )}
+          {groups.map((group, groupIndex) => {
+            const { question } = group;
+            return (
+              <section className="block" key={`${question.originalNo}-${groupIndex}`}>
+                <h2>
+                  第 {groupIndex + 1} 题
+                  <span className="muted"> · 原题号 {question.originalNo}</span>
+                </h2>
+                <p className="stem">{question.stem}</p>
+
+                {(question.figures ?? []).length > 0 && (
+                  <div className="figures">
+                    {(question.figures ?? []).map((figure, figureIndex) => (
+                      <div key={figureIndex} dangerouslySetInnerHTML={{ __html: renderFigure(figure) }} />
+                    ))}
+                  </div>
+                )}
+
+                {group.indices.map((originalIndex, subIndex) => {
+                  const subQuestion = batch.wrong[originalIndex];
+                  if (subQuestion === undefined) return null;
+                  const explanation: Explanation | null = batch.explanations?.[originalIndex] ?? null;
+                  return (
+                    <div className={subIndex > 0 ? "subquestion divider" : "subquestion"} key={originalIndex}>
+                      {group.indices.length > 1 && <p className="label">小问 {subQuestion.originalNo}</p>}
+                      <p className="answer">
+                        正确答案：{subQuestion.solverAnswer ?? "—"}　学生答案：{subQuestion.studentAnswer ?? "—"}
+                      </p>
+
+                      {explanation === null ? (
+                        <p className="missing">讲解未生成（可以在页面上重跑这个批次）</p>
+                      ) : (
+                        <>
+                          <p className="label">解法</p>
+                          <ol>
+                            {(Array.isArray(explanation.steps) ? explanation.steps : []).map((step, i) => (
+                              <li key={i}>{step}</li>
+                            ))}
+                          </ol>
+                          <p className="label">题目分析</p>
+                          <p className="text">{explanation.analysis}</p>
+                          <p className="label">失分原因</p>
+                          <p className="text">{explanation.lostPoints}</p>
+                          <p className="label">怎么跟孩子讲</p>
+                          <p className="text">{explanation.teaching}</p>
+                        </>
+                      )}
+                    </div>
+                  );
+                })}
+              </section>
+            );
+          })}
+        </main>
+      <footer>
+        <p>
+          <Link href={`/batches/${id}/answers`}>← 返回答案与讲解</Link>
+        </p>
+      </footer>
+    </>
+  );
 }
 
 /**
- * 打印版讲解：全部展开、A4 排版，家长打出来拿着讲。
- *
- * 和答案页同数据，但这里不做折叠、不带对话框——纸上没有交互。
+ * 打印排版：与复刻卷同一套边距口径（@page margin 0 + body padding 14mm），
+ * 保证浏览器直接打印和「渲成 A4 图」两条路版心一致。
  */
-export default function PrintAnswersPage({ params }: { params: { id: string } }) {
-  const [batch, setBatch] = useState<Batch | null>(null);
-  const [missing, setMissing] = useState(false);
-
-  const refresh = useCallback(async () => {
-    const res = await fetch(`/api/batches/${params.id}`, { cache: "no-store" });
-    if (res.status === 404) {
-      setMissing(true);
-      return;
-    }
-    const data = (await res.json()) as { batch: Batch };
-    setBatch(data.batch);
-  }, [params.id]);
-
-  useEffect(() => {
-    void refresh();
-  }, [refresh]);
-
-  if (missing) {
-    return (
-      <main style={styles.page}>
-        <p>批次不存在</p>
-      </main>
-    );
-  }
-
-  if (batch === null) {
-    return (
-      <main style={styles.page}>
-        <p>加载中…</p>
-      </main>
-    );
-  }
-
-  return (
-    <main style={styles.page} className="print-sheet">
-      <div className="toolbar">
-        <Link href={`/batches/${params.id}/answers`} style={styles.ghost}>
-          ← 返回答案页
-        </Link>
-        <button type="button" onClick={() => window.print()} style={styles.button}>
-          打印
-        </button>
-        <span style={styles.muted}>共 {batch.wrong.length} 道题 · 供家长使用</span>
-      </div>
-
-      <h1 style={styles.h1}>错题讲解</h1>
-      <p style={{ ...styles.muted, margin: "0 0 18px" }}>
-        共 {batch.wrong.length} 道错题 · 打印版
-      </p>
-
-      {batch.wrong.map((question, index) => {
-        const explanation = batch.explanations?.[index] ?? null;
-        return (
-          <section key={`${question.originalNo}-${index}`} className="question">
-            <h2>
-              {index + 1}. {question.originalNo}
-            </h2>
-            <p className="stem">{question.stem}</p>
-            <p className="answers">
-              正确答案：{question.solverAnswer ?? "—"}
-              <span className="gap" />
-              学生答案：{question.studentAnswer ?? "—"}
-            </p>
-
-            {explanation === null ? (
-              <p className="missing">这道题的讲解没有生成成功（重新跑这个批次即可）。</p>
-            ) : (
-              <>
-                <p className="label">解法</p>
-                <ol className="steps">
-                  {explanation.steps.map((step, i) => (
-                    <li key={i}>{step}</li>
-                  ))}
-                </ol>
-                <p className="block">
-                  <span className="label">题目分析</span>
-                  {explanation.analysis}
-                </p>
-                <p className="block">
-                  <span className="label">失分原因</span>
-                  {explanation.lostPoints}
-                </p>
-                <p className="block">
-                  <span className="label">怎么跟孩子讲</span>
-                  {explanation.teaching}
-                </p>
-              </>
-            )}
-          </section>
-        );
-      })}
-
-      <style jsx global>{`
-        /* 纸张排版：字号/行高走 token；左右 28px、底部 80px 是 A4 边距的视觉补偿，属版面数值 */
-        .print-sheet {
-          max-width: 820px;
-          margin: 0 auto;
-          padding: ${tokens.space[8]}px 28px ${tokens.space[20]}px;
-          line-height: ${tokens.font.lineHeight.loose};
-          color: ${tokens.color.text};
-          font-family: "Songti SC", "SimSun", "Noto Serif CJK SC", serif;
-        }
-        .print-sheet .toolbar {
-          display: flex;
-          gap: ${tokens.space[3]}px;
-          align-items: center;
-          margin-bottom: ${tokens.space[4]}px;
-        }
-        .print-sheet .question {
-          break-inside: avoid;
-          page-break-inside: avoid;
-          border-bottom: 1px solid ${tokens.color.divider};
-          padding: ${tokens.space[3]}px 0 ${tokens.space[4]}px;
-        }
-        .print-sheet .question:last-child {
-          border-bottom: none;
-        }
-        .print-sheet h2 {
-          font-size: ${tokens.font.size.lg}px;
-          margin: 0 0 ${tokens.space[2]}px;
-        }
-        .print-sheet .stem {
-          margin: 0 0 8px;
-          text-align: justify;
-        }
-        .print-sheet .answers {
-          margin: 0 0 ${tokens.space[3]}px;
-          font-size: ${tokens.font.size.base}px;
-          color: ${tokens.color.textSecondary};
-        }
-        .print-sheet .gap {
-          display: inline-block;
-          width: 24px;
-        }
-        .print-sheet .label {
-          display: inline-block;
-          font-weight: 700;
-          margin-right: 6px;
-          color: ${tokens.color.danger};
-        }
-        .print-sheet .steps {
-          margin: 2px 0 10px 20px;
-          padding: 0;
-        }
-        .print-sheet .steps li {
-          margin-bottom: 4px;
-        }
-        .print-sheet .block {
-          margin: 0 0 8px;
-          text-align: justify;
-        }
-        .print-sheet .missing {
-          color: ${tokens.color.danger};
-        }
-
-        @page {
-          size: A4;
-          margin: 0;
-        }
-        @media print {
-          body {
-            padding: 14mm;
-          }
-          .print-sheet {
-            max-width: none;
-            padding: 0;
-            font-size: 11pt;
-          }
-          .print-sheet .toolbar {
-            display: none;
-          }
-        }
-      `}</style>
-    </main>
-  );
+const PRINT_CSS = `
+@page { size: A4; margin: 0; }
+* { box-sizing: border-box; }
+body {
+  margin: 0; padding: 24px 28px; background: ${tokens.color.surface}; color: ${tokens.color.text};
+  font-family: ${tokens.font.family.serif};
+  font-size: 10.5pt; line-height: 1.75;
 }
+header { margin-bottom: 14px; border-bottom: 1px solid ${tokens.color.border}; padding-bottom: 8px; }
+h1 { margin: 0; font-size: 16pt; font-weight: ${tokens.font.weight.semibold}; letter-spacing: 1px; }
+.meta { margin: 4px 0 0; font-size: 9pt; color: ${tokens.color.textSecondary}; }
+.note { margin: 6px 0 0; font-size: 9pt; color: ${tokens.color.textSecondary}; }
+.block { break-inside: avoid; page-break-inside: avoid; margin: 0 0 16px; padding-bottom: 10px; border-bottom: 1px solid ${tokens.color.divider}; }
+h2 { margin: 0 0 4px; font-size: 11.5pt; font-weight: ${tokens.font.weight.semibold}; }
+h2 .muted { font-size: 9.5pt; color: ${tokens.color.textSecondary}; font-weight: ${tokens.font.weight.regular}; }
+.stem { margin: 0 0 6px; text-align: justify; }
+.figures { margin: 6px 0 8px; text-align: center; }
+.figures img { max-width: 70%; }
+.subquestion { margin-top: 6px; }
+.divider { border-top: 1px dashed ${tokens.color.border}; padding-top: 6px; }
+.answer { margin: 0 0 4px; }
+.label { margin: 6px 0 2px; font-weight: ${tokens.font.weight.semibold}; color: ${tokens.color.text}; }
+.text { margin: 0 0 2px; text-align: justify; }
+ol { margin: 0 0 2px; padding-left: 1.4em; }
+ol li { margin: 2px 0; }
+.missing { margin: 4px 0; color: ${tokens.color.danger}; }
+.print-fab {
+  position: fixed; top: 14px; right: 14px; z-index: 10;
+  padding: 9px 18px; border-radius: 999px; border: 1px solid ${tokens.color.info};
+  background: ${tokens.color.info}; color: ${tokens.color.onPrimary}; font-size: 14px; cursor: pointer;
+  box-shadow: ${tokens.shadow.md};
+}
+.print-fab:hover { background: ${tokens.color.infoDeep}; }
+@media print { body { padding: 14mm; } .print-fab { display: none; } footer { display: none; } }
+`;
