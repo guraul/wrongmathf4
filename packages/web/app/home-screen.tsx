@@ -132,7 +132,16 @@ export default function HomeScreen({ initialSubject = "math" }: HomeScreenProps)
 
   return (
     <main style={styles.page}>
-      <p style={styles.brand}>WrongMath</p>
+      <p style={styles.brand}>
+        WrongMath
+        <Link
+          href={`/bank?subject=${subject}`}
+          className="wm-interactive wm-secondary"
+          style={{ ...styles.ghost, marginLeft: tokens.space[3], minHeight: 32, padding: `0 ${tokens.space[3]}px`, fontSize: "14px" }}
+        >
+          错题库
+        </Link>
+      </p>
       <h1 style={styles.h1}>上传{subject === "english" ? "英语" : "数学"}卷子，生成重做卷</h1>
       <p style={styles.lead}>上传作业照片，自动挑出老师打了叉的题，整理成可打印、可重做的卷子。</p>
 

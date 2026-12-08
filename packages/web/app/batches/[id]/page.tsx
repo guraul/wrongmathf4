@@ -44,6 +44,9 @@ export default function BatchPage({ params }: { params: { id: string } }) {
   const [picked, setPicked] = useState<number[]>([]);
   const [including, setIncluding] = useState(false);
   const [includeNotice, setIncludeNotice] = useState("");
+  /** 加入错题库 */
+  const [banking, setBanking] = useState(false);
+  const [bankNotice, setBankNotice] = useState("");
 
   const refresh = useCallback(async () => {
     const res = await fetch(`/api/batches/${params.id}`, { cache: "no-store" });
@@ -77,6 +80,36 @@ export default function BatchPage({ params }: { params: { id: string } }) {
       setIncluding(false);
     }
   }, [params.id, picked]);
+
+  /** 把整批错题加入错题库（重复的靠去重键跳过） */
+  const addToBank = useCallback(async () => {
+    setBanking(true);
+    setBankNotice("");
+    try {
+      const res = await fetch("/api/bank", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ batchId: batch?.id }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        added?: number;
+        skipped?: number;
+        restored?: number;
+        total?: number;
+        error?: string;
+      };
+      if (!res.ok) throw new Error(data.error ?? `加入失败（HTTP ${res.status}）`);
+      const parts = [`新增 ${data.added ?? 0} 道`];
+      if ((data.skipped ?? 0) > 0) parts.push(`已在题库 ${data.skipped} 道`);
+      if ((data.restored ?? 0) > 0) parts.push(`恢复 ${data.restored} 道`);
+      parts.push(`题库共 ${data.total ?? 0} 道`);
+      setBankNotice(`已加入错题库：${parts.join("，")}`);
+    } catch (error) {
+      setBankNotice(`加入失败：${(error as Error).message}`);
+    } finally {
+      setBanking(false);
+    }
+  }, [batch?.id]);
 
   /** 删除批次：先二次确认，再删（原图、复刻卷、讲解一起没） */
   const remove = useCallback(async () => {
@@ -170,6 +203,22 @@ export default function BatchPage({ params }: { params: { id: string } }) {
           style={{ ...styles.button, width: "100%" }}>
             下载 PDF（可打印）
           </a>
+
+          <div style={styles.actionRow}>
+            <button
+              type="button"
+              className="wm-interactive wm-secondary"
+              style={{ ...styles.ghost, opacity: banking ? 0.5 : 1 }}
+              disabled={banking}
+              onClick={() => void addToBank()}
+            >
+              {banking ? "加入中…" : "加入错题库"}
+            </button>
+            <Link href={`/bank?subject=${batch.subject === "english" ? "english" : "math"}`} className="wm-interactive wm-secondary" style={styles.ghost}>
+              打开错题库
+            </Link>
+          </div>
+          {bankNotice !== "" && <p style={styles.noticeBlock}>{bankNotice}</p>}
 
           <div style={styles.actionRow}>
             <Link href={`/batches/${batch.id}/answers`} className="wm-interactive wm-secondary"
