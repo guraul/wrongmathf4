@@ -30,6 +30,9 @@ export function BankScreen({ initialSubject }: { initialSubject: SubjectId }) {
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState("");
   const [showRemoved, setShowRemoved] = useState(false);
+  /** 勾选待组卷的题库条目 */
+  const [picked, setPicked] = useState<string[]>([]);
+  const [makingPaper, setMakingPaper] = useState(false);
 
   const refresh = useCallback(async (target: SubjectId) => {
     setLoading(true);
@@ -67,6 +70,27 @@ export function BankScreen({ initialSubject }: { initialSubject: SubjectId }) {
     }
   }
 
+  async function makePaper() {
+    if (picked.length === 0) return;
+    setMakingPaper(true);
+    setNotice("");
+    try {
+      const res = await fetch("/api/bank/papers", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ subject, ids: picked }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { batchId?: string; count?: number; error?: string };
+      if (!res.ok) throw new Error(data.error ?? `组卷失败（HTTP ${res.status}）`);
+      setPicked([]);
+      if (data.batchId !== undefined) window.location.href = `/batches/${data.batchId}`;
+    } catch (error) {
+      setNotice(`组卷失败：${(error as Error).message}`);
+    } finally {
+      setMakingPaper(false);
+    }
+  }
+
   const active = items.filter((item) => item.status === "active");
   const removed = items.filter((item) => item.status === "removed");
 
@@ -100,6 +124,28 @@ export function BankScreen({ initialSubject }: { initialSubject: SubjectId }) {
 
       {notice !== "" && <p style={styles.noticeBlock}>{notice}</p>}
 
+      <div style={styles.actionRow}>
+        <button
+          type="button"
+          className="wm-interactive wm-primary"
+          style={{ ...styles.button, opacity: picked.length === 0 || makingPaper ? 0.5 : 1 }}
+          disabled={picked.length === 0 || makingPaper}
+          onClick={() => void makePaper()}
+        >
+          {makingPaper ? "生成中…" : `生成卷子（已选 ${picked.length} 道）`}
+        </button>
+        {active.length > 0 && (
+          <button
+            type="button"
+            className="wm-interactive wm-secondary"
+            style={styles.ghost}
+            onClick={() => setPicked(picked.length === active.length ? [] : active.map((item) => item.id))}
+          >
+            {picked.length === active.length ? "取消全选" : "全选"}
+          </button>
+        )}
+      </div>
+
       <h2 style={styles.h2}>待复习（{active.length} 道）</h2>
       {loading ? (
         <p style={styles.muted}>加载中…</p>
@@ -109,26 +155,40 @@ export function BankScreen({ initialSubject }: { initialSubject: SubjectId }) {
         <div style={styles.card}>
           {active.map((item) => (
             <div key={item.id} style={{ padding: `${tokens.space[3]}px 0`, borderBottom: `1px solid ${tokens.color.border}` }}>
-              <div style={{ fontSize: tokens.font.size.sm, fontWeight: tokens.font.weight.semibold }}>
-                {item.originalNo}　
-                <span style={styles.muted}>
-                  收录 {fmtDay(item.createdAt)}
-                  {item.passedAt === undefined ? "" : ` · 上次做对 ${fmtDay(item.passedAt)}`}
-                  {item.askedCount > 0 ? ` · 出过 ${item.askedCount} 次` : ""}
+              <label style={{ display: "flex", gap: tokens.space[2], alignItems: "flex-start", cursor: "pointer" }}>
+                <input
+                  type="checkbox"
+                  checked={picked.includes(item.id)}
+                  onChange={() =>
+                    setPicked((current) =>
+                      current.includes(item.id) ? current.filter((value) => value !== item.id) : [...current, item.id],
+                    )
+                  }
+                  style={{ width: 18, height: 18, marginTop: 4, flexShrink: 0 }}
+                />
+                <span style={{ flex: 1 }}>
+                  <span style={{ display: "block", fontSize: tokens.font.size.sm, fontWeight: tokens.font.weight.semibold }}>
+                    {item.originalNo}　
+                    <span style={styles.muted}>
+                      收录 {fmtDay(item.createdAt)}
+                      {item.passedAt === undefined ? "" : ` · 上次做对 ${fmtDay(item.passedAt)}`}
+                      {item.askedCount > 0 ? ` · 出过 ${item.askedCount} 次` : ""}
+                    </span>
+                  </span>
+                  <span style={{ display: "block", marginTop: 4, lineHeight: 1.6 }}>{item.stem.slice(0, 160)}</span>
+                  <span style={{ ...styles.muted, display: "block", marginTop: 2 }}>
+                    正确答案：{item.answer ?? "—"}　
+                    <button
+                      type="button"
+                      className="wm-interactive wm-secondary"
+                      style={{ ...styles.ghost, minHeight: 32, padding: `0 ${tokens.space[3]}px` }}
+                      onClick={() => void act(item.id, "remove")}
+                    >
+                      删除
+                    </button>
+                  </span>
                 </span>
-              </div>
-              <div style={{ marginTop: 4, lineHeight: 1.6 }}>{item.stem.slice(0, 160)}</div>
-              <div style={{ ...styles.muted, marginTop: 2 }}>
-                正确答案：{item.answer ?? "—"}　
-                <button
-                  type="button"
-                  className="wm-interactive wm-secondary"
-                  style={{ ...styles.ghost, minHeight: 32, padding: `0 ${tokens.space[3]}px` }}
-                  onClick={() => void act(item.id, "remove")}
-                >
-                  删除
-                </button>
-              </div>
+              </label>
             </div>
           ))}
         </div>

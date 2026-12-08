@@ -31,6 +31,8 @@ export interface BatchRecord {
   subject?: SubjectId;
   /** 缺省 graded（老批次没有这个字段） */
   mode?: BatchMode;
+  /** 批次来源：缺省上传；bank-paper = 从错题库组卷生成 */
+  kind?: "upload" | "bank-paper";
   pages: PageRecord[];
   wrong: WrongItem[];
   /** 每道错题的讲解，与 wrong 同序（生成失败的位置为 null）；只在网页看，不打印 */

@@ -17,6 +17,7 @@ interface Batch {
   id: string;
   status: string;
   mode?: "graded" | "ungraded";
+  kind?: "upload" | "bank-paper";
   /** 缺省 math（老批次） */
   subject?: "math" | "english";
   createdAt: string;
@@ -188,6 +189,7 @@ export default function BatchPage({ params }: { params: { id: string } }) {
         <span style={statusBadge(batch.status)}>{statusLabel(batch.status)}</span>
         <span style={styles.muted}>
           {batch.pages.length} 页 · {batch.wrong.length} 道错题
+          {batch.kind === "bank-paper" ? " · 错题库组卷" : ""}
           {batch.subject === "english" ? " · 英语" : ""}
           {batch.mode === "ungraded" ? " · 未批改卷（系统自动批改）" : ""}
         </span>
@@ -205,15 +207,17 @@ export default function BatchPage({ params }: { params: { id: string } }) {
           </a>
 
           <div style={styles.actionRow}>
-            <button
-              type="button"
-              className="wm-interactive wm-secondary"
-              style={{ ...styles.ghost, opacity: banking ? 0.5 : 1 }}
-              disabled={banking}
-              onClick={() => void addToBank()}
-            >
-              {banking ? "加入中…" : "加入错题库"}
-            </button>
+            {batch.kind !== "bank-paper" && (
+              <button
+                type="button"
+                className="wm-interactive wm-secondary"
+                style={{ ...styles.ghost, opacity: banking ? 0.5 : 1 }}
+                disabled={banking}
+                onClick={() => void addToBank()}
+              >
+                {banking ? "加入中…" : "加入错题库"}
+              </button>
+            )}
             <Link href={`/bank?subject=${batch.subject === "english" ? "english" : "math"}`} className="wm-interactive wm-secondary" style={styles.ghost}>
               打开错题库
             </Link>
