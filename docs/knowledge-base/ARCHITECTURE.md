@@ -1,6 +1,6 @@
 # ARCHITECTURE.md — 管线与判定
 
-> 最后更新: 2026-12-07 | commit: `af3bcbd`
+> 最后更新: 2026-12-08 | commit: `1397e25`
 > 覆盖路径: `packages/core/src/schema.ts`, `packages/core/src/ingest/**`, `packages/core/src/judge/**`, `packages/core/src/pipeline/**`, `packages/core/src/render/**`, `packages/core/src/vlm/**`, `packages/core/src/subject/**`, `packages/core/src/explain/**`, `packages/web/lib/worker.ts`
 
 ## 五段管线
@@ -193,7 +193,7 @@
 ### 渲染的口径
 
 复刻卷是给学生重做的，因此**不出现任何判定痕迹**：没有红笔、没有置信度、没有学生原答案，
-原卷题号也不印（重新编号 1..n，避免学生按旧印象找答案）。
+重新编号 1..n（HTML 只印新号；PDF 数学卷仍把卷面原题号 `originalNo` 拼在新号后，英语卷不印），避免学生按旧印象找答案。
 
 - 纯函数：不读盘、不取时间，同一输入两次渲染字节相同（`test/render.test.ts` 有断言）
 - 题干来自模型转写，必须 `escapeHtml` 后再拼进文档
@@ -206,6 +206,20 @@
   窄屏保护要写两个选择器：`.figure svg, svg.figure`——几何图直接渲染成自带 `figure` 类的 `<svg>`，
   不是 `.figure` 的后代，只写前者会让固定 `width` 在 360px 下撑破容器
 - 填空线不输出下划线字符：题干里连续的 `_` / `＿` 换成带下边框的 `.blank` span，打印宽度稳定不断线
+- **英语卷单独一套排版**，开关是 `RenderOptions.subject` / `WorksheetPdfOptions.subject`（缺省按数学），
+  实现在 `render/english.ts`：
+  - `prettifyEnglishText` 修英文标点粘连——句末标点后补空格（`Excellent!The` → `Excellent! The`）、
+    标点前不留空格、逗号冒号后补空格；
+  - `splitPassage` 把「任务说明 + 阅读材料 + 小问」拆成三块分别排版：整段 >160 字、小问落在末 160 字内
+    且形如 `2.What ...` 才拆，拆不出来原样返回（短题、普通填空不受影响）；材料按 `Patient` / `Tips` 段落与 `·` 项目符换行；
+  - `englishAnswerLines` 按题型给答题行：选择 0 行、填空 1 行、改写/提问 2 行、阅读简答 3 行；
+    `trimTrailingBlank` 去掉改写题题干末尾的残留横线（下面已经画了答题线，再留一条是重复）。
+- 学科要一路传到渲染：`worker` 出卷、`include` 重出、`pdf` 导出、`download` 实时渲染都传
+  `getSubjectProfile(...).id`，漏传就退回数学版。HTML 侧 `<body class="en">` 用 Georgia 衬线栈、
+  左对齐（`justify` 会把英文拉出大空隙）、阅读材料浅底 + 左边线、答题区等距横线；
+  PDF 侧不印原卷题号、任务说明 9.5pt、材料块 9pt 小字缩进并画 2px 左边线。
+  **数学卷答题横线几何常量保持 22 / 24 / 56 不动**，只有英语分支用 20 / 26 行距——改
+  `packages/core/src/pdf/render.ts` 时别把数学分支一起带走。
 - 打印样式：`break-inside: avoid` 保证一道题不被切成两页；`@page` 边距归零、版心交给 body 的 14mm padding
 - 屏幕上有浮动「保存为 PDF」按钮（纸上不出现）：嵌在批次页 iframe 里（`?embed=1`）自动隐藏，
   `?print=1` 进页面直接调起 `window.print()`

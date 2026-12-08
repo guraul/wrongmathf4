@@ -1,6 +1,6 @@
 # OPERATIONS.md — 运行、部署与踩坑
 
-> 最后更新: 2026-12-07 | commit: `af3bcbd`
+> 最后更新: 2026-12-08 | commit: `1397e25`
 > 覆盖路径: `packages/web/next.config.mjs`, `packages/web/lib/store.ts`, `packages/web/lib/worker.ts`, `.dsh/pipeline.json`, `pnpm-workspace.yaml`, `packages/core/src/ingest/io.ts`, `packages/core/src/pipeline/run.ts`, `packages/core/src/cli/mask.ts`, `packages/core/src/anim/chordTemplate.ts`, `packages/core/src/pdf/render.ts`
 
 ## 环境变量
@@ -48,7 +48,7 @@ pnpm build            # Next standalone 构建
 pnpm mask test/fixtures/2026-11-17/p1-geo5.jpg /tmp/mask.png   # 红笔掩膜可视化
 pnpm judge test/fixtures/2026-11-17/p1-geo5.jpg --mask test/fixtures/2026-11-17/p1-geo5.jpg  # 判定报告（需 key）
 pnpm judge --replay test/fixtures/2026-11-17/page1.replay.json --mask test/fixtures/2026-11-17/p1-geo5.jpg  # 离线复算
-pnpm render test/fixtures/2026-11-17/wrong.json test/screenshots/worksheet.html  # 渲染复刻卷（自动建目录）
+pnpm render test/fixtures/2026-11-17/wrong.json test/screenshots/worksheet.html  # 渲染复刻卷（自动建目录；CLI 不传 subject，出的是数学版）
 ```
 
 `pnpm mask` 必须在**仓根**执行：脚本是 `tsx packages/core/src/cli/mask.ts`，
@@ -143,6 +143,11 @@ WRONGMATH_DATA_DIR=/tmp/wm pnpm dev   # 换数据目录
   学科规则排除的题（听力/作文/语音）不进清单。
 - **「本批没有错题，未生成复刻卷」是正常完成**：批次照样置 `done`（不是 `failed`），英语卷常见；
   此时没有复刻卷与 PDF 可下载。
+- **英语卷排成数学版 = 出卷接口漏传 `subject`**：`renderBatch` / `renderWorksheetPdf` 的 `subject`
+  缺省数学，`worker` 出卷、`include` 重出、`pdf` 导出、`download` 实时渲染都要传
+  `getSubjectProfile(...).id`（老批次没有 `subject` 字段时按 `math` 算）。
+  下载接口现在按当前代码实时渲染，排版规则一改老批次立刻生效；只有批次读不到或 `wrong` 为空
+  才回落读存盘的 `worksheet.html`，读不到返回 404「还没有生成复刻卷」。
 - **图片不要预先缩小**：V1 把图缩到 2000px 宽导致小字糊掉，V2 改成放大 2–3 倍再送模型。
 - **`low` 档位会压到 512×512**：模型接口的 `detail` 必须用 `original`，否则 10px 的字直接不可读。
 - **批次进度里的「一处裁图外扩 N%」不是报错**：`image` 图型裁原图时按边检外框线（`packages/core/src/ingest/io.ts` 的 `cropToDataUrl`），检出被切断就逐级外扩重裁，外扩比例写进进度日志；复刻卷里出现「图略」占位才是裁图失败（框越界、过小，或复核认定不是本题的图）。
@@ -175,6 +180,9 @@ batch.json → PDFKit 排版（A4、14mm 边距、自动分页）→ GET /api/ba
 - 排版代码：`packages/core/src/pdf/render.ts`（通过 `@wrongmath/core/pdf` 子入口引入，
   不进主 barrel，避免客户端组件把 `node:fs` 打进 bundle）
 - 九种图形全部矢量绘制：表格、单位表、数卡、除法竖式、弦图、组合图形、多边形、多图并排；裁图直接嵌 JPEG/PNG
+- 英语卷按学科排版：`renderWorksheetPdf` 收 `subject`（缺省数学），英语分支不印原卷题号、
+  任务说明与阅读材料单独成块（9.5pt / 9pt 小字缩进 + 左边线）、答题横线按题型 0–3 行；
+  **数学分支的几何常量（起始 22、行距 24、空白高 56）保持不变**，只有英语分支用 20 / 26 行距
 - 中文字体：优先手机 `/system/fonts/NotoSansCJK-Regular.ttc`，开发机退 Arial Unicode；
   注册后用「汉字宽度≈数字两倍 + 全角括号同宽」校验，TTC family 给错会退化成乱码
 - `pdfkit` 必须保持 external（打进 bundle 会触发 Next require-hook 的 `import.meta.url` 报错），

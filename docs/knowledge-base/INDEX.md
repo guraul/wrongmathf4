@@ -1,6 +1,6 @@
 # INDEX.md — 项目知识库索引总览
 
-> 最后更新: 2026-12-07 | commit: `af3bcbd`
+> 最后更新: 2026-12-08 | commit: `1397e25`
 > 覆盖路径: `package.json`, `pnpm-workspace.yaml`, `.dsh/pipeline.json`, `packages/core/src/schema.ts`, `packages/core/src/ingest/**`, `packages/core/src/vlm/**`, `packages/core/src/subject/**`, `packages/core/src/anim/**`, `packages/core/src/pdf/**`, `packages/web/app/**`
 
 ## 使用说明
@@ -33,7 +33,7 @@
 |---|---|
 | 批次/页面/题目/图形契约（含 `polygon` / `panels` / `BatchMode`） | 现行（`packages/core/src/schema.ts`） |
 | 学科配置：提示词 / 判分 / 能力开关按学科隔离（数学与英语两个 profile） | 现行（`packages/core/src/subject/`） |
-| 英语卷：可重做题筛选、去红笔转写、对开切页、求解兜底 + 换模型仲裁 | 现行（`packages/core/src/subject/english.ts`、`judge/english.ts`） |
+| 英语卷：可重做题筛选、去红笔转写、对开切页、求解兜底 + 换模型仲裁、复刻卷英文排版（阅读材料分块、按题型给答题行） | 现行（`packages/core/src/subject/english.ts`、`judge/english.ts`、`render/english.ts`） |
 | 图片放大、红笔掩膜、去红笔、对开切页 | 现行（`packages/core/src/ingest/`） |
 | 多轮投票与三票判定（含红圈/划线语义复核） | 现行（`packages/core/src/judge/`） |
 | 未批改卷模式（系统自动批改 + 换模型仲裁） | 现行（`packages/core/src/pipeline/run.ts`） |
@@ -91,7 +91,7 @@ wrongmathf4/
 | 判定 | `packages/core/src/judge/` | 三票收敛、圈注语义复核、答案比对（按学科注入）、掩膜聚类与对账、表格抽回 |
 | 讲解 | `packages/core/src/explain/` | 家长版答案页四段讲解的提示词与生成 |
 | 动画 | `packages/core/src/anim/` | 讲解动画分镜 schema / 提示词 / 生成 + 弦图参数化模板 |
-| 渲染 | `packages/core/src/render/` | 结构化数据 → HTML；渲染前带圈小问合并（`merge.ts`） |
+| 渲染 | `packages/core/src/render/` | 结构化数据 → HTML；渲染前带圈小问合并（`merge.ts`）；英语卷排版（`english.ts`：标点整理、阅读材料拆分、按题型给答题行） |
 | 图形 | `packages/core/src/render/figures.ts` | 参数 → SVG；`table` 出 HTML 表格，`image` 内联裁图；`FIGURE_CSS` 供答案页复用 |
 | PDF | `packages/core/src/pdf/` | PDFKit 排版复刻卷 A4 PDF（七种图形矢量绘制） |
 | 接口 | `packages/web/app/api/` | 上传、查询、下载、PDF、原图、追问、动画、疑似错题并入 |
@@ -105,7 +105,7 @@ wrongmathf4/
 | 看红笔掩膜 | `pnpm mask <图片> <输出.png>` |
 | 跑判定报告 | `pnpm judge <图片> [--mask <图片>]`（需 `OPENCODE_GO_API_KEY`） |
 | 离线复算判定 | `pnpm judge --replay <RawPage.json> --mask <图片>` |
-| 渲染复刻卷 | `pnpm render <questions.json> <输出.html>` |
+| 渲染复刻卷 | `pnpm render <questions.json> <输出.html>`（CLI 不传学科，出的是数学版） |
 | 起界面 | `pnpm dev`（http://localhost:19238） |
 | 导出复刻卷 PDF | 网页「下载 PDF（可打印）」，见 OPERATIONS |
 | 类型检查 | `pnpm typecheck` |

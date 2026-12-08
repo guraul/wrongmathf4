@@ -1,7 +1,7 @@
 # CONVENTIONS.md — 编码约定与红线
 
-> 最后更新: 2026-12-07 | commit: `af3bcbd`
-> 覆盖路径: `tsconfig.base.json`, `vitest.config.ts`, `package.json`, `packages/core/src/ingest/pixels.ts`, `packages/core/src/pdf/render.ts`
+> 最后更新: 2026-12-08 | commit: `1397e25`
+> 覆盖路径: `tsconfig.base.json`, `vitest.config.ts`, `package.json`, `packages/core/src/ingest/pixels.ts`, `packages/core/src/pdf/render.ts`, `packages/core/src/render/english.ts`, `packages/core/test/english-render.test.ts`
 
 ## 代码
 
@@ -19,6 +19,8 @@
 - 契约与管线测试放在 `packages/core/test/`，用真实卷面数据当样例（见 `test/fixtures/`）。
 - Web 侧的纯函数测试（`applyIncluded`、学科搜索过滤这类）放 `packages/web/test/`，与页面代码同包。
 - golden 回归只比结构化数据，不比像素。
+- 纯函数改动就地配纯函数测试：英语卷排版（标点整理、题干拆分、答题行数、HTML 结构、数学不受影响）
+  8 条在 `packages/core/test/english-render.test.ts`，改 `packages/core/src/render/english.ts` 先跑它。
 
 ## 依赖
 
@@ -49,3 +51,6 @@
 - 不在主工作区改码：所有改动走 `scripts/pipeline/new-task.sh` 建的 worktree。
 - 不引打印机直连：`scripts/print-agent` 与 `print-agent` 根脚本已随 b24f123 删除，打印一律走导出 PDF；
   要动打印就改 `packages/core/src/pdf/render.ts`，别把外设依赖加回来。
+- **数学卷 PDF 的答题横线几何常量（起始 22、行距 24、空白高 56）不许顺手改**：那是数学卷的既定版面，
+  英语卷的新行距（起始 20、行距 26、按题型 0–3 行）只在英语分支生效。`renderWorksheetPdf` 里
+  用 `split === null` 区分两条路径，改排版前先确认没把数学分支一起带走——2026-12-07 的评审就为此打回过一次。
