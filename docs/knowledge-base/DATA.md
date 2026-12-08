@@ -20,7 +20,8 @@
 - 组卷：`POST /api/bank/papers { subject, ids }` → 生成 `kind: "bank-paper"` 批次
   （`wrong` 由题库条目还原，`explanations`/`animations` 补 null，题库侧 `askedCount +1`）
 - 批改回写：组卷批次页「批改做完的卷子」→ 上传时带 `fromPaper`；worker 处理完按
-  **归一化题干**把本次判定对回 `evidence.bankItemId`，做对的记 `passedAt`，
+  **词元重叠度**把本次判定对回 `evidence.bankItemId`（卷面空白横线已写答案、重转写标点有差异，
+  全等匹配对不上），相似度 ≥0.6 且唯一最高才算命中，否则进 missing；做对的记 `passedAt`，
   结果存 `passedBankIds`，批次页可勾选移出题库（软删，可复原）
 
 
