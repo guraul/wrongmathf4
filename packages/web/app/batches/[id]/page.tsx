@@ -204,6 +204,10 @@ export default function BatchPage({ params }: { params: { id: string } }) {
 
       {batch.error !== undefined && <p style={styles.errorBlock}>失败原因：{batch.error}</p>}
 
+      {batch.passedBankIds !== undefined && batch.passedBankIds.length > 0 && (
+        <BankPassedSection ids={batch.passedBankIds} />
+      )}
+
       {batch.status === "done" && batch.wrong.length > 0 && (
         <>
           <a href={`/api/batches/${batch.id}/pdf`} className="wm-interactive wm-primary"
@@ -260,10 +264,6 @@ export default function BatchPage({ params }: { params: { id: string } }) {
               下载（HTML）
             </a>
           </div>
-
-          {batch.passedBankIds !== undefined && batch.passedBankIds.length > 0 && (
-            <BankPassedSection ids={batch.passedBankIds} />
-          )}
 
           {/* 浏览器里直接看卷子，手机上也不用先下载再找文件 */}
           <div style={styles.previewFrame}>

@@ -26,10 +26,16 @@ import {
 interface QueueState {
   pending: string[];
   running: boolean;
+  /** 正在跑的批次：从 pending 取出后到跑完之前都算「在跑」，恢复扫描不能碰 */
+  processing: Set<string>;
 }
 
 const globalForQueue = globalThis as unknown as { __wrongmathQueue?: QueueState };
-const state: QueueState = (globalForQueue.__wrongmathQueue ??= { pending: [], running: false });
+const state: QueueState = (globalForQueue.__wrongmathQueue ??= {
+  pending: [],
+  running: false,
+  processing: new Set<string>(),
+});
 
 export function enqueue(batchId: string): void {
   state.pending.push(batchId);
@@ -59,6 +65,8 @@ export async function recoverStuck(): Promise<void> {
   for (const record of batches) {
     if (record.status !== "queued" && record.status !== "processing") continue;
     if (state.pending.includes(record.id)) continue;
+    // 正在跑的批次不在 pending 里，但绝不能当「卡住」重排——否则会整批跑两遍
+    if (state.processing.has(record.id)) continue;
 
     for (const page of record.pages) {
       page.status = "queued";
@@ -108,7 +116,9 @@ async function pump(): Promise<void> {
     while (state.pending.length > 0) {
       const id = state.pending.shift();
       if (id === undefined) break;
-      await processBatch(id).catch(async (error: unknown) => {
+      state.processing.add(id);
+      await processBatch(id)
+        .catch(async (error: unknown) => {
         const message = error instanceof Error ? error.message : String(error);
         try {
           const record = await getBatch(id);
@@ -121,7 +131,10 @@ async function pump(): Promise<void> {
           // 连失败都记不下来（磁盘满之类），只能打日志，绝不能再抛
           console.error(`[worker] 批次 ${id} 记录失败状态时又出错`, nested, message);
         }
-      });
+      })
+        .finally(() => {
+          state.processing.delete(id);
+        });
     }
   } finally {
     state.running = false;
