@@ -39,6 +39,8 @@ export function BankScreen({ initialSubject }: { initialSubject: SubjectId }) {
       if (!res.ok) throw new Error(data.error ?? `加载失败（HTTP ${res.status}）`);
       setItems(data.items ?? []);
     } catch (error) {
+      // 列表加载失败时清空，避免残留上一个学科的旧数据误导
+      setItems([]);
       setNotice(`加载失败：${(error as Error).message}`);
     } finally {
       setLoading(false);
