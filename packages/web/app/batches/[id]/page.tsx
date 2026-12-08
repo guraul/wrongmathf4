@@ -1,6 +1,8 @@
 "use client";
 
 import Link from "next/link";
+
+import { BankPassedSection } from "./bank-passed-section";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 
@@ -18,6 +20,8 @@ interface Batch {
   status: string;
   mode?: "graded" | "ungraded";
   kind?: "upload" | "bank-paper";
+  fromPaper?: string;
+  passedBankIds?: string[];
   /** 缺省 math（老批次） */
   subject?: "math" | "english";
   createdAt: string;
@@ -207,6 +211,16 @@ export default function BatchPage({ params }: { params: { id: string } }) {
             下载 PDF（可打印）
           </a>
 
+          {batch.kind === "bank-paper" && (
+            <Link
+              href={`/?subject=${batch.subject === "english" ? "english" : "math"}&fromPaper=${batch.id}`}
+              className="wm-interactive wm-secondary"
+              style={{ ...styles.ghost, width: "100%" }}
+            >
+              批改做完的卷子（上传照片自动回写题库）
+            </Link>
+          )}
+
           <div style={styles.actionRow}>
             {batch.kind !== "bank-paper" && (
               <button
@@ -246,6 +260,10 @@ export default function BatchPage({ params }: { params: { id: string } }) {
               下载（HTML）
             </a>
           </div>
+
+          {batch.passedBankIds !== undefined && batch.passedBankIds.length > 0 && (
+            <BankPassedSection ids={batch.passedBankIds} />
+          )}
 
           {/* 浏览器里直接看卷子，手机上也不用先下载再找文件 */}
           <div style={styles.previewFrame}>

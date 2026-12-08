@@ -34,9 +34,11 @@ const MAX_FILES = 5;
 interface HomeScreenProps {
   /** 初始学科（来自 ?subject=），之后由页面内的选择块控制 */
   initialSubject?: "math" | "english";
+  /** 批改错题库组卷时带上来源批次 id，批完自动回写题库 */
+  fromPaper?: string;
 }
 
-export default function HomeScreen({ initialSubject = "math" }: HomeScreenProps) {
+export default function HomeScreen({ initialSubject = "math", fromPaper }: HomeScreenProps) {
   const [subject, setSubject] = useState<"math" | "english">(initialSubject);
   const [batches, setBatches] = useState<BatchSummary[]>([]);
   const [uploading, setUploading] = useState(false);
@@ -116,6 +118,7 @@ export default function HomeScreen({ initialSubject = "math" }: HomeScreenProps)
 
     try {
       form.append("subject", subject);
+      if (fromPaper !== undefined) form.append("fromPaper", fromPaper);
       const res = await fetch("/api/batches", { method: "POST", body: form });
       const data = (await res.json()) as { id?: string; error?: string };
       if (!res.ok) throw new Error(data.error ?? `上传失败 HTTP ${res.status}`);
@@ -144,6 +147,9 @@ export default function HomeScreen({ initialSubject = "math" }: HomeScreenProps)
       </p>
       <h1 style={styles.h1}>上传{subject === "english" ? "英语" : "数学"}卷子，生成重做卷</h1>
       <p style={styles.lead}>上传作业照片，自动挑出老师打了叉的题，整理成可打印、可重做的卷子。</p>
+      {fromPaper !== undefined && (
+        <p style={styles.noticeBlock}>这是在批改错题库组卷：做完的题判对后会自动回写题库（记「上次做对」）。</p>
+      )}
 
       <form
         onSubmit={upload}

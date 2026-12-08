@@ -224,6 +224,8 @@ async function processBatch(id: string): Promise<void> {
 
   const allWrong: BatchRecord["wrong"] = [];
   const allExcluded: BatchRecord["excluded"] = [];
+  /** 本批次所有判定过的题（含做对的），题库回写要按题干匹配 */
+  const allJudged: import("@wrongmath/core").Question[] = [];
 
   for (const [index, page] of record.pages.entries()) {
     page.status = "processing";
@@ -240,6 +242,7 @@ async function processBatch(id: string): Promise<void> {
 
       page.status = "done";
       page.questions = questions.length;
+      allJudged.push(...questions);
 
       for (const q of questions) {
         if (q.verdict !== "wrong") {
@@ -267,6 +270,31 @@ async function processBatch(id: string): Promise<void> {
   }
 
   record.wrong = allWrong;
+
+  // 从题库组卷批次回写：做对的题记 passedAt（题库条目）
+  if (record.fromPaper !== undefined && record.fromPaper !== "") {
+    try {
+      const paper = await getBatch(record.fromPaper);
+      if (paper !== null && paper.kind === "bank-paper") {
+        const { matchPassedBankItems } = await import("./bank-writeback");
+        const { loadBank, markPassed, saveBank } = await import("./bank");
+        const matched = matchPassedBankItems(paper.wrong, allJudged);
+        if (matched.passed.length > 0) {
+          let bank = await loadBank();
+          const now = new Date().toISOString();
+          for (const id of matched.passed) bank = markPassed(bank, id, now);
+          await saveBank(bank);
+        }
+        record.passedBankIds = matched.passed;
+        record.log.push(
+          `回写题库：${matched.passed.length} 道做对，${matched.stillWrong.length} 道仍错` +
+            (matched.missing.length > 0 ? `，${matched.missing.length} 道没找到对应题` : ""),
+        );
+      }
+    } catch (error) {
+      record.log.push(`回写题库失败：${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
   if (allExcluded.length > 0) {
     record.excluded = allExcluded;
     push(record, `另有 ${allExcluded.length} 道题老师有标记、复核未判错，已写入卷末「未收录说明」`);
