@@ -52,6 +52,8 @@ export default function BatchPage({ params }: { params: { id: string } }) {
   /** 加入错题库 */
   const [banking, setBanking] = useState(false);
   const [bankNotice, setBankNotice] = useState("");
+  /** 逐题勾选加入错题库 */
+  const [bankPicked, setBankPicked] = useState<number[]>([]);
 
   const refresh = useCallback(async () => {
     const res = await fetch(`/api/batches/${params.id}`, { cache: "no-store" });
@@ -115,6 +117,34 @@ export default function BatchPage({ params }: { params: { id: string } }) {
       setBanking(false);
     }
   }, [batch?.id]);
+
+  /** 把勾选的错题加入错题库 */
+  const addPickedToBank = useCallback(async () => {
+    if (bankPicked.length === 0 || batch === null) return;
+    setBanking(true);
+    setBankNotice("");
+    try {
+      const res = await fetch("/api/bank", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ batchId: batch.id, indices: bankPicked }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        added?: number;
+        skipped?: number;
+        restored?: number;
+        total?: number;
+        error?: string;
+      };
+      if (!res.ok) throw new Error(data.error ?? `加入失败（HTTP ${res.status}）`);
+      setBankNotice(`已加入错题库：新增 ${data.added ?? 0} 道，跳过 ${data.skipped ?? 0} 道，题库共 ${data.total ?? 0} 道`);
+      setBankPicked([]);
+    } catch (error) {
+      setBankNotice(`加入失败：${(error as Error).message}`);
+    } finally {
+      setBanking(false);
+    }
+  }, [bankPicked, batch]);
 
   /** 删除批次：先二次确认，再删（原图、复刻卷、讲解一起没） */
   const remove = useCallback(async () => {
@@ -395,6 +425,27 @@ export default function BatchPage({ params }: { params: { id: string } }) {
       {batch.wrong.length > 0 && (
         <>
           <h2 style={styles.h2}>错题清单</h2>
+          <div style={styles.actionRow}>
+            <button
+              type="button"
+              className="wm-interactive wm-secondary"
+              style={{ ...styles.ghost, opacity: banking || bankPicked.length === 0 ? 0.5 : 1 }}
+              disabled={banking || bankPicked.length === 0}
+              onClick={() => void addPickedToBank()}
+            >
+              加入选中的 {bankPicked.length} 道
+            </button>
+            <button
+              type="button"
+              className="wm-interactive wm-secondary"
+              style={styles.ghost}
+              onClick={() =>
+                setBankPicked(bankPicked.length === batch.wrong.length ? [] : batch.wrong.map((_, index) => index))
+              }
+            >
+              {bankPicked.length === batch.wrong.length ? "取消全选" : "全选"}
+            </button>
+          </div>
           <div style={styles.card}>
             {batch.wrong.map((q, index) => (
               <div
@@ -402,7 +453,21 @@ export default function BatchPage({ params }: { params: { id: string } }) {
                 style={{ ...styles.listItem, ...(index === batch.wrong.length - 1 ? styles.listItemLast : null) }}
               >
                 <div style={styles.itemTitle}>
-                  <span>{q.originalNo}</span>
+                  <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                    <input
+                      type="checkbox"
+                      checked={bankPicked.includes(index)}
+                      onChange={() =>
+                        setBankPicked((current) =>
+                          current.includes(index)
+                            ? current.filter((value) => value !== index)
+                            : [...current, index],
+                        )
+                      }
+                      style={{ width: 18, height: 18 }}
+                    />
+                    {q.originalNo}
+                  </span>
                   <span style={styles.muted}>
                     置信 {q.confidence} · {String(q.evidence.reason ?? "")}
                   </span>
