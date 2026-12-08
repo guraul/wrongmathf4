@@ -188,8 +188,9 @@ export default function BatchPage({ params }: { params: { id: string } }) {
       <div style={styles.statusRow}>
         <span style={statusBadge(batch.status)}>{statusLabel(batch.status)}</span>
         <span style={styles.muted}>
-          {batch.pages.length} 页 · {batch.wrong.length} 道错题
-          {batch.kind === "bank-paper" ? " · 错题库组卷" : ""}
+          {batch.kind === "bank-paper"
+            ? `错题库组卷 · ${batch.wrong.length} 道题`
+            : `${batch.pages.length} 页 · ${batch.wrong.length} 道错题`}
           {batch.subject === "english" ? " · 英语" : ""}
           {batch.mode === "ungraded" ? " · 未批改卷（系统自动批改）" : ""}
         </span>
