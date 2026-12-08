@@ -5,6 +5,20 @@
 
 ## 数据模型
 
+## 错题库（`<dataDir>/bank/bank.json`）
+
+```json
+{ "items": [{ "id", "subject", "stem", "answer", "figures", "originalNo",
+  "source": { "batchId", "pageIndex" }, "dedupeKey", "status": "active|removed",
+  "createdAt", "passedAt?", "removedAt?", "askedCount" }] }
+```
+
+- 一条 = 一道错题的**副本**：删除/标 removed 只影响题库，不动原批次
+- 去重口径：学科 + 归一化题干 + 归一化答案（`dedupeKeyOf`）；同键已 active 跳过，已 removed 则恢复
+- `passedAt` 记录最近一次做对；`askedCount` 记录被组卷抽中次数
+- 实现：`packages/web/lib/bank.ts`；接口 `/api/bank`
+
+
 五类对象，定义在 `packages/core/src/schema.ts`，用 zod 校验：
 
 | 对象 | 关键字段 | 说明 |
