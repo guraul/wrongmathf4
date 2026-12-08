@@ -51,11 +51,10 @@ export async function POST(request: Request) {
   if (batch.wrong.length === 0) return NextResponse.json({ error: "这个批次没有错题可加入" }, { status: 400 });
 
   const rawIndices = body.indices;
-  const indices: number[] =
-    rawIndices === undefined ? batch.wrong.map((_, index) => index) : (rawIndices as number[]);
-  if (!Array.isArray(rawIndices ?? []) && rawIndices !== undefined) {
+  if (rawIndices !== undefined && !Array.isArray(rawIndices)) {
     return NextResponse.json({ error: "indices 必须是数组" }, { status: 400 });
   }
+  const indices: number[] = rawIndices === undefined ? batch.wrong.map((_, index) => index) : rawIndices;
   for (const index of indices) {
     if (typeof index !== "number" || !Number.isInteger(index) || index < 0 || index >= batch.wrong.length) {
       return NextResponse.json({ error: "题目下标不合法" }, { status: 400 });
@@ -64,10 +63,9 @@ export async function POST(request: Request) {
 
   const now = new Date().toISOString();
   const subject = getSubjectProfile(batch.subject).id;
-  const pageIndex = 0;
   const incoming = indices.map((index) => {
     const question = batch.wrong[index] as (typeof batch.wrong)[number];
-    return toBankItem(question, { subject, batchId, pageIndex, now });
+    return toBankItem(question, { subject, batchId, now });
   });
 
   const current = await loadBank();

@@ -9,7 +9,7 @@
 
 ```json
 { "items": [{ "id", "subject", "stem", "answer", "figures", "originalNo",
-  "source": { "batchId", "pageIndex" }, "dedupeKey", "status": "active|removed",
+  "source": { "batchId" }, "dedupeKey", "status": "active|removed",
   "createdAt", "passedAt?", "removedAt?", "askedCount" }] }
 ```
 

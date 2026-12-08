@@ -43,7 +43,6 @@ function item(overrides: Partial<BankItem> = {}): BankItem {
   const base = toBankItem(question(), {
     subject: "english",
     batchId: "20261206000000-test",
-    pageIndex: 0,
     now: NOW,
   });
   return { ...base, id: "item-1", ...overrides };
@@ -78,7 +77,6 @@ describe("加入题库", () => {
     const other = toBankItem(question({ stem: "Jim, ____ (drink) more warm water." }), {
       subject: "english",
       batchId: "batch-2",
-      pageIndex: 1,
       now: NOW,
     });
     const result = addToBank([item()], [other]);

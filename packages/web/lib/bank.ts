@@ -24,7 +24,7 @@ export interface BankItem {
   figures: Figure[];
   originalNo: string;
   /** 来源批次，便于追溯；删除批次不影响题库副本 */
-  source: { batchId: string; pageIndex: number };
+  source: { batchId: string; pageIndex?: number };
   /** 去重键：学科 + 归一化题干 + 归一化答案 */
   dedupeKey: string;
   status: "active" | "removed";
@@ -38,10 +38,14 @@ export interface BankItem {
 
 /** 归一化：去空白、标点、大小写；保留中英文数字内容 */
 export function normalizeForDedupe(text: string): string {
-  return text
+  const compact = text
     .toLowerCase()
     .replace(/\s+/g, "")
-    .replace(/[（）()\[\]【】,，.。;；:：!！?？"'“”‘’]/g, "");
+    // 保留小数点（数学答案 3.14 与 314 不能合并），其余标点去掉
+    .replace(/[（）()\[\]【】,，;；:：!！?？"'“”‘’]/g, "")
+    .replace(/[。]/g, "");
+  // 句末的点只为断句，去掉；中间的保留
+  return compact.replace(/\.+$/, "");
 }
 
 export function dedupeKeyOf(item: Pick<BankItem, "subject" | "stem" | "answer">): string {
@@ -51,7 +55,7 @@ export function dedupeKeyOf(item: Pick<BankItem, "subject" | "stem" | "answer">)
 /** 批次里的一道错题 → 题库条目（纯函数，便于测试） */
 export function toBankItem(
   question: Question,
-  meta: { subject: SubjectId; batchId: string; pageIndex: number; now: string },
+  meta: { subject: SubjectId; batchId: string; now: string },
 ): BankItem {
   const answer = question.solverAnswer ?? null;
   return {
@@ -61,7 +65,7 @@ export function toBankItem(
     answer,
     figures: question.figures ?? [],
     originalNo: question.originalNo,
-    source: { batchId: meta.batchId, pageIndex: meta.pageIndex },
+    source: { batchId: meta.batchId },
     dedupeKey: dedupeKeyOf({ subject: meta.subject, stem: question.stem, answer }),
     status: "active",
     createdAt: meta.now,
@@ -102,8 +106,10 @@ export function addToBank(current: BankItem[], incoming: BankItem[]): AddResult 
       continue;
     }
     if (existing.status === "removed") {
-      existing.status = "active";
-      existing.removedAt = undefined;
+      const restoredItem: BankItem = { ...existing, status: "active", removedAt: undefined };
+      const index = next.findIndex((candidate) => candidate.id === existing.id);
+      if (index >= 0) next[index] = restoredItem;
+      byKey.set(item.dedupeKey, restoredItem);
       restored += 1;
       continue;
     }
@@ -143,12 +149,19 @@ export function bankPath(root = dataDir()): string {
 }
 
 export async function loadBank(root = dataDir()): Promise<BankItem[]> {
+  let raw: string;
   try {
-    const raw = await readFile(bankPath(root), "utf8");
+    raw = await readFile(bankPath(root), "utf8");
+  } catch {
+    // 文件还不存在 = 空题库；其它读盘错误往上抛
+    return [];
+  }
+  try {
     const parsed = JSON.parse(raw) as { items?: BankItem[] };
     return Array.isArray(parsed.items) ? parsed.items : [];
   } catch {
-    return [];
+    // 损坏时不要静默当空库——下一次 saveBank 会把整库覆盖掉
+    throw new Error(`题库文件损坏，已停止读写：${bankPath(root)}`);
   }
 }
 
