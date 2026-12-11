@@ -3,10 +3,13 @@ import { describe, expect, it } from "vitest";
 
 import {
   checkPixelLimit,
+  checkRequestContentLength,
   checkUploadSizes,
   inspectImage,
+  MAX_UPLOAD_REQUEST_BYTES,
   readValidatedUploads,
   UPLOAD_LIMITS,
+  UPLOAD_MULTIPART_OVERHEAD_BYTES,
   type UploadSource,
 } from "../src/ingest/upload.js";
 
@@ -62,6 +65,33 @@ describe("上传大小预检（只看 file.size）", () => {
 
   it("空文件直接拒绝", () => {
     expect(checkUploadSizes([{ name: "empty.jpg", size: 0 }])).toMatch(/空文件/);
+  });
+});
+
+describe("解析表单前的 Content-Length 预检", () => {
+  it("无 Content-Length（chunked）不拦截，交给现有流程", () => {
+    expect(checkRequestContentLength(null)).toBeNull();
+    expect(checkRequestContentLength("")).toBeNull();
+  });
+
+  it("恰好整批上限 + multipart 开销时通过", () => {
+    expect(MAX_UPLOAD_REQUEST_BYTES).toBe(
+      UPLOAD_LIMITS.maxTotalBytes + UPLOAD_MULTIPART_OVERHEAD_BYTES,
+    );
+    expect(checkRequestContentLength(String(MAX_UPLOAD_REQUEST_BYTES))).toBeNull();
+  });
+
+  it("超过请求体上限 1 字节拒绝，给 413 与中文文案", () => {
+    const rejection = checkRequestContentLength(String(MAX_UPLOAD_REQUEST_BYTES + 1));
+    expect(rejection?.status).toBe(413);
+    expect(rejection?.error).toMatch(/请求体 .*超过上传请求上限/);
+    expect(rejection?.error).toMatch(/整批 50 MiB/);
+    expect(rejection?.error).toMatch(/multipart 开销余量/);
+  });
+
+  it("非法或负数 Content-Length 不在预检里拦截", () => {
+    expect(checkRequestContentLength("abc")).toBeNull();
+    expect(checkRequestContentLength("-1")).toBeNull();
   });
 });
 

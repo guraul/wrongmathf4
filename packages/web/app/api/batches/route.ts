@@ -1,7 +1,11 @@
 import { NextResponse } from "next/server";
 
 import { isSubjectId } from "@wrongmath/core";
-import { readValidatedUploads, UPLOAD_LIMITS } from "@wrongmath/core/upload";
+import {
+  checkRequestContentLength,
+  readValidatedUploads,
+  UPLOAD_LIMITS,
+} from "@wrongmath/core/upload";
 
 import { createBatch, listBatchSummaries, type BatchMode } from "../../../lib/store";
 import { ensureRecovered, enqueue } from "../../../lib/worker";
@@ -24,6 +28,13 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
+  // formData() 会把整个 multipart 请求体缓冲进内存；有 Content-Length 时先按请求体上限拒绝，
+  // 不进入解析。无 Content-Length（chunked）仍走现有 file.size 校验（已知边界）。
+  const tooLarge = checkRequestContentLength(request.headers.get("content-length"));
+  if (tooLarge !== null) {
+    return NextResponse.json({ error: tooLarge.error }, { status: tooLarge.status });
+  }
+
   let form: FormData;
   try {
     form = await request.formData();
