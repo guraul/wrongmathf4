@@ -12,9 +12,12 @@ import {
   loadEnvFromCandidates,
   listBatches,
   saveBatch,
+  updateBatch,
+  withBatchLock,
   writeWorksheet,
   type BatchRecord,
 } from "./store";
+import { loadBank, markPassed, saveBank, withBankLock } from "./bank";
 
 /**
  * 进程内串行队列。
@@ -62,26 +65,33 @@ export async function recoverStuck(): Promise<void> {
     return;
   }
 
-  for (const record of batches) {
-    if (record.status !== "queued" && record.status !== "processing") continue;
-    if (state.pending.includes(record.id)) continue;
+  for (const listed of batches) {
+    if (listed.status !== "queued" && listed.status !== "processing") continue;
+    if (state.pending.includes(listed.id)) continue;
     // 正在跑的批次不在 pending 里，但绝不能当「卡住」重排——否则会整批跑两遍
-    if (state.processing.has(record.id)) continue;
+    if (state.processing.has(listed.id)) continue;
 
-    for (const page of record.pages) {
-      page.status = "queued";
-      page.wrong = 0;
-      page.questions = 0;
-      delete page.error;
-    }
-    record.status = "queued";
-    record.wrong = [];
-    delete record.explanations;
-    delete record.animations;
-    delete record.error;
-    push(record, "服务重启过，这个批次被中断，已自动重新排队");
-    await saveBatch(record);
-    enqueue(record.id);
+    let requeued = false;
+    await updateBatch(listed.id, (record) => {
+      // 等锁期间状态可能已经变了，锁内再确认一次
+      if (record.status !== "queued" && record.status !== "processing") return;
+      if (state.pending.includes(record.id) || state.processing.has(record.id)) return;
+
+      for (const page of record.pages) {
+        page.status = "queued";
+        page.wrong = 0;
+        page.questions = 0;
+        delete page.error;
+      }
+      record.status = "queued";
+      record.wrong = [];
+      delete record.explanations;
+      delete record.animations;
+      delete record.error;
+      push(record, "服务重启过，这个批次被中断，已自动重新排队");
+      requeued = true;
+    });
+    if (requeued) enqueue(listed.id);
   }
 }
 
@@ -121,12 +131,11 @@ async function pump(): Promise<void> {
         .catch(async (error: unknown) => {
         const message = error instanceof Error ? error.message : String(error);
         try {
-          const record = await getBatch(id);
-          if (record === null) return;
-          record.status = "failed";
-          record.error = message;
-          record.log.push(`批次失败：${message}`);
-          await saveBatch(record);
+          await updateBatch(id, (record) => {
+            record.status = "failed";
+            record.error = message;
+            record.log.push(`批次失败：${message}`);
+          });
         } catch (nested) {
           // 连失败都记不下来（磁盘满之类），只能打日志，绝不能再抛
           console.error(`[worker] 批次 ${id} 记录失败状态时又出错`, nested, message);
@@ -206,6 +215,13 @@ export function createAdjudicator(): { client: VlmClient; label: string } | null
 }
 
 async function processBatch(id: string): Promise<void> {
+  // 整批跑完之前占住该批次的写锁：include / 动画等短写必须等它结束，
+  // 否则 worker 手里的旧快照会在最后一次 saveBatch 时把它们的写入覆盖掉。
+  // 这些入口本来就会先看到 processing 状态并返回 409，正常路径不会真的排队等。
+  await withBatchLock(id, () => processBatchLocked(id));
+}
+
+async function processBatchLocked(id: string): Promise<void> {
   const record = await getBatch(id);
   if (record === null) return;
 
@@ -290,13 +306,14 @@ async function processBatch(id: string): Promise<void> {
       const paper = await getBatch(record.fromPaper);
       if (paper !== null && paper.kind === "bank-paper") {
         const { matchPassedBankItems } = await import("./bank-writeback");
-        const { loadBank, markPassed, saveBank } = await import("./bank");
         const matched = matchPassedBankItems(paper.wrong, allJudged);
         if (matched.passed.length > 0) {
-          let bank = await loadBank();
-          const now = new Date().toISOString();
-          for (const id of matched.passed) bank = markPassed(bank, id, now);
-          await saveBank(bank);
+          await withBankLock(async () => {
+            let bank = await loadBank();
+            const now = new Date().toISOString();
+            for (const id of matched.passed) bank = markPassed(bank, id, now);
+            await saveBank(bank);
+          });
         }
         record.passedBankIds = matched.passed;
         record.log.push(

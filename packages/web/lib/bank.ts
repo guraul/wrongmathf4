@@ -1,9 +1,11 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { mkdir, readFile } from "node:fs/promises";
+import { dirname, join, resolve } from "node:path";
 
 import type { Figure, Question, SubjectId } from "@wrongmath/core";
 
+import { writeFileAtomic } from "./atomic";
+import { withLock } from "./locks";
 import { dataDir } from "./store";
 
 /**
@@ -168,7 +170,15 @@ export async function loadBank(root = dataDir()): Promise<BankItem[]> {
 export async function saveBank(items: BankItem[], root = dataDir()): Promise<void> {
   const target = bankPath(root);
   await mkdir(dirname(target), { recursive: true });
-  const temp = `${target}.tmp`;
-  await writeFile(temp, JSON.stringify({ items }, null, 2), "utf8");
-  await rename(temp, target);
+  await writeFileAtomic(target, JSON.stringify({ items }, null, 2));
+}
+
+/**
+ * 题库的读改写互斥锁。
+ *
+ * 入库、软删/复原、组卷累加 askedCount、批改回写都必须在锁内重新读盘后写回；
+ * 直接拿旧数组 saveBank 会把并发写入的另一条覆盖掉。
+ */
+export function withBankLock<T>(task: () => Promise<T> | T, root = dataDir()): Promise<T> {
+  return withLock(`bank:${resolve(root)}`, task);
 }

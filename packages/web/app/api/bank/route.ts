@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 
 import { ensureRecovered } from "../../../lib/worker";
 import { getBatch } from "../../../lib/store";
-import { addToBank, loadBank, saveBank, toBankItem } from "../../../lib/bank";
+import { addToBank, loadBank, saveBank, toBankItem, withBankLock } from "../../../lib/bank";
 import { getSubjectProfile, isSubjectId } from "@wrongmath/core";
 
 export const runtime = "nodejs";
@@ -68,9 +68,12 @@ export async function POST(request: Request) {
     return toBankItem(question, { subject, batchId, now });
   });
 
-  const current = await loadBank();
-  const result = addToBank(current, incoming);
-  await saveBank(result.items);
+  const result = await withBankLock(async () => {
+    const current = await loadBank();
+    const merged = addToBank(current, incoming);
+    await saveBank(merged.items);
+    return merged;
+  });
 
   return NextResponse.json({
     added: result.added.length,
