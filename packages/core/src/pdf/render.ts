@@ -24,6 +24,24 @@ const CONTENT_WIDTH = A4.width - MARGIN * 2;
 const BOTTOM = A4.height - MARGIN;
 
 /**
+ * 数学卷答题横线的既定几何量。
+ *
+ * 这三个数不是随便定的：起始 22、行距 24、空白高 56 是数学卷沿用到现在的版面，
+ * 英语卷另有一套（20 / 26 / 按题型 0–3 行）。改 PDF 排版时不要顺手把数学分支带走。
+ */
+export const MATH_ANSWER_LINE_GEOMETRY = {
+  startOffset: 22,
+  lineGap: 24,
+  height: 56,
+} as const;
+
+/** 英语卷答题横线：起始 20、行距 26，行数由题型决定 */
+export const ENGLISH_ANSWER_LINE_GEOMETRY = {
+  startOffset: 20,
+  lineGap: 26,
+} as const;
+
+/**
  * 中文字体候选。
  *
  * `.ttc` 是字体集合，必须给对 family 名——给错时 PDFKit 不报错，但会退到一个
@@ -116,6 +134,202 @@ function decodeDataUrl(src: string): Buffer | null {
 /** 文字换行高度预估：PDFKit 的 heightOfString 需要先设好字号与宽度 */
 function measure(doc: Doc, text: string, width: number): number {
   return doc.heightOfString(text, { width, lineGap: 4 });
+}
+
+export interface TextFlowOptions {
+  x: number;
+  y: number;
+  width: number;
+  top: number;
+  bottom: number;
+  lineGap?: number;
+  /**
+   * 最后一页给后续小问 / 答题区预留的高度。
+   * 有它才能保证「材料结尾 + 小问」尽量落在同一页，而不是把材料画满再翻页。
+   */
+  tailReserve?: number;
+  /** 材料块左侧竖线颜色；给了才画（英语阅读材料用） */
+  leftRule?: string;
+}
+
+export interface TextFlowResult {
+  /** 最后一个文字块的底部 y（不含 tailReserve） */
+  y: number;
+  /** 本次流排实际用到的页数（从起始页算起） */
+  pages: number;
+}
+
+/** 把段落文本整理成「一段一行」，避免空行干扰高度测量 */
+function normalizeFlowText(text: string): string {
+  return text
+    .replace(/\r\n?/g, "\n")
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line !== "")
+    .join("\n");
+}
+
+interface PrefixChunk {
+  text: string;
+  height: number;
+  rest: string;
+}
+
+/**
+ * 取「当前页量得下」的最长前缀。
+ *
+ * 优先按整段切；单段超过一页时再按词切。返回高度一定不超过 available，
+ * 这样调用方可以显式 addPage，而不是把超页文本交给 PDFKit 隐式分页。
+ */
+function takeFittingPrefix(
+  doc: Doc,
+  text: string,
+  width: number,
+  lineGap: number,
+  available: number,
+): PrefixChunk {
+  const paragraphs = text.split("\n");
+  let paragraphCount = 0;
+  let bestText = "";
+  let bestHeight = 0;
+
+  for (let count = 1; count <= paragraphs.length; count++) {
+    const candidate = paragraphs.slice(0, count).join("\n");
+    const height = doc.heightOfString(candidate, { width, lineGap });
+    if (height > available) break;
+    bestText = candidate;
+    bestHeight = height;
+    paragraphCount = count;
+  }
+
+  // 页底只剩一行（常见于「Patient 12:」这种领起句）时把它挪到下一页，
+  // 避免标题孤零零挂在页底、正文从下一页开始。
+  if (paragraphCount > 1 && paragraphCount < paragraphs.length) {
+    const lastLine = paragraphs[paragraphCount - 1] ?? "";
+    if (doc.widthOfString(lastLine) <= width) {
+      paragraphCount -= 1;
+      bestText = paragraphs.slice(0, paragraphCount).join("\n");
+      bestHeight = doc.heightOfString(bestText, { width, lineGap });
+    }
+  }
+
+  if (paragraphCount > 0) {
+    return { text: bestText, height: bestHeight, rest: paragraphs.slice(paragraphCount).join("\n") };
+  }
+
+  // 第一段就超过一页：按词切（英语段落有空格；没有空格时最后退到单字符）
+  const first = paragraphs[0] ?? "";
+  const words = first.split(/\s+/).filter((word) => word !== "");
+  let wordCount = 0;
+  let wordText = "";
+  let wordHeight = 0;
+  for (let count = 1; count <= words.length; count++) {
+    const candidate = words.slice(0, count).join(" ");
+    const height = doc.heightOfString(candidate, { width, lineGap });
+    if (height > available) break;
+    wordText = candidate;
+    wordHeight = height;
+    wordCount = count;
+  }
+  if (wordCount > 0) {
+    const rest = [words.slice(wordCount).join(" "), ...paragraphs.slice(1)]
+      .filter((part) => part !== "")
+      .join("\n");
+    return { text: wordText, height: wordHeight, rest };
+  }
+
+  return { text: "", height: 0, rest: text };
+}
+
+/**
+ * 显式分页的长文本流排。
+ *
+ * 为什么不直接 `doc.text(longText)`：PDFKit 会在文字超出页面时自己 addPage，
+ * 但调用方手里的 y 还停在旧页，后续题干/答题线就会和真实版面错位（2026-12-11 实测：
+ * 一页只剩任务说明，材料被隐式拆到下一中途断句，末尾还多一张几乎空白的页）。
+ *
+ * 这里每次只画 `heightOfString` 量得下的块，换页由本函数显式完成；尾块还会受到
+ * tailReserve 约束，给后面的小问留位置。
+ */
+export function flowText(doc: Doc, text: string, options: TextFlowOptions): TextFlowResult {
+  const { x, width, top, bottom, lineGap = 4, tailReserve = 0, leftRule } = options;
+  let y = options.y;
+  let pages = 1;
+  let remaining = normalizeFlowText(text);
+  if (remaining === "") return { y, pages };
+
+  const pageHeight = bottom - top;
+
+  const draw = (chunk: string, height: number): void => {
+    if (leftRule !== undefined && height > 0) {
+      // 先画竖线再画字；save/restore 防止浅灰填充串到正文颜色
+      doc.save().rect(x - 10, y - 2, 2, height + 6).fill(leftRule).restore();
+    }
+    doc.text(chunk, x, y, { width, lineGap });
+    y += height;
+  };
+
+  while (remaining !== "") {
+    const available = bottom - y;
+    const remainingHeight = doc.heightOfString(remaining, { width, lineGap });
+
+    if (remainingHeight + tailReserve <= available) {
+      draw(remaining, remainingHeight);
+      remaining = "";
+      break;
+    }
+
+    // 最后一段能单独放下、但加上小问就放不下：把最后一段整体挪到下一页，
+    // 和后面的小问待在一起，避免「材料结尾在上一页、小问孤零零在下一页」。
+    if (remainingHeight <= available && y > top) {
+      const paragraphs = remaining.split("\n");
+      const last = paragraphs.at(-1);
+      if (paragraphs.length >= 2 && last !== undefined) {
+        const head = paragraphs.slice(0, -1).join("\n");
+        const headHeight = doc.heightOfString(head, { width, lineGap });
+        const lastHeight = doc.heightOfString(last, { width, lineGap });
+        if (headHeight <= available && lastHeight + tailReserve <= pageHeight) {
+          draw(head, headHeight);
+          remaining = last;
+          doc.addPage();
+          pages += 1;
+          y = top;
+          continue;
+        }
+      }
+    }
+
+    const chunk = takeFittingPrefix(doc, remaining, width, lineGap, available);
+    if (chunk.text === "") {
+      // 当前页连一行都放不下：换页重试；已在页顶还放不下时退到单字符，避免死循环
+      if (y > top) {
+        doc.addPage();
+        pages += 1;
+        y = top;
+        continue;
+      }
+      const firstChar = Array.from(remaining)[0] ?? "";
+      const charHeight = doc.heightOfString(firstChar, { width, lineGap });
+      draw(firstChar, charHeight);
+      remaining = remaining.slice(firstChar.length).replace(/^\n+/, "");
+      if (remaining !== "") {
+        doc.addPage();
+        pages += 1;
+        y = top;
+      }
+      continue;
+    }
+
+    draw(chunk.text, chunk.height);
+    remaining = chunk.rest;
+    if (remaining !== "") {
+      doc.addPage();
+      pages += 1;
+      y = top;
+    }
+  }
+
+  return { y, pages };
 }
 
 // ---------------- 各类图形 ----------------
@@ -728,34 +942,63 @@ export async function renderWorksheetPdf(
     const stemHeight = measure(doc, stem, CONTENT_WIDTH);
     const figures = question.figures ?? [];
 
+    // 答题区几何量：数学卷固定 22/24/56，英语卷 20/26 + 按题型的 0~3 行
+    const isMathLayout = split === null;
+    const lineCount = split === null ? 2 : englishAnswerLines(question, split);
+    const answerGeometry = split === null ? MATH_ANSWER_LINE_GEOMETRY : ENGLISH_ANSWER_LINE_GEOMETRY;
+    const answerHeight = split === null ? MATH_ANSWER_LINE_GEOMETRY.height : lineCount * ENGLISH_ANSWER_LINE_GEOMETRY.lineGap;
+
     // 英语卷：任务说明 + 阅读材料单独成块（小字、缩进、浅色），再画小问
     if (split !== null) {
       if (split.instruction !== null) {
         doc.font(FONT).fontSize(9.5).fillColor(TEXT);
         const instructionHeight = measure(doc, split.instruction, CONTENT_WIDTH - 10);
-        if (y + instructionHeight > BOTTOM) {
+
+        // 任务说明不要单独留在页底：至少要和材料第一段同页（能放下才强绑）
+        let keepWithPassage = 0;
+        if (split.passage !== null) {
+          const firstParagraph = split.passage.split("\n")[0] ?? "";
+          doc.font(FONT).fontSize(9).fillColor(MUTED);
+          keepWithPassage = measure(doc, firstParagraph, CONTENT_WIDTH - 16) + 8;
+          doc.font(FONT).fontSize(9.5).fillColor(TEXT);
+        }
+        const together = instructionHeight + 3 + keepWithPassage;
+        if (y + together > BOTTOM && y > MARGIN && together <= BOTTOM - MARGIN) {
+          doc.addPage();
+          y = MARGIN;
+        } else if (y + instructionHeight > BOTTOM) {
           doc.addPage();
           y = MARGIN;
         }
         doc.text(split.instruction, MARGIN, y, { width: CONTENT_WIDTH - 10, lineGap: 3 });
         y += instructionHeight + 3;
       }
+
       if (split.passage !== null) {
         doc.font(FONT).fontSize(9).fillColor(MUTED);
-        const passageHeight = measure(doc, split.passage, CONTENT_WIDTH - 16);
-        if (y + passageHeight > BOTTOM - 80) {
-          doc.addPage();
-          y = MARGIN;
-        }
-        doc.rect(MARGIN, y - 2, 2, passageHeight + 6).fill("#d9d9d9");
-        doc.text(split.passage, MARGIN + 10, y, { width: CONTENT_WIDTH - 16, lineGap: 3 });
-        y += passageHeight + 8;
+        // 给材料后面的小问 + 答题区留高度：8（材料下间距）+ 6（题干下间距）+ 10（答题区下间距）
+        const tailReserve = 8 + stemHeight + 6 + answerHeight + 10;
+        const flowed = flowText(doc, split.passage, {
+          x: MARGIN + 10,
+          y,
+          width: CONTENT_WIDTH - 16,
+          top: MARGIN,
+          bottom: BOTTOM,
+          lineGap: 3,
+          tailReserve,
+          leftRule: "#d9d9d9",
+        });
+        y = flowed.y + 8;
       }
       doc.font(FONT).fontSize(11.5).fillColor(TEXT);
     }
 
     // 题号 + 题干
-    if (y + stemHeight > BOTTOM - 60) {
+    // 有阅读材料时，flowText 的 tailReserve 已经给小问和答题区留过位置，不必再额外扣；
+    // 其余情况沿用原逻辑，在页底留 60 给答题横线。
+    const hasPassageBlock = split !== null && split.passage !== null;
+    const stemBottom = hasPassageBlock ? BOTTOM : BOTTOM - 60;
+    if (y + stemHeight > stemBottom) {
       doc.addPage();
       y = MARGIN;
     }
@@ -775,12 +1018,6 @@ export async function renderWorksheetPdf(
     }
 
     // 答题空白：两条淡色横线（英语按题型 0~3 行）。放不下就换页，不为空白硬开新页
-    // 数学卷保持原几何常量（22/24/56），英语卷才用新的行距，避免数学 PDF 出现漂移
-    const isMathLayout = split === null;
-    const lineCount = isMathLayout ? 2 : englishAnswerLines(question, split);
-    const startOffset = isMathLayout ? 22 : 20;
-    const lineGapPx = isMathLayout ? 24 : 26;
-    const answerHeight = isMathLayout ? 56 : lineCount * lineGapPx;
     if (lineCount > 0) {
       const available = BOTTOM - y;
       if (available < answerHeight) {
@@ -789,7 +1026,7 @@ export async function renderWorksheetPdf(
       }
       doc.lineWidth(0.7).strokeColor(LINE);
       for (let line = 0; line < lineCount; line++) {
-        const lineY = y + startOffset + line * lineGapPx;
+        const lineY = y + answerGeometry.startOffset + line * answerGeometry.lineGap;
         doc.moveTo(MARGIN, lineY).lineTo(A4.width - MARGIN, lineY).stroke();
       }
       y += answerHeight + 10;
