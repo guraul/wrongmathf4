@@ -4,11 +4,65 @@ import { join } from "node:path";
 
 import { describe, expect, it, vi } from "vitest";
 
-import { createProgressSaver } from "../lib/progress-save";
+import { createProgressSaver, type TimerHandle } from "../lib/progress-save";
 import { getBatch, saveBatch, updateBatch, type BatchRecord } from "../lib/store";
 
 function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+interface FakeClock {
+  now: () => number;
+  setTimeout: (callback: () => void, ms: number) => TimerHandle;
+  clearTimeout: (handle: TimerHandle) => void;
+  advance: (ms: number) => Promise<void>;
+  pending: () => number;
+}
+
+/**
+ * 测试用可控时钟：`advance()` 只按逻辑时间触发已排队的定时器，
+ * 不依赖真实耗时，也不修改全局 `setTimeout`/`Date`（避免影响文件 I/O）。
+ */
+function createFakeClock(): FakeClock {
+  let current = 0;
+  let nextId = 1;
+  const timers = new Map<number, { at: number; callback: () => void }>();
+
+  // 让定时器回调里排入的 Promise 链走到真正的 save；文件写入是否完成由测试显式 await。
+  const flushMicrotasks = () => new Promise<void>((resolve) => setImmediate(resolve));
+
+  return {
+    now: () => current,
+    setTimeout(callback, ms) {
+      const id = nextId++;
+      timers.set(id, { at: current + Math.max(0, ms), callback });
+      return id as unknown as TimerHandle;
+    },
+    clearTimeout(handle) {
+      timers.delete(handle as unknown as number);
+    },
+    async advance(ms) {
+      const target = current + ms;
+      for (;;) {
+        let dueId = 0;
+        let dueAt = Number.POSITIVE_INFINITY;
+        for (const [id, timer] of timers) {
+          if (timer.at <= target && timer.at < dueAt) {
+            dueId = id;
+            dueAt = timer.at;
+          }
+        }
+        if (dueId === 0) break;
+        const due = timers.get(dueId);
+        timers.delete(dueId);
+        current = dueAt;
+        due?.callback();
+        await flushMicrotasks();
+      }
+      current = target;
+    },
+    pending: () => timers.size,
+  };
 }
 
 function longPageRecord(): BatchRecord {
@@ -31,7 +85,19 @@ describe("进度节流落盘", () => {
       const record = longPageRecord();
       await saveBatch(record, dir);
 
-      const progress = createProgressSaver({ save: () => saveBatch(record, dir), intervalMs: 80 });
+      const clock = createFakeClock();
+      const pendingSaves: Promise<void>[] = [];
+      const progress = createProgressSaver({
+        save: () => {
+          const write = saveBatch(record, dir);
+          pendingSaves.push(write);
+          return write;
+        },
+        intervalMs: 80,
+        now: clock.now,
+        setTimeout: clock.setTimeout,
+        clearTimeout: clock.clearTimeout,
+      });
       await progress.saveNow(); // 页开始立即落盘
       const initialLog = record.log.length;
 
@@ -39,19 +105,20 @@ describe("进度节流落盘", () => {
       let mid: BatchRecord | null = null;
       let midMarks = 0;
       let midSaves = 0;
-      const startedAt = Date.now();
 
-      // 模拟一页 5–9 分钟的模型调用：高频 onProgress，但写盘要被节流
-      while (Date.now() - startedAt < 320) {
+      // 模拟一页 5–9 分钟的模型调用：高频 onProgress，但写盘要被节流。
+      // 逻辑时钟每次推进 5ms，不依赖真实耗时，排除机器负载对窗口边界的影响。
+      for (let elapsed = 0; elapsed < 320; elapsed += 5) {
         marks += 1;
         record.log.push(`  页 1：第 ${marks} 次转写进度`);
         progress.mark();
-        await delay(5);
+        await clock.advance(5);
 
-        if (mid === null && Date.now() - startedAt >= 160) {
-          mid = await getBatch(record.id, dir);
+        if (mid === null && elapsed + 5 === 170) {
           midMarks = marks;
           midSaves = progress.saveCount;
+          await Promise.all(pendingSaves);
+          mid = await getBatch(record.id, dir);
         }
       }
 
@@ -95,14 +162,56 @@ describe("进度节流落盘", () => {
       expect(final?.wrong).toHaveLength(1);
       expect(final?.log.at(-1)).toContain("批次完成");
 
-      // dispose 之后不再有迟到的写入：计数和文件内容都保持不变
+      // dispose 之后不再有迟到的写入：推进逻辑时钟也不会再触发定时器
       const settledSaves = progress.saveCount;
-      await delay(200);
+      await clock.advance(200);
+      await Promise.all(pendingSaves);
       expect(progress.saveCount).toBe(settledSaves);
+      expect(clock.pending()).toBe(0);
       expect(await getBatch(record.id, dir)).toEqual(final);
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
+  });
+
+  it("注入时钟：窗口内多次 mark 只写一次，窗口结束后 mark 立即补写尾部", async () => {
+    const clock = createFakeClock();
+    let logEntries = 0;
+    const savedLogSizes: number[] = [];
+    const progress = createProgressSaver({
+      save: async () => {
+        savedLogSizes.push(logEntries);
+      },
+      intervalMs: 100,
+      now: clock.now,
+      setTimeout: clock.setTimeout,
+      clearTimeout: clock.clearTimeout,
+    });
+
+    // 同一个窗口内连续 10 次 mark：只排一个定时器，不立即写盘
+    for (let i = 0; i < 10; i += 1) {
+      logEntries += 1;
+      progress.mark();
+    }
+    expect(progress.saveCount).toBe(0);
+    expect(clock.pending()).toBe(1);
+
+    await clock.advance(99);
+    expect(progress.saveCount).toBe(0);
+
+    // 窗口结束时补写一次，落的是窗口内最后一次 mark 的尾部状态
+    await clock.advance(1);
+    expect(progress.saveCount).toBe(1);
+    expect(savedLogSizes).toEqual([10]);
+
+    // 空闲超过一个窗口后再 mark：立即补写，不再等待新的定时器
+    await clock.advance(300);
+    logEntries += 1;
+    progress.mark();
+    expect(progress.saveCount).toBe(2);
+
+    await progress.dispose();
+    expect(savedLogSizes).toEqual([10, 11]);
   });
 
   it("dispose 清掉定时器，之后 mark 不再写盘", async () => {
@@ -110,7 +219,14 @@ describe("进度节流落盘", () => {
     try {
       const record = longPageRecord();
       await saveBatch(record, dir);
-      const progress = createProgressSaver({ save: () => saveBatch(record, dir), intervalMs: 20 });
+      const clock = createFakeClock();
+      const progress = createProgressSaver({
+        save: () => saveBatch(record, dir),
+        intervalMs: 20,
+        now: clock.now,
+        setTimeout: clock.setTimeout,
+        clearTimeout: clock.clearTimeout,
+      });
 
       progress.mark(); // 计划 20ms 后落盘
       record.log.push("最终状态");
@@ -119,8 +235,9 @@ describe("进度节流落盘", () => {
 
       const count = progress.saveCount;
       progress.mark(); // dispose 后必须是无操作
-      await delay(80);
+      await clock.advance(80);
       expect(progress.saveCount).toBe(count);
+      expect(clock.pending()).toBe(0);
 
       const final = await getBatch(record.id, dir);
       expect(final?.log).toContain("最终状态");
