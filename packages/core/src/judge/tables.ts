@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { TableFigure, type Figure } from "../schema.js";
 import type { Question } from "../schema.js";
+import { createLimiter, DEFAULT_CONCURRENCY } from "../util/limit.js";
 import type { VlmClient } from "../vlm/client.js";
 import { extractJson } from "../vlm/client.js";
 
@@ -51,34 +52,47 @@ export async function upgradeTableFigures(
   opts: UpgradeTablesOptions = {},
 ): Promise<Question[]> {
   const maxAttempts = opts.maxAttempts ?? 3;
-  let attempts = 0;
+
+  // 先在输入顺序上同步认领名额：命中表格措辞且有截图图型的题，取前 maxAttempts 道。
+  // 名额在任何 await 之前定好，所以并发下不会因谁先返回而改变认领结果。
+  const claimed = new Set<number>();
+  for (let index = 0; index < questions.length && claimed.size < maxAttempts; index += 1) {
+    const question = questions[index];
+    if (question === undefined) continue;
+    if (!TABLE_HINTS.test(question.stem)) continue;
+    if (!question.figures.some((figure: Figure) => figure.type === "image")) continue;
+    claimed.add(index);
+  }
+
+  // 只限制模型调用；裁图走本地 sharp，不占并发名额。
+  const chatLimit = createLimiter(DEFAULT_CONCURRENCY);
 
   return Promise.all(
-    questions.map(async (question) => {
-      if (!TABLE_HINTS.test(question.stem)) return question;
-      if (attempts >= maxAttempts) return question;
-      const index = question.figures.findIndex((figure: Figure) => figure.type === "image");
-      if (index < 0) return question;
+    questions.map(async (question, index) => {
+      if (!claimed.has(index)) return question;
+      const figureIndex = question.figures.findIndex((figure: Figure) => figure.type === "image");
+      if (figureIndex < 0) return question;
 
-      const figure = question.figures[index];
+      const figure = question.figures[figureIndex];
       if (figure === undefined || figure.type !== "image") return question;
 
-      attempts++;
       const dataUrl = await cropFor(figure.box);
       if (dataUrl === null) return question;
 
       let table: z.infer<typeof TableFigure> | null = null;
       try {
-        const text = await client.chat([
-          { role: "system", content: TABLE_SYSTEM },
-          {
-            role: "user",
-            content: [
-              { type: "text", text: `题目题干：${question.stem}\n\n把这张表转成 JSON。` },
-              { type: "image_url", image_url: { url: dataUrl, detail: "original" } },
-            ],
-          },
-        ], { json: true });
+        const text = await chatLimit(() =>
+          client.chat([
+            { role: "system", content: TABLE_SYSTEM },
+            {
+              role: "user",
+              content: [
+                { type: "text", text: `题目题干：${question.stem}\n\n把这张表转成 JSON。` },
+                { type: "image_url", image_url: { url: dataUrl, detail: "original" } },
+              ],
+            },
+          ], { json: true }),
+        );
         // 模型不一定会带 "type":"table"，这里补上再校验（其余未知字段会被 zod 丢掉）
         const raw = extractJson(text);
         const parsed = TableFigure.safeParse(
@@ -93,7 +107,7 @@ export async function upgradeTableFigures(
 
       opts.onProgress?.(`第 ${question.originalNo} 题的表格已从截图重抽成结构化表格`);
       const figures = [...question.figures];
-      figures[index] = table;
+      figures[figureIndex] = table;
       return { ...question, figures };
     }),
   );
