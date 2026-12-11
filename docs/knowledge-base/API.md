@@ -54,8 +54,10 @@ Next.js App Router 的 API 路由共 12 个文件（`packages/web/app/api/` 下�
   未知值 400，缺省 `math`。学科决定提示词与判分规则，见 ARCHITECTURE「学科是配置」。
 - 上传同步返回 `{ id }`，管线在后台串行跑；进度靠轮询 `GET /api/batches/:id` 的 `status` 与 `pages[].status`。
   首页/批次页只在存在 `queued` / `processing` 时轮询（`packages/web/lib/polling.ts` 的
-  `isActiveStatus` / `hasActiveStatus`），完成/失败即停；上传成功、手动动作、页面重新可见会补一次。
-  同一时刻只保留一个在飞请求，慢的旧响应按 token 丢弃，不能覆盖新状态。
+  `isActiveStatus` / `hasActiveStatus`），完成/失败即停；首次加载失败、最近一次加载失败或上传/手动动作
+  待确认时，按 10s 慢速受控重试，直到成功拿到稳定状态才停（`createPollMachine`）。404 视为终止态不再重试。
+  上传成功、手动动作、页面重新可见会补一次。同一时刻只保留一个在飞请求，慢的旧响应按 token 丢弃，
+  不能覆盖新状态。
 - **疑似错题候选清单**（`POST .../include`）：老师有标记但系统复核没判错的题进 `batch.excluded`，
   批次页勾选确认后并入 `wrong`（纯函数 `packages/web/lib/include.ts` 的 `applyIncluded` 负责校验下标、
   给 `explanations` / `animations` 补 `null` 占位，路由再重出 `worksheet.html`）。

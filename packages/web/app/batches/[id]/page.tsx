@@ -59,15 +59,18 @@ export default function BatchPage({ params }: { params: { id: string } }) {
 
   const load = useCallback(async (isCurrent: () => boolean) => {
     const res = await fetch(`/api/batches/${params.id}`, { cache: "no-store" });
+    // 404 是终止态：页面显示「不存在」后不再重试
     if (res.status === 404) {
       if (isCurrent()) setMissing(true);
-      return;
+      return "stop" as const;
     }
-    // 非 ok（500 等）不能把 batch 写成 undefined，保持上一次成功状态
-    if (!res.ok) return;
+    // 非 ok（500 等）不能把 batch 写成 undefined，保持上一次成功状态并慢速重试
+    if (!res.ok) return "retry" as const;
     const data = (await res.json()) as { batch?: Batch };
-    if (!isCurrent()) return;
-    if (data.batch !== undefined) setBatch(data.batch);
+    if (!isCurrent()) return "ok" as const;
+    if (data.batch === undefined) return "retry" as const;
+    setBatch(data.batch);
+    return "ok" as const;
   }, [params.id]);
 
   /** 只有批次还在排队/处理中才轮询；完成/失败后自动停 */

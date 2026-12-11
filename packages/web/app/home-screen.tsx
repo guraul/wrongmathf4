@@ -52,11 +52,14 @@ export default function HomeScreen({ initialSubject = "math", fromPaper }: HomeS
 
   const load = useCallback(async (isCurrent: () => boolean) => {
     const res = await fetch(`/api/batches?subject=${subject}`, { cache: "no-store" });
-    if (!res.ok) return;
+    // 非 2xx 视为暂时失败，让状态机慢速重试，别停在空态
+    if (!res.ok) return "retry" as const;
     const data = (await res.json()) as { batches?: BatchSummary[] };
     // 慢响应可能对应切走的学科/更早的状态，过期就丢弃
-    if (!isCurrent()) return;
-    if (Array.isArray(data.batches)) setBatches(data.batches);
+    if (!isCurrent()) return "ok" as const;
+    if (!Array.isArray(data.batches)) return "retry" as const;
+    setBatches(data.batches);
+    return "ok" as const;
   }, [subject]);
 
   /** 只有还有排队/处理中的批次才轮询；完成/失败后定时器自动停 */

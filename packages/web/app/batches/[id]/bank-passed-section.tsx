@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 
+import { bankIdsKey } from "../../../lib/bank-ids";
 import { styles, tokens } from "../../../lib/ui";
 
 interface BankItem {
@@ -23,7 +24,7 @@ export function BankPassedSection({ ids }: { ids: string[] }) {
    * 父组件每次轮询都会拿到新的 ids 数组；直接把它放进 effect 依赖会导致
    * 每次轮询都把整个题库重新拉一遍。这里按内容拼 key，内容没变就不重拉。
    */
-  const idsKey = ids.join("\u0000");
+  const idsKey = bankIdsKey(ids);
 
   useEffect(() => {
     const wanted = new Set(idsKey === "" ? [] : idsKey.split("\u0000"));
