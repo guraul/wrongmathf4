@@ -1,6 +1,6 @@
 # UI.md — 界面设计规范
 
-> 最后更新: 2026-12-08 | commit: `1397e25`
+> 最后更新: 2026-12-11 | commit: `06cf114`
 > 覆盖路径: `packages/web/lib/ui.ts`, `packages/web/app/**`, `packages/web/lib/subject.ts`, `packages/web/lib/use-elapsed.ts`, `packages/core/src/render/html.ts`
 
 本文是界面样式的**唯一规范**；代码里的唯一真源是 `packages/web/lib/ui.ts` 的 `tokens`。
@@ -260,6 +260,32 @@
 - **规则**：复选框是选中态第一信号，不靠背景色区分；说明文字必须写清「复刻卷和 PDF 会立刻更新」，
   让人知道点了会发生什么。
 
+### 7.13 错题库列表行 `styles.card` + 原生 checkbox
+
+- **场景**：`/bank?subject=math|english` 的「待复习」列表，勾选若干道后组卷（`app/bank/bank-screen.tsx`）。
+- **视觉**：整块 `styles.card`；每条一个整行可点的 `label`——左侧原生 checkbox 18×18（`flexShrink: 0`），
+  右侧三行：题号 + 「收录日期 / 上次做对 / 出过 N 次」（`font.size.sm` / `semibold`，次要信息套 `styles.muted`）→
+  题干（截 160 字，行高 1.6）→ 正确答案 + 行内「删除」（`styles.ghost` 压到 `minHeight: 32`）；
+  条目之间 12px 上下内边距 + 1px `color.border` 细线。
+- **操作行**：`styles.actionRow` 里放主按钮「生成卷子（已选 N 道）」（`styles.button`；未选中或生成中
+  `opacity 0.5` + `disabled`，文案换「生成中…」）与「全选 / 取消全选」（`styles.ghost`）。
+- **学科切换**：两个并排的 `styles.ghost` 链接（`/bank?subject=math|english`），当前学科描边与文字转
+  `color.primary`；切学科只改 URL，页面内 state 同步，不跳回首页。
+- **已删除区**：默认折叠，`styles.h2` 「已删除（N 道）」里挂 `minHeight: 32` 的「展开 / 收起」按钮；
+  展开后每条一句题干 + 「复原」小按钮，复用软删接口。
+- **规则**：选中以 checkbox 为第一信号；空状态一句话指回批次页的「加入错题库」；
+  列表加载失败清空并写 `styles.noticeBlock`，不残留上一个学科的条目。
+
+### 7.14 批改回写区 `styles.card`
+
+- **场景**：组卷批次重新批改后，`batch.passedBankIds` 非空才渲染，位置在批次页状态行下方、主操作之前
+  （`app/batches/[id]/bank-passed-section.tsx`）；0 错题批次也照样显示。
+- **视觉**：整块 `styles.card`；首行 `semibold`「这次做对了 N 道，已回写题库（记「上次做对」）」，
+  下一行 `styles.muted` 说明「做对的题可以顺手移出题库」；每条一行可点 `label` + 18×18 checkbox，
+  **默认全部勾选**。
+- **交互**：按钮 `styles.ghost`「从题库移除（已选 N 道）」，没勾选或移出中禁用（`opacity 0.5`）；
+  移出中文案换「移出中…」，结果用 `styles.noticeBlock` 写明「题库页「已删除」里可复原」。移出是软删。
+
 ## 8. 交互规则
 
 - **点击区 ≥44×44px**：按钮、输入框、返回链接都算；`styles.button/ghost/danger/input` 已内置 `minHeight: 44`。
@@ -290,7 +316,10 @@
   引导语（「没看懂的地方，可以继续问老师」）单独一行，placeholder 控制在约 10 个汉字以内——360px 窄屏也不截断。
 - **列表卡片分层**：一行只放一个层级——批次号（16 / 600）→ 页数与错题数（13 次要色）→ 时间（12 辅助色）；
   页数、错题数、时间不要挤在同一行里互相稀释。
-- **打印版单独一套**：A4、宋体 11pt、无交互，`@media print` 里隐藏工具栏（现有打印页的做法保留）。
+- **打印版单独一套**：A4、宋体、无交互。讲解打印页（`batches/[id]/answers/print`）用 `@page { size: A4; margin: 0 }`
+  + 屏幕 `body` 内边距 24/28、`@media print` 换成 14mm 版心；右上角悬浮「打印（A4）」按钮（`color.info` 底、
+  `shadow.md`、`radius.pill`），`@media print` 隐藏；带 `?print=1` 进页面会在 `load` 后自动调 `window.print()`，
+  同时把悬浮按钮藏掉。颜色全部走 `tokens`，字号 / 边距用 `pt` 与 mm 属纸张排版数值。
 
 ## 10. 落地规则（最重要）
 
@@ -362,9 +391,11 @@ const rootVars = `
 # 界面代码里不该再有裸色值（预期输出为空；token 定义在 lib/ui.ts，不在 app/ 下）
 rg -n '#[0-9a-fA-F]{3,8}\b|rgba?\(' packages/web/app --glob '*.{ts,tsx}'
 
-# 三个改造页里不该有数字字号 / 行高 / 字重 / 圆角 / 间距字面量（预期输出为空）
+# 三个改造页 + 错题库页的字号 / 行高 / 字重 / 圆角 / 间距字面量
+# 目前不空：只剩勾选框尺寸与行内 gap / marginTop 的布局微调（见 §11「仍待后续」）
 rg -n 'fontSize:\s*[0-9]|lineHeight:\s*[0-9]|fontWeight:\s*[0-9]|borderRadius:\s*[0-9]|(padding|margin|gap)[A-Za-z]*:\s*"?[0-9]' \
-  packages/web/app/home-screen.tsx 'packages/web/app/batches/[id]/page.tsx' 'packages/web/app/batches/[id]/answers/page.tsx'
+  packages/web/app/home-screen.tsx 'packages/web/app/batches/[id]/page.tsx' 'packages/web/app/batches/[id]/answers/page.tsx' \
+  'packages/web/app/batches/[id]/bank-passed-section.tsx' packages/web/app/bank/bank-screen.tsx
 
 # 门禁
 pnpm typecheck && pnpm test && pnpm build
@@ -384,6 +415,8 @@ pnpm typecheck && pnpm test && pnpm build
 - 批次/答案页的学科标识来自批次自身的 `subject` 字段，不靠 URL 猜；
   英语批次不渲染「看动画」入口；返回列表时带上对应 `?subject=`
 - 历史链接 `/batches/[id]` 保持可用，页面照常按批次学科渲染
+- 错题库页 `/bank` 沿用同一口径：`?subject=` 缺省数学，数学不带参数也能进；
+  学科用两个并排的 ghost 链接切换（不用 tab），切换后 URL 与列表一起更新
 
 ## 11. 当前落地状态
 
@@ -451,5 +484,22 @@ pnpm typecheck && pnpm test && pnpm build
   `worksheet.html`，改成按当前代码重渲染，排版规则一改老批次下载也拿到新样式；英语卷在复刻卷里挂
   `body.en`——Georgia 衬线栈、左对齐、阅读材料浅底独立块、按题型给答题行（选择 0 / 填空 1 / 改写 2 / 阅读简答 3）。
   批次页的「下载 HTML」入口与按钮样式不变，变的只是拿到的卷面。
+- **错题库页 `/bank`**（2026-12-08）：`app/bank/page.tsx` 只读 `?subject=` 转成 `initialSubject`，
+  界面在 `bank-screen.tsx`；学科切换用 ghost 链接、列表整行可点勾选、主按钮组卷后直接跳 `/batches/[id]`。
+  规格见 §7.13。首页品牌行右侧挂 32 高的小号 ghost「错题库」，链接带当前学科。
+- **批次页接入错题库**（2026-12-08）：主操作下加一行——「加入错题库」（`styles.ghost`，整批入库，
+  结果写「新增 / 已在题库 / 恢复 / 题库共 N 道」）与「打开错题库」；错题清单标题下加「加入选中的 N 道」
+  与「全选」，每条题号前挂 18×18 原生 checkbox（逐题入库）。组卷批次（`batch.kind === "bank-paper"`）
+  隐藏「加入错题库」，改为整行 ghost「批改做完的卷子（上传照片自动回写题库）」，跳
+  `/?subject=…&fromPaper=<批次 id>`；首页在该查询串下多一行 `styles.noticeBlock` 说明回写。
+- **做对回写区**（2026-12-08）：组卷批次重新批改后按 `batch.passedBankIds` 渲染（规格见 §7.14），
+  做对的题默认勾选，可一键软删移出题库；`06cf114` 前修过「0 错题批次不显示回写区」的问题。
+- **讲解 A4 打印页**（2026-12-08）：答案页主按钮改文案「打印讲解（A4）」，链接带 `?print=1`；
+  打印页 `answers/print` 服务端渲染、无交互，右上角悬浮「打印（A4）」按钮，自动打印时先藏按钮再等
+  `load` 调 `window.print()`；版面口径见 §9。
 - **仍待后续**（已知未落地，别当成已做）：
   - `AnimPlayer` 进度点之间的 `gap: 6` 与舞台 `minHeight` 仍是像素（属布局尺寸，暂不强制）。
+  - 错题库页与回写区仍有少量布局字面量：勾选框 18×18、行内 `gap: 6` / `marginTop: 2–4`、
+    题干 `lineHeight: 1.6`，以及首页「错题库」入口的小号按钮 `fontSize: "14px"`；
+    这些应逐步收进 `styles`，页面层不再写死。
+

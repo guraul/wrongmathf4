@@ -1,28 +1,31 @@
 # DATA.md — 数据与文件
 
-> 最后更新: 2026-12-07 | commit: `af3bcbd`
-> 覆盖路径: `packages/core/src/schema.ts`, `packages/core/src/ingest/pixels.ts`, `packages/web/lib/store.ts`, `packages/web/lib/include.ts`
+> 最后更新: 2026-12-11 | commit: `06cf114`
+> 覆盖路径: `packages/core/src/schema.ts`, `packages/web/lib/store.ts`, `packages/web/lib/bank.ts`, `packages/web/lib/bank-paper.ts`, `packages/web/lib/bank-writeback.ts`, `packages/web/lib/include.ts`, `packages/web/app/api/bank/papers/route.ts`
 
 ## 数据模型
 
 ## 错题库（`<dataDir>/bank/bank.json`）
 
 ```json
-{ "items": [{ "id", "subject", "stem", "answer", "figures", "originalNo",
-  "source": { "batchId" }, "dedupeKey", "status": "active|removed",
+{ "items": [{ "id", "subject", "stem", "answer": "string|null", "figures", "originalNo",
+  "source": { "batchId", "pageIndex"? }, "dedupeKey", "status": "active|removed",
   "createdAt", "passedAt?", "removedAt?", "askedCount" }] }
 ```
 
 - 一条 = 一道错题的**副本**：删除/标 removed 只影响题库，不动原批次
-- 去重口径：学科 + 归一化题干 + 归一化答案（`dedupeKeyOf`）；同键已 active 跳过，已 removed 则恢复
+- 去重键 `dedupeKey`：`subject|归一化题干|归一化答案`（`dedupeKeyOf`）；归一化 = 小写、去空白与标点（保留小数点，去掉句末点）
+- 入库（`addToBank`）：同键已 active 跳过，同键已 removed 则恢复成 active（清 `removedAt`）
 - `passedAt` 记录最近一次做对；`askedCount` 记录被组卷抽中次数
 - 实现：`packages/web/lib/bank.ts`；接口 `/api/bank`
-- 组卷：`POST /api/bank/papers { subject, ids }` → 生成 `kind: "bank-paper"` 批次
-  （`wrong` 由题库条目还原，`explanations`/`animations` 补 null，题库侧 `askedCount +1`）
+- 组卷：`POST /api/bank/papers { subject, ids }` → `buildBankPaper` 生成 `kind: "bank-paper"` 批次
+  （`mode: "graded"`、`status: "done"`、`pages: []`；`wrong` 由题库条目还原，`explanations`/`animations` 补 null）
+  → `saveBatch` 落盘 `batches/<id>/batch.json`、`writeWorksheet` 出 `worksheet.html`，题库侧 `askedCount +1`
+  一次最多 60 道，且只接受该学科下 `active` 的条目
 - 批改回写：组卷批次页「批改做完的卷子」→ 上传时带 `fromPaper`；worker 处理完按
   **词元重叠度**把本次判定对回 `evidence.bankItemId`（卷面空白横线已写答案、重转写标点有差异，
-  全等匹配对不上），相似度 ≥0.6 且唯一最高才算命中，否则进 missing；做对的记 `passedAt`，
-  结果存 `passedBankIds`，批次页可勾选移出题库（软删，可复原）
+  全等匹配对不上）：题干的英文词（≥2 字母）+ 中文字，组卷题干命中比例 ≥0.6 且领先第二名 ≥0.15
+  才算命中，否则进 missing；做对的记 `passedAt`，结果存 `passedBankIds`，批次页可勾选移出题库（软删，可复原）
 
 
 五类对象，定义在 `packages/core/src/schema.ts`，用 zod 校验：
@@ -43,6 +46,9 @@
   不在 `Batch` 契约里；老批次缺省 `graded`，无数据迁移。决定这一批怎么批改，见 ARCHITECTURE「未批改卷模式」。
 - `subject`（`SubjectId`：`math` / `english`）同样只在 Web 侧批次记录上，不在 `Batch` 契约里；
   老批次缺省 `math`。上传时由 `POST /api/batches` 写入，worker 据此取学科配置（见 ARCHITECTURE「学科是配置」）。
+- `kind`（`"upload"` 缺省 / `"bank-paper"`，见 `buildBankPaper`）、`fromPaper`（本批次批改自哪个组卷批次 id）、
+  `passedBankIds`（回写判定做对、可在批次页移出题库的条目 id）也只在 Web 侧批次记录的
+  `BatchRecord`（`packages/web/lib/store.ts`）里：`fromPaper` 由上传入口写入，`passedBankIds` 由 worker 回写后写回。
 - `excluded`（`BatchRecord.excluded?: Question[]`）：**疑似错题候选**——老师有标记（✗ / 圈注）但系统复核
   没判错、所以没进复刻卷的题，连同 `evidence.reason` 原样留着，批次页勾选确认后由
   `packages/web/lib/include.ts` 的 `applyIncluded` 移进 `wrong`（同时给 `explanations` / `animations`
@@ -76,10 +82,13 @@ SQLite，单文件 `data/wrongmath.db`：
 存储是 JSON 文件，没有数据库（上一节的 SQLite 仍是目标，未引入）。一个批次一个自包含目录：
 
 ```
-data/batches/<id>/
-├── batch.json         # 批次记录：subject / mode / pages / wrong / excluded / explanations / animations / log
-├── images/            # 原始上传件（每页一张）
-└── worksheet.html     # 复刻卷产物
+data/
+├── bank/
+│   └── bank.json      # 错题库：{ items: BankItem[] }，按学科 + 题干 + 答案去重
+└── batches/<id>/
+    ├── batch.json     # 批次记录：subject / mode / kind / fromPaper / passedBankIds / pages / wrong / excluded / explanations / animations / log
+    ├── images/        # 原始上传件（每页一张）
+    └── worksheet.html # 复刻卷产物（组卷批次也落这份，便于直接打印）
 ```
 
 ## 保留策略
