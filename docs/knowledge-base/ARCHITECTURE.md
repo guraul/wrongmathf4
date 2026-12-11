@@ -1,6 +1,6 @@
 # ARCHITECTURE.md — 管线与判定
 
-> 最后更新: 2026-12-11 | commit: `06cf114`
+> 最后更新: 2026-12-11 | commit: `061e8b8`
 > 覆盖路径: `packages/core/src/schema.ts`, `packages/core/src/ingest/**`, `packages/core/src/judge/**`, `packages/core/src/pipeline/**`, `packages/core/src/render/**`, `packages/core/src/vlm/**`, `packages/core/src/subject/**`, `packages/core/src/explain/**`, `packages/web/lib/worker.ts`, `packages/web/lib/bank-*.ts`
 
 ## 五段管线
@@ -166,6 +166,10 @@
 
 网络层对**连接类错误**（ECONNRESET / 超时等）与 HTTP 429 / 5xx 重试 3 次（间隔 2s / 4s），
 4xx（鉴权、参数错）不重试——重试也不会变好；`AbortError`（超时主动中止）也不重试。
+
+限流器（`util/limit.ts`）在任务以 429 / rate limit 类错误失败后，把**新启动**的调用并发临时降到 1；
+冷却窗口（默认 10s）结束或窗口内连续成功 3 次后恢复默认并发。已在跑的调用不中断，
+`VlmClient` 的重试次数与退避不变；转写投票、裁图复核、讲解三个接入点共用这套逻辑。
 
 另有两个单题级复核出口（也是网络调用，失败按「保持原判 / 丢弃」兜底，不拖垮整页）：
 `verifyCrop(裁图, 题干)` 复核裁出来的图是不是本题的图；`judgeAnswer(题干, 学生答案)` 只在未批改卷的仲裁用（见下文）。
