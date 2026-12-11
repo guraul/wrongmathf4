@@ -23,9 +23,10 @@
   → `saveBatch` 落盘 `batches/<id>/batch.json`、`writeWorksheet` 出 `worksheet.html`，题库侧 `askedCount +1`
   一次最多 60 道，且只接受该学科下 `active` 的条目
 - 批改回写：组卷批次页「批改做完的卷子」→ 上传时带 `fromPaper`；worker 处理完按
-  **词元重叠度**把本次判定对回 `evidence.bankItemId`（卷面空白横线已写答案、重转写标点有差异，
-  全等匹配对不上）：题干的英文词（≥2 字母）+ 中文字，组卷题干命中比例 ≥0.6 且领先第二名 ≥0.15
-  才算命中，否则进 missing；做对的记 `passedAt`，结果存 `passedBankIds`，批次页可勾选移出题库（软删，可复原）
+  **题干词元重叠度 + 组卷顺序**做全局一对一分配，把本次判定对回 `evidence.bankItemId`
+  （卷面空白横线已写答案、重转写标点有差异，全等匹配对不上）：题干的英文词（≥2 字母）+ 中文字，
+  低于 0.6 不建边；分配后若仍有空闲候选差距 <0.15（歧义）或题干完全重复，记 `missing`。
+  做对的记 `passedAt`，结果存 `passedBankIds`，批次页可勾选移出题库（软删，可复原）
 
 
 五类对象，定义在 `packages/core/src/schema.ts`，用 zod 校验：

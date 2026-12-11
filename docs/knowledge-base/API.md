@@ -74,8 +74,9 @@ Next.js App Router 的 API 路由共 12 个文件（`packages/web/app/api/` 下�
   `/download` 与 `/pdf`（错题非空即可下载 PDF 打印）。
 - **题库回写 passed**：组卷批次页「去做这张卷」跳到 `/?fromPaper=<batchId>`，上传表单带 `fromPaper`；
   管线跑完（`packages/web/lib/worker.ts`）若来源批次 `kind=bank-paper`，用 `matchPassedBankItems`
-  （`packages/web/lib/bank-writeback.ts`）按题干词元重叠度把本次判定对回题库条目（相似度 ≥0.6 且不被次优
-  歧义压过，宁可漏记不误记），做对的记 `passedAt` 并写入 `batch.passedBankIds`；批次页据此展示「这次做对了
+  （`packages/web/lib/bank-writeback.ts`）按题干词元重叠度 + 组卷顺序做全局一对一分配，把本次判定对回
+  题库条目（相似度低于 0.6 不建边；分配后仍有空闲候选差距 <0.15 或题干完全重复则记 missing，
+  宁可漏记不误记），做对的记 `passedAt` 并写入 `batch.passedBankIds`；批次页据此展示「这次做对了
   N 道」，可一键 `PATCH /api/bank/:id { action: "remove" }` 移出题库。匹配失败/歧义只记 `missing`，不回写。
 - **下载是实时渲染**（2026-12-07 起）：`download` 先 `getBatch()`，批次有错题就用当前代码
   `renderBatch(batch.wrong, { subject })` 现拼 HTML——排版规则（尤其英语卷）随版本变，老批次存盘的

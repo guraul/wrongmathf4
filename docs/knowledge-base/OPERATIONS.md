@@ -126,8 +126,9 @@ pending 也不在 processing」的批次当卡住——`processing` 集合就是
 题库条目的 `askedCount` 每次组卷 +1。
 
 **批改回写**：组卷批次页「批改做完的卷子」跳到 `/?subject=<学科>&fromPaper=<组卷批次id>`，
-上传时表单带 `fromPaper`，批次记录写入 `fromPaper`。worker 在批次收尾后按**词元重叠度**匹配
-（英文单词 + 汉字，相似度 ≥0.6、且比第二名高 ≥0.15 才算唯一命中，`packages/web/lib/bank-writeback.ts`）：
+上传时表单带 `fromPaper`，批次记录写入 `fromPaper`。worker 在批次收尾后按**题干词元重叠度 + 组卷顺序**
+做全局一对一分配（英文单词 + 汉字，相似度低于 0.6 不建边；分配后仍有空闲候选差距 <0.15 或题干完全重复
+则记 `missing`，`packages/web/lib/bank-writeback.ts`）：
 做对的题在题库里记 `passedAt`，并把 id 写进批次的 `passedBankIds`。
 进度日志「回写题库：N 道做对，M 道仍错（，K 道没找到对应题）」是正常结果；
 「回写题库失败：…」只记日志，不改批次状态。匹配宁漏勿错：填空横线做过之后已被答案填上，
