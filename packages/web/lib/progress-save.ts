@@ -23,9 +23,16 @@ export interface ProgressSaverOptions {
   save: () => Promise<void>;
   /** 节流窗口，默认 5000ms；测试可调小 */
   intervalMs?: number;
-  /** 注入时钟，测试用 */
+  /** 注入时钟，测试用；默认 Date.now */
   now?: () => number;
+  /** 注入定时器，测试用；默认全局 setTimeout */
+  setTimeout?: (callback: () => void, ms: number) => TimerHandle;
+  /** 注入定时器，测试用；默认全局 clearTimeout */
+  clearTimeout?: (handle: TimerHandle) => void;
 }
+
+/** 定时器句柄类型跟随运行环境（Node 为 Timeout，浏览器为 number） */
+export type TimerHandle = ReturnType<typeof setTimeout>;
 
 export interface SaveNowOptions {
   /**
@@ -49,9 +56,13 @@ export interface ProgressSaver {
 export function createProgressSaver(options: ProgressSaverOptions): ProgressSaver {
   const intervalMs = Math.max(0, options.intervalMs ?? DEFAULT_PROGRESS_SAVE_INTERVAL_MS);
   const now = options.now ?? Date.now;
+  // 通过调用包裹而不是直接引用全局函数，避免注入点与宿主环境的 this 绑定差异；
+  // 默认仍调用全局 setTimeout/clearTimeout，生产行为不变。
+  const scheduleTimeout = options.setTimeout ?? ((callback, ms) => setTimeout(callback, ms));
+  const cancelTimeout = options.clearTimeout ?? ((handle) => clearTimeout(handle));
 
   let disposed = false;
-  let timer: ReturnType<typeof setTimeout> | null = null;
+  let timer: TimerHandle | null = null;
   let lastSaveAt = now();
   let saveCount = 0;
 
@@ -81,14 +92,14 @@ export function createProgressSaver(options: ProgressSaverOptions): ProgressSave
 
   function clearTimer(): void {
     if (timer !== null) {
-      clearTimeout(timer);
+      cancelTimeout(timer);
       timer = null;
     }
   }
 
   function schedule(): void {
     const wait = Math.max(0, intervalMs - (now() - lastSaveAt));
-    timer = setTimeout(() => {
+    timer = scheduleTimeout(() => {
       timer = null;
       // dispose 可能刚好发生在定时器回调之前；这里再挡一次，杜绝迟到写入
       if (disposed) return;
