@@ -1,9 +1,13 @@
 import { describe, expect, it } from "vitest";
 
 import { buildChatMessages, buildExplainMessages } from "../src/explain/prompt.js";
-import { generateExplanation } from "../src/explain/generate.js";
+import { generateExplanation, generateExplanations } from "../src/explain/generate.js";
 import { Question } from "../src/schema.js";
 import type { VlmClient } from "../src/vlm/client.js";
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
 
 function sample(): Question {
   return Question.parse({
@@ -62,6 +66,61 @@ describe("讲解生成", () => {
     const explanation = await generateExplanation(client, sample());
     expect(calls).toBe(2);
     expect(explanation.analysis).toBe("面积法");
+  });
+});
+
+describe("批量讲解", () => {
+  function numbered(index: number): Question {
+    return Question.parse({ ...sample(), id: `q${index}`, originalNo: `(${index})`, sequence: index, stem: `第${index}题的题干` });
+  }
+  function reply(messages: Array<{ role: string; content: unknown }>): string {
+    const user = messages.find((message) => message.role === "user");
+    const text = typeof user?.content === "string" ? user.content : "";
+    const no = /题目编号：(.+)/.exec(text)?.[1] ?? "";
+    return JSON.stringify({ steps: ["一步"], analysis: `分析${no}`, lostPoints: "失分", teaching: "讲法" });
+  }
+
+  it("限流并行，最大并发不超过 2，结果保持输入顺序", async () => {
+    let active = 0, max = 0;
+    const started: number[] = [];
+    const client = {
+      chat: async (messages: Array<{ role: string; content: unknown }>) => {
+        active += 1;
+        max = Math.max(max, active);
+        await delay(10);
+        active -= 1;
+        return reply(messages);
+      },
+    } as unknown as VlmClient;
+    const questions = Array.from({ length: 5 }, (_, index) => numbered(index + 1));
+    const out = await generateExplanations(client, questions, undefined, { onStart: (total) => started.push(total) });
+
+    // 并发上限、开始回调、以及与输入一一对应的结果顺序
+    expect([max, started, out.map((explanation) => explanation?.analysis)]).toEqual([
+      2,
+      [5],
+      questions.map((question) => `分析${question.originalNo}`),
+    ]);
+  });
+
+  it("单题失败记 null，其它题照常返回，位置不串", async () => {
+    const failures: number[] = [];
+    const client = {
+      chat: async (messages: Array<{ role: string; content: unknown }>) => {
+        await delay(5);
+        if (reply(messages).includes("分析(2)")) throw new Error("HTTP 429");
+        return reply(messages);
+      },
+    } as unknown as VlmClient;
+    const questions = Array.from({ length: 3 }, (_, index) => numbered(index + 1));
+    const out = await generateExplanations(client, questions, undefined, {
+      onError: (_question, index) => failures.push(index),
+    });
+    expect(out).toHaveLength(3);
+    expect(out[1]).toBeNull();
+    expect(failures).toEqual([1]);
+    expect(out[0]?.analysis).toBe("分析(1)");
+    expect(out[2]?.analysis).toBe("分析(3)");
   });
 });
 

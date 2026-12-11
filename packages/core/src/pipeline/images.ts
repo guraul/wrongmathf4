@@ -1,4 +1,5 @@
 import type { Figure, ImageFigure, Question } from "../schema.js";
+import { createLimiter, DEFAULT_CONCURRENCY } from "../util/limit.js";
 
 /** 裁一张图的回调：返回 data URL，裁不出来返回 null */
 export type CropFn = (box: ImageFigure["box"]) => Promise<{ dataUrl: string; width: number; height: number; padding: number } | null>;
@@ -10,6 +11,8 @@ export interface AttachOptions {
   onProgress?: (message: string) => void;
   /** 复核出错时是否保留裁图（默认 true：网络抖动不该让图文一起丢） */
   keepOnVerifyError?: boolean;
+  /** 同时最多跑几个复核调用，默认 2 */
+  concurrency?: number;
 }
 
 /**
@@ -27,6 +30,8 @@ export async function attachImageFigures(
   verify: VerifyFn,
   opts: AttachOptions = {},
 ): Promise<Question[]> {
+  const verifyLimit = createLimiter(opts.concurrency ?? DEFAULT_CONCURRENCY);
+
   return Promise.all(
     questions.map(async (question) => {
       if (!question.figures.some((figure) => figure.type === "image")) return question;
@@ -40,7 +45,8 @@ export async function attachImageFigures(
 
           let matched: boolean;
           try {
-            matched = await verify(cut.dataUrl, question.stem);
+            // 复核是模型调用：整页多处裁图时限制同时进行的数量，避免瞬时限流
+            matched = await verifyLimit(() => verify(cut.dataUrl, question.stem));
           } catch (error) {
             const keep = opts.keepOnVerifyError ?? true;
             opts.onProgress?.(
