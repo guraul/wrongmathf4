@@ -4,8 +4,10 @@ import Link from "next/link";
 
 import { BankPassedSection } from "./bank-passed-section";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 
+import { isActiveStatus } from "../../../lib/polling";
+import { usePolling } from "../../../lib/use-polling";
 import { statusBadge, statusColor, statusLabel, styles, tokens } from "../../../lib/ui";
 
 interface Question {
@@ -55,15 +57,22 @@ export default function BatchPage({ params }: { params: { id: string } }) {
   /** 逐题勾选加入错题库 */
   const [bankPicked, setBankPicked] = useState<number[]>([]);
 
-  const refresh = useCallback(async () => {
+  const load = useCallback(async (isCurrent: () => boolean) => {
     const res = await fetch(`/api/batches/${params.id}`, { cache: "no-store" });
     if (res.status === 404) {
-      setMissing(true);
+      if (isCurrent()) setMissing(true);
       return;
     }
-    const data = (await res.json()) as { batch: Batch };
-    setBatch(data.batch);
+    // 非 ok（500 等）不能把 batch 写成 undefined，保持上一次成功状态
+    if (!res.ok) return;
+    const data = (await res.json()) as { batch?: Batch };
+    if (!isCurrent()) return;
+    if (data.batch !== undefined) setBatch(data.batch);
   }, [params.id]);
+
+  /** 只有批次还在排队/处理中才轮询；完成/失败后自动停 */
+  const active = batch !== null && isActiveStatus(batch.status);
+  const refresh = usePolling(load, { active, identity: params.id });
 
   /** 把勾选的疑似错题加入复刻卷，成功后刷新批次 */
   const includePicked = useCallback(async () => {
@@ -78,6 +87,8 @@ export default function BatchPage({ params }: { params: { id: string } }) {
       });
       const data = (await res.json().catch(() => ({}))) as { batch?: Batch; error?: string };
       if (!res.ok) throw new Error(data.error ?? `加入失败（HTTP ${res.status}）`);
+      // 先作废可能还在飞的旧轮询，避免它晚到覆盖刚并入后的状态
+      void refresh();
       if (data.batch !== undefined) setBatch(data.batch);
       setPicked([]);
       setIncludeNotice(`已加入 ${picked.length} 道，复刻卷和 PDF 已更新。`);
@@ -86,7 +97,7 @@ export default function BatchPage({ params }: { params: { id: string } }) {
     } finally {
       setIncluding(false);
     }
-  }, [params.id, picked]);
+  }, [params.id, picked, refresh]);
 
   /** 把整批错题加入错题库（重复的靠去重键跳过） */
   const addToBank = useCallback(async () => {
@@ -170,14 +181,6 @@ export default function BatchPage({ params }: { params: { id: string } }) {
       setDeleting(false);
     }
   }, [params.id, router, batch?.subject]);
-
-  useEffect(() => {
-    void refresh();
-    const timer = setInterval(() => {
-      void refresh();
-    }, 3000);
-    return () => clearInterval(timer);
-  }, [refresh]);
 
   if (missing) {
     return (

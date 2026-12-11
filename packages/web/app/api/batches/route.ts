@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 
 import { isSubjectId } from "@wrongmath/core";
 
-import { createBatch, listBatches, type BatchMode } from "../../../lib/store";
+import { createBatch, listBatchSummaries, type BatchMode } from "../../../lib/store";
 import { ensureRecovered, enqueue } from "../../../lib/worker";
 
 export const runtime = "nodejs";
@@ -10,7 +10,8 @@ export const dynamic = "force-dynamic";
 
 export async function GET(request: Request) {
   await ensureRecovered();
-  const batches = await listBatches();
+  // 列表只回摘要：首页不渲染 wrong/explanations/log，完整数据由详情接口给
+  const batches = await listBatchSummaries();
   // 学科入口各看各的：不传 subject 时保持旧行为（全部）
   const subject = new URL(request.url).searchParams.get("subject");
   if (subject !== null && !isSubjectId(subject)) {

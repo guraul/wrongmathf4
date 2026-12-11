@@ -4,6 +4,8 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { elapsedHint, useElapsed } from "../lib/use-elapsed";
 
+import { hasActiveStatus } from "../lib/polling";
+import { usePolling } from "../lib/use-polling";
 import { statusBadge, statusLabel, styles, tokens } from "../lib/ui";
 import { sameSubjectSearch, subjectSearchFor, SUBJECT_OPTIONS } from "../lib/subject";
 
@@ -18,7 +20,8 @@ interface BatchSummary {
   createdAt: string;
   status: string;
   pages: PageRecord[];
-  wrong: unknown[];
+  /** 列表接口只给数量，不再传整份 wrong 数组 */
+  wrongCount: number;
 }
 
 /** 手机上看得清又不占地方的时间：12/5 10:52 */
@@ -47,12 +50,18 @@ export default function HomeScreen({ initialSubject = "math", fromPaper }: HomeS
   const [messageTone, setMessageTone] = useState<"info" | "error">("info");
   const [fileCount, setFileCount] = useState(0);
 
-  const refresh = useCallback(async () => {
+  const load = useCallback(async (isCurrent: () => boolean) => {
     const res = await fetch(`/api/batches?subject=${subject}`, { cache: "no-store" });
     if (!res.ok) return;
-    const data = (await res.json()) as { batches: BatchSummary[] };
-    setBatches(data.batches);
+    const data = (await res.json()) as { batches?: BatchSummary[] };
+    // 慢响应可能对应切走的学科/更早的状态，过期就丢弃
+    if (!isCurrent()) return;
+    if (Array.isArray(data.batches)) setBatches(data.batches);
   }, [subject]);
+
+  /** 只有还有排队/处理中的批次才轮询；完成/失败后定时器自动停 */
+  const active = hasActiveStatus(batches);
+  const refresh = usePolling(load, { active, identity: subject });
 
   // 切换学科时把选择写进 URL：刷新、返回都还能落回同一个学科，且不触发整页跳转
   useEffect(() => {
@@ -62,15 +71,6 @@ export default function HomeScreen({ initialSubject = "math", fromPaper }: HomeS
     url.search = subjectSearchFor(subject);
     window.history.replaceState(null, "", url);
   }, [subject]);
-
-  useEffect(() => {
-    void refresh();
-    // 每 3 秒刷新一次：有批次在跑时状态跟得上，跑完也不会一直空转
-    const timer = setInterval(() => {
-      void refresh();
-    }, 3000);
-    return () => clearInterval(timer);
-  }, [refresh]);
 
   const [mode, setMode] = useState<"graded" | "ungraded">("graded");
   const [fileIssue, setFileIssue] = useState("");
@@ -270,7 +270,7 @@ export default function HomeScreen({ initialSubject = "math", fromPaper }: HomeS
             <div>
               <div style={styles.cardTitle}>{batch.id}</div>
               <div style={styles.cardMeta}>
-                {batch.pages.length} 页 · {batch.wrong.length} 道错题
+                {batch.pages.length} 页 · {batch.wrongCount} 道错题
               </div>
               <div style={styles.cardTime}>{shortTime(batch.createdAt)}</div>
             </div>

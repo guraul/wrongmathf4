@@ -19,14 +19,21 @@ export function BankPassedSection({ ids }: { ids: string[] }) {
   const [picked, setPicked] = useState<string[]>(ids);
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
+  /**
+   * 父组件每次轮询都会拿到新的 ids 数组；直接把它放进 effect 依赖会导致
+   * 每次轮询都把整个题库重新拉一遍。这里按内容拼 key，内容没变就不重拉。
+   */
+  const idsKey = ids.join("\u0000");
 
   useEffect(() => {
+    const wanted = new Set(idsKey === "" ? [] : idsKey.split("\u0000"));
+    setPicked(idsKey === "" ? [] : Array.from(wanted));
     let cancelled = false;
     void (async () => {
       try {
         const res = await fetch("/api/bank?include=all", { cache: "no-store" });
         const data = (await res.json()) as { items?: BankItem[] };
-        if (!cancelled) setItems((data.items ?? []).filter((item) => ids.includes(item.id)));
+        if (!cancelled) setItems((data.items ?? []).filter((item) => wanted.has(item.id)));
       } catch {
         // 列表拿不到不影响主流程，静默
       }
@@ -34,7 +41,7 @@ export function BankPassedSection({ ids }: { ids: string[] }) {
     return () => {
       cancelled = true;
     };
-  }, [ids]);
+  }, [idsKey]);
 
   async function removePicked() {
     if (picked.length === 0) return;

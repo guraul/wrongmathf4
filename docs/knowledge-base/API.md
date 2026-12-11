@@ -13,7 +13,7 @@ Next.js App Router 的 API 路由共 12 个文件（`packages/web/app/api/` 下�
 | 方法 | 路径 | 入参 | 出参 |
 |---|---|---|---|
 | POST | `/api/batches` | multipart：`images`（可多个，仅图片，≤5 张）+ 可选 `mode`（`graded` 默认 / `ungraded`）+ 可选 `subject`（`math` 默认 / `english`）+ 可选 `fromPaper`（来源组卷批次 id，`[\w-]{1,64}`，见「题库回写」） | `{ id }`（201） |
-| GET | `/api/batches` | 可选 `?subject=math\|english`：只列该学科的批次（老批次没有 `subject` 字段按 math 算）；未知学科 → 400 | `{ batches: Batch[] }`，按时间倒序 |
+| GET | `/api/batches` | 可选 `?subject=math\|english`：只列该学科的批次（老批次没有 `subject` 字段按 math 算）；未知学科 → 400 | `{ batches: BatchSummary[] }`，按时间倒序；摘要见下 |
 | GET | `/api/batches/:id` | — | `{ batch: Batch }`（含 `kind` / `fromPaper` / `passedBankIds`） |
 | DELETE | `/api/batches/:id` | — | `{ ok: true }`；批次在 `queued` / `processing` → **409** |
 | GET | `/api/batches/:id/download` | 可选 `?inline=1`（`Content-Disposition: inline`，浏览器直接渲染）、`?embed=1`（去掉打印按钮与脚本，给 iframe 预览用） | 复刻卷 HTML，**按当前代码实时渲染**；缺省 `attachment` 下载 |
@@ -32,6 +32,12 @@ Next.js App Router 的 API 路由共 12 个文件（`packages/web/app/api/` 下�
 `GET /api/batches`、`GET /api/batches/:id`、`/api/bank` 与 `/api/bank/*` 先跑 `ensureRecovered()`
 （`packages/web/lib/worker.ts`）：服务重启后首个请求会把被中断的批次重新排队。
 
+**列表摘要**（2026-12-11 起）：`GET /api/batches` 只返回首页需要的 `BatchSummary`：
+`id / createdAt / status / subject / mode / kind / fromPaper / pages[] / wrongCount`，
+其中 `pages[]` 仅含 `name / status / wrong / questions / error`。不返回 `wrong`、`explanations`、
+`animations`、`excluded`、`log`、`passedBankIds`（英语卷完整列表实测约 75KB，摘要约 1KB）。
+需要完整题目/讲解/日志时走 `GET /api/batches/:id`，详情接口不变。
+
 ## 错误约定
 
 - 一律 `{ error: string }`，HTTP 状态码与文案对应：非法 id / 非法入参 → 400；批次或资源不存在 → 404；
@@ -47,6 +53,9 @@ Next.js App Router 的 API 路由共 12 个文件（`packages/web/app/api/` 下�
 - `subject` 同理：首页「学科」选择块（`home-screen.tsx`）随表单提交；服务端 `isSubjectId` 校验，
   未知值 400，缺省 `math`。学科决定提示词与判分规则，见 ARCHITECTURE「学科是配置」。
 - 上传同步返回 `{ id }`，管线在后台串行跑；进度靠轮询 `GET /api/batches/:id` 的 `status` 与 `pages[].status`。
+  首页/批次页只在存在 `queued` / `processing` 时轮询（`packages/web/lib/polling.ts` 的
+  `isActiveStatus` / `hasActiveStatus`），完成/失败即停；上传成功、手动动作、页面重新可见会补一次。
+  同一时刻只保留一个在飞请求，慢的旧响应按 token 丢弃，不能覆盖新状态。
 - **疑似错题候选清单**（`POST .../include`）：老师有标记但系统复核没判错的题进 `batch.excluded`，
   批次页勾选确认后并入 `wrong`（纯函数 `packages/web/lib/include.ts` 的 `applyIncluded` 负责校验下标、
   给 `explanations` / `animations` 补 `null` 占位，路由再重出 `worksheet.html`）。

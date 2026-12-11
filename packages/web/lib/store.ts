@@ -59,6 +59,57 @@ export interface BatchRecord {
   error?: string;
 }
 
+/**
+ * 首页列表用的批次摘要。
+ *
+ * 列表只渲染状态、页数和错题数，不需要 wrong / explanations / animations /
+ * excluded / log 这些大字段；英语卷实测完整列表约 75KB，摘要只有约 1KB。
+ * 详情页仍走 `getBatch()` 返回完整 BatchRecord。
+ */
+export interface BatchSummaryPage {
+  name: string;
+  status: Status;
+  wrong: number;
+  questions: number;
+  error?: string;
+}
+
+export interface BatchSummary {
+  id: string;
+  createdAt: string;
+  status: Status;
+  /** 学科：缺省 math（老批次没有这个字段） */
+  subject?: SubjectId;
+  /** 缺省 graded（老批次没有这个字段） */
+  mode?: BatchMode;
+  /** 批次来源：缺省上传；bank-paper = 从错题库组卷生成 */
+  kind?: "upload" | "bank-paper";
+  /** 这份卷子批改自哪个组卷批次（题库回写用） */
+  fromPaper?: string;
+  pages: BatchSummaryPage[];
+  wrongCount: number;
+}
+
+export function toBatchSummary(batch: BatchRecord): BatchSummary {
+  return {
+    id: batch.id,
+    createdAt: batch.createdAt,
+    status: batch.status,
+    subject: batch.subject,
+    mode: batch.mode,
+    kind: batch.kind,
+    fromPaper: batch.fromPaper,
+    pages: batch.pages.map((page) => ({
+      name: page.name,
+      status: page.status,
+      wrong: page.wrong,
+      questions: page.questions,
+      error: page.error,
+    })),
+    wrongCount: batch.wrong.length,
+  };
+}
+
 /** 仓库根：从 cwd 往上找 pnpm-workspace.yaml；找不到就用 cwd */
 export function repoRoot(start = process.cwd()): string {
   let dir = start;
@@ -226,6 +277,11 @@ export async function listBatches(root = dataDir()): Promise<BatchRecord[]> {
   return all
     .filter((b): b is BatchRecord => b !== null)
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+}
+
+/** 列表接口专用：只把首页需要的字段读出来，避免把整批题目/讲解/日志传给前端。 */
+export async function listBatchSummaries(root = dataDir()): Promise<BatchSummary[]> {
+  return (await listBatches(root)).map(toBatchSummary);
 }
 
 export async function writeWorksheet(id: string, html: string): Promise<string> {
