@@ -1,0 +1,175 @@
+import sharp from "sharp";
+
+/**
+ * 上传入口的三道闸：单文件字节数、整批字节数、像素数。
+ *
+ * 取值理由（2026-12 的手机/微信常见图）：
+ * - 20 MiB：48MP 手机 JPEG 通常 8–12 MiB，微信原图也多在 10 MiB 内；留约一倍余量，
+ *   正常拍照上传不会被误杀。
+ * - 50 MiB：5 张 10 MiB 左右的典型作业照片；再大一次解压/落盘对家用机器是明显负担。
+ * - 6000 万像素：主流手机最高 48–50MP（8160×6120 ≈ 4990 万），留出余量；
+ *   同时挡住小文件解压成巨图的 decompression bomb。
+ */
+export const UPLOAD_LIMITS = {
+  maxFiles: 5,
+  maxFileBytes: 20 * 1024 * 1024,
+  maxTotalBytes: 50 * 1024 * 1024,
+  maxPixels: 60_000_000,
+} as const;
+
+/**
+ * 只放行真正会进入管线的格式。
+ *
+ * 前端 `accept="image/*"` 会带出 GIF / TIFF / SVG 等，但管线和拍照场景都不需要；
+ * 统一在入队前挡住，避免后续 sharp / 模型拿到不认识的输入。
+ * HEIF 是否可用取决于 sharp 的 libvips 构建，运行时再用 `sharp.format` 确认。
+ */
+const ACCEPTED_FORMATS = ["jpeg", "png", "webp", "heif"] as const;
+type AcceptedFormat = (typeof ACCEPTED_FORMATS)[number];
+
+export interface UploadSizeInfo {
+  name: string;
+  size: number;
+}
+
+export interface UploadSource extends UploadSizeInfo {
+  /** File 的结构化子集：先看 size，确认没超限才调它读字节。 */
+  arrayBuffer(): Promise<ArrayBuffer>;
+}
+
+export interface DecodedUploadImage {
+  name: string;
+  buffer: Buffer;
+  width: number;
+  height: number;
+  format: string;
+}
+
+export type ImageInspection = { ok: true; image: DecodedUploadImage } | { ok: false; error: string };
+
+export type UploadReadResult = { ok: true; images: DecodedUploadImage[] } | { ok: false; error: string };
+
+type SharpMetadata = Awaited<ReturnType<ReturnType<typeof sharp>["metadata"]>>;
+
+function formatMiB(bytes: number): string {
+  const mib = bytes / (1024 * 1024);
+  return Number.isInteger(mib) ? `${mib} MiB` : `${mib.toFixed(1)} MiB`;
+}
+
+/**
+ * 仅用 FormData 里的 `file.size` 做预检，不读字节。
+ *
+ * 必须在 `arrayBuffer()` 之前调用：否则超限文件已经整份进了内存，再拒绝就失去意义。
+ */
+export function checkUploadSizes(files: readonly UploadSizeInfo[]): string | null {
+  const maxFile = formatMiB(UPLOAD_LIMITS.maxFileBytes);
+
+  for (const file of files) {
+    if (file.size <= 0) {
+      return `${file.name} 是空文件，请重新选择图片`;
+    }
+    if (file.size > UPLOAD_LIMITS.maxFileBytes) {
+      return `${file.name} 大小 ${formatMiB(file.size)}，超过单张 ${maxFile} 上限`;
+    }
+  }
+
+  const total = files.reduce((sum, file) => sum + file.size, 0);
+  if (total > UPLOAD_LIMITS.maxTotalBytes) {
+    return `图片总大小 ${formatMiB(total)}，超过 ${formatMiB(UPLOAD_LIMITS.maxTotalBytes)} 上限`;
+  }
+
+  return null;
+}
+
+export function checkPixelLimit(width: number, height: number): string | null {
+  if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1) {
+    return `图片尺寸不合法：${width}×${height}`;
+  }
+  const pixels = width * height;
+  if (pixels > UPLOAD_LIMITS.maxPixels) {
+    return `图片像素 ${width}×${height}（${pixels} 像素）超过 ${UPLOAD_LIMITS.maxPixels} 像素上限`;
+  }
+  return null;
+}
+
+function isAcceptedFormat(format: string): format is AcceptedFormat {
+  return (ACCEPTED_FORMATS as readonly string[]).includes(format);
+}
+
+function sharpCanReadBuffer(format: string): boolean {
+  const info = sharp.format[format as keyof typeof sharp.format];
+  return info?.input?.buffer === true;
+}
+
+/**
+ * 用 sharp 读真实元数据并解一次缩略图，不信任 `file.type`。
+ *
+ * `metadata()` 只看文件头，成本低，用来拿格式和尺寸；随后把图缩到 64px 真解码一次，
+ * 才能发现「文件头完好、像素数据损坏」的 JPEG——这类图如果放进队列，会在 worker 里才炸。
+ */
+export async function inspectImage(name: string, buffer: Buffer): Promise<ImageInspection> {
+  if (buffer.byteLength === 0) {
+    return { ok: false, error: `${name} 是空文件，请重新选择图片` };
+  }
+
+  let meta: SharpMetadata;
+  try {
+    // 先关掉 sharp 自带的像素限制，自己检查后再给明确的「像素超限」文案；
+    // 这里只解析文件头，不会因为一张巨图就分配全尺寸内存。
+    meta = await sharp(buffer, { failOn: "error", limitInputPixels: false }).metadata();
+  } catch {
+    return { ok: false, error: `无法解码 ${name}，图片可能已损坏或格式不受支持` };
+  }
+
+  if (meta.format === undefined || meta.width === undefined || meta.height === undefined) {
+    return { ok: false, error: `无法读取 ${name} 的图片信息，图片可能已损坏` };
+  }
+
+  if (!isAcceptedFormat(meta.format) || !sharpCanReadBuffer(meta.format)) {
+    return {
+      ok: false,
+      error: `不支持 ${name} 的格式（识别为 ${meta.format}），请上传 JPEG、PNG 或 WebP 图片`,
+    };
+  }
+
+  const pixelError = checkPixelLimit(meta.width, meta.height);
+  if (pixelError !== null) {
+    return { ok: false, error: `${name}：${pixelError}` };
+  }
+
+  try {
+    // 真解码一次，输出缩略图；failOn: "error" 让截断/损坏的像素数据直接失败，
+    // 但不对 warning 过度敏感，避免误杀微信转存的 JPEG。
+    await sharp(buffer, { failOn: "error", limitInputPixels: UPLOAD_LIMITS.maxPixels })
+      .resize({ width: 64, height: 64, fit: "inside" })
+      .toBuffer();
+  } catch {
+    return { ok: false, error: `无法解码 ${name}，图片可能已损坏或格式不受支持` };
+  }
+
+  return {
+    ok: true,
+    image: { name, buffer, width: meta.width, height: meta.height, format: meta.format },
+  };
+}
+
+/**
+ * 上传字节的统一读取入口：先按 size 拒绝，再逐张读取并校验。
+ *
+ * 串行读取/解码（而不是 Promise.all）是为了控制峰值内存：5 张大图并行解码
+ * 的瞬时占用会远高于 50 MiB 的请求体本身。
+ */
+export async function readValidatedUploads(files: readonly UploadSource[]): Promise<UploadReadResult> {
+  const sizeError = checkUploadSizes(files);
+  if (sizeError !== null) return { ok: false, error: sizeError };
+
+  const images: DecodedUploadImage[] = [];
+  for (const file of files) {
+    const buffer = Buffer.from(await file.arrayBuffer());
+    const inspected = await inspectImage(file.name, buffer);
+    if (!inspected.ok) return inspected;
+    images.push(inspected.image);
+  }
+
+  return { ok: true, images };
+}
