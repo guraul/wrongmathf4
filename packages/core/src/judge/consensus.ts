@@ -1,4 +1,5 @@
 import type { TeacherMark } from "../schema.js";
+import { createLimiter, DEFAULT_CONCURRENCY } from "../util/limit.js";
 import type { RawMark, RawPage, RawQuestion } from "../vlm/parse.js";
 
 /** 投票后标记一定是三种之一：unread 只是"没读到"，不进最终结果 */
@@ -589,29 +590,38 @@ export function hasDisagreement(runs: RawPage[]): boolean {
 export interface ConsensusOptions {
   /** 最多跑几轮，默认 3（两轮一致就只跑两轮） */
   maxRuns?: number;
-  /** 每轮结束回调，便于打日志 */
+  /** 同时最多跑几轮转写，默认 2；前两轮并行受此上限约束 */
+  concurrency?: number;
+  /** 每轮结束回调，便于打日志；按轮次 1、2、3 的顺序回调 */
   onRun?: (index: number, page: RawPage) => void;
 }
 
 /**
- * 带投票的转写：先跑两轮，只在有分歧时补第三轮。
+ * 带投票的转写：前两轮并行，只在有分歧时补第三轮。
  * 传的是「怎么跑一轮」的函数，测试里换成假实现就不打网络。
+ *
+ * 两轮互不依赖，先并行跑完再投票；第三轮仍只在两轮标记/题面有分歧时补，
+ * 不为了并行而改变「两轮一致就停」的原有逻辑。
  */
 export async function transcribeWithConsensus(
   transcribe: () => Promise<RawPage>,
   opts: ConsensusOptions = {},
 ): Promise<ConsensusResult & { runs: number }> {
   const maxRuns = Math.max(2, opts.maxRuns ?? 3);
+  const limiter = createLimiter(opts.concurrency ?? DEFAULT_CONCURRENCY);
 
+  // 先等两轮都回来再按顺序回调：哪个请求先返回不改变「第 1/2 轮」的日志语义
+  const firstTwo = await Promise.all([limiter(transcribe), limiter(transcribe)]);
   const runs: RawPage[] = [];
-  for (let i = 0; i < 2; i++) {
-    runs.push(await transcribe());
-    opts.onRun?.(i + 1, runs[i] as RawPage);
+  for (const [index, page] of firstTwo.entries()) {
+    runs.push(page);
+    opts.onRun?.(index + 1, page);
   }
 
   if (maxRuns > 2 && hasDisagreement(runs)) {
-    runs.push(await transcribe());
-    opts.onRun?.(3, runs[2] as RawPage);
+    const third = await limiter(transcribe);
+    runs.push(third);
+    opts.onRun?.(3, third);
   }
 
   return { ...mergeRuns(runs), runs: runs.length };

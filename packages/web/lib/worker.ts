@@ -1,6 +1,6 @@
 import { join } from "node:path";
 
-import { VlmClient, generateExplanation, getSubjectProfile } from "@wrongmath/core";
+import { VlmClient, generateExplanations, getSubjectProfile } from "@wrongmath/core";
 import { renderBatch, runPage } from "@wrongmath/core/pipeline";
 import { resolveProvider } from "@wrongmath/core";
 
@@ -343,20 +343,19 @@ async function processBatchLocked(id: string): Promise<void> {
     const subtitle = new Date().toISOString().slice(0, 10);
     await writeWorksheet(id, renderBatch(allWrong, { subtitle, title: `${subjectProfile.label} 错题`, subject: subjectProfile.id }));
 
-    // 讲解在批次末尾逐题生成：家长打开答案页就能直接看，不用等
-    const explanations: Array<Awaited<ReturnType<typeof generateExplanation>> | null> = [];
-    for (const [index, question] of allWrong.entries()) {
-      push(record, `  生成讲解 ${index + 1}/${allWrong.length}：${question.originalNo}`);
-      try {
-        explanations.push(await generateExplanation(client, question, subjectProfile));
-      } catch (error) {
-        // 讲解是加分项：失败记日志、占个 null，绝不能让整批失败
-        explanations.push(null);
-        push(record, `  讲解生成失败（${question.originalNo}）：${error instanceof Error ? error.message : String(error)}`);
-      }
-      record.explanations = explanations;
-      await saveBatch(record);
-    }
+    // 讲解在批次末尾限流并行生成：结果数组与 allWrong 一一对应，原序不变。
+    // 单题失败由 generateExplanations 内部记 null，不会让整批失败；
+    // 所有题跑完后再一次性写回 record.explanations，避免半截数组被保存成最终状态。
+    const explanations = await generateExplanations(client, allWrong, subjectProfile, {
+      onStart: (total) => push(record, `  生成讲解：共 ${total} 道（限流并行）`),
+      onError: (question, _index, error) =>
+        push(
+          record,
+          `  讲解生成失败（${question.originalNo}）：${error instanceof Error ? error.message : String(error)}`,
+        ),
+    });
+    record.explanations = explanations;
+    await saveBatch(record);
     record.status = "done";
     push(record, `批次完成：${donePages} 页，${allWrong.length} 道错题`);
   }

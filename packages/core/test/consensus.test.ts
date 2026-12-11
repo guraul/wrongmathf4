@@ -13,6 +13,10 @@ import {
 import type { ResolvedQuestion } from "../src/judge/consensus.js";
 import type { RawPage } from "../src/vlm/parse.js";
 
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 function page(entries: Array<[string, "right" | "wrong" | "none", string?]>): RawPage {
   return {
     questions: entries.map(([originalNo, teacherMark, stem]) => ({
@@ -339,6 +343,50 @@ describe("带投票的转写", () => {
     const result = await transcribeWithConsensus(async () => scripted[calls++] as RawPage);
     expect(calls).toBe(3);
     expect(result.page.questions[0]?.teacherMark).toBe("wrong");
+  });
+
+  it("前两轮并行，最大并发不超过 2，进度按轮次顺序回调", async () => {
+    let active = 0, max = 0;
+    let call = 0;
+    const events: number[] = [];
+    const result = await transcribeWithConsensus(
+      async () => {
+        const index = call;
+        call += 1;
+        active += 1;
+        max = Math.max(max, active);
+        // 第一轮更慢：回调仍必须是 1、2，而不是按返回先后
+        await delay(index === 0 ? 25 : 5);
+        active -= 1;
+        return page([["一（2）", "wrong"]]);
+      },
+      { onRun: (index) => events.push(index) },
+    );
+    expect(max).toBe(2);
+    expect(events).toEqual([1, 2]);
+    expect(result.runs).toBe(2);
+  });
+
+  it("有分歧时补第三轮，回调 1、2、3，最大并发仍为 2", async () => {
+    const scripted = [page([["一（2）", "wrong"]]), page([["一（2）", "right"]]), page([["一（2）", "wrong"]])];
+    const events: number[] = [];
+    let active = 0, max = 0;
+    let call = 0;
+    const result = await transcribeWithConsensus(
+      async () => {
+        const index = call;
+        call += 1;
+        active += 1;
+        max = Math.max(max, active);
+        await delay(5);
+        active -= 1;
+        return scripted[index] as RawPage;
+      },
+      { onRun: (index) => events.push(index) },
+    );
+    expect(result.runs).toBe(3);
+    expect(max).toBe(2);
+    expect(events).toEqual([1, 2, 3]);
   });
 });
 

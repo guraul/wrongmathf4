@@ -1,4 +1,5 @@
 import { Explanation, type Question } from "../schema.js";
+import { DEFAULT_CONCURRENCY, mapWithLimit } from "../util/limit.js";
 import { extractJson, type ChatMessage, type VlmClient } from "../vlm/client.js";
 
 import { mathProfile, type SubjectProfile } from "../subject/index.js";
@@ -38,6 +39,43 @@ export async function generateExplanation(
 export function explanationIsTooLong(explanation: Explanation): boolean {
   const body = [...explanation.steps, explanation.analysis, explanation.lostPoints, explanation.teaching].join("");
   return body.length > 4000;
+}
+
+export interface GenerateExplanationsOptions {
+  /** 同时最多跑几道，默认 2 */
+  concurrency?: number;
+  /** 开始生成前回调一次（总数），便于写处理日志 */
+  onStart?: (total: number) => void;
+  /** 单题失败回调；失败的题在返回数组里仍占一个 null，不影响其它题 */
+  onError?: (question: Question, index: number, error: unknown) => void;
+}
+
+/**
+ * 批量生成错题讲解：限流并行，返回顺序与 `questions` 完全一致。
+ *
+ * 讲解是加分项，单题失败绝不能拖垮整批：这里用 `mapWithLimit` 把每题的
+ * 成功/失败收成结果数组，失败的题记一个 null，和原先逐题 try/catch 的语义一致。
+ * 并行只缩短等待时间，不改变调用方的 `record.explanations[i]` 对应哪道题。
+ */
+export async function generateExplanations(
+  client: VlmClient,
+  questions: Question[],
+  profile: SubjectProfile = mathProfile,
+  opts: GenerateExplanationsOptions = {},
+): Promise<Array<Explanation | null>> {
+  opts.onStart?.(questions.length);
+
+  const settled = await mapWithLimit(
+    questions,
+    opts.concurrency ?? DEFAULT_CONCURRENCY,
+    (question) => generateExplanation(client, question, profile),
+  );
+
+  return settled.map((result, index) => {
+    if (result.ok) return result.value;
+    opts.onError?.(questions[index] as Question, index, result.error);
+    return null;
+  });
 }
 
 export type { ChatMessage };
