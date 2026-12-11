@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 
 import { createProgressSaver } from "../lib/progress-save";
-import { getBatch, saveBatch, type BatchRecord } from "../lib/store";
+import { getBatch, saveBatch, updateBatch, type BatchRecord } from "../lib/store";
 
 function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -180,6 +180,78 @@ describe("进度节流落盘", () => {
       expect(errors).toHaveBeenCalledOnce();
     } finally {
       errors.mockRestore();
+    }
+  });
+
+  it("关键落盘失败 reject，之后链仍能继续写且 dispose 不抛", async () => {
+    const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      let calls = 0;
+      const progress = createProgressSaver({
+        intervalMs: 0,
+        save: async () => {
+          calls += 1;
+          if (calls === 2) throw new Error("磁盘抖动");
+        },
+      });
+
+      await expect(progress.saveNow()).resolves.toBeUndefined();
+      // 关键写入（页结束 / 批次终态）必须把失败交回调用方
+      await expect(progress.saveNow({ critical: true })).rejects.toThrow("磁盘抖动");
+      // 之前吞掉的是链上的失败，不能妨碍后续关键写入
+      await expect(progress.saveNow({ critical: true })).resolves.toBeUndefined();
+      await expect(progress.dispose()).resolves.toBeUndefined();
+
+      expect(calls).toBe(3);
+    } finally {
+      errors.mockRestore();
+    }
+  });
+
+  it("终态写失败传播后能把批次标 failed，不会永远停在 processing", async () => {
+    const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const dir = await mkdtemp(join(tmpdir(), "progress-critical-"));
+    try {
+      const record = longPageRecord();
+      await saveBatch(record, dir);
+
+      let failNext = false;
+      const progress = createProgressSaver({
+        intervalMs: 0,
+        save: async () => {
+          if (failNext) {
+            failNext = false;
+            throw new Error("磁盘已满");
+          }
+          await saveBatch(record, dir);
+        },
+      });
+
+      // 模拟 runBatchBody 收尾：内存里已是 done，但终态落盘失败
+      record.pages[0] = { file: "01-page.png", name: "长页.png", status: "done", wrong: 0, questions: 3 };
+      record.status = "done";
+      failNext = true;
+
+      // 模拟 pump 的 catch：关键写入失败 → updateBatch 把批次标 failed
+      await progress.saveNow({ critical: true }).catch(async (error: unknown) => {
+        const message = error instanceof Error ? error.message : String(error);
+        await updateBatch(
+          record.id,
+          (current) => {
+            current.status = "failed";
+            current.error = message;
+          },
+          dir,
+        );
+      });
+      await progress.dispose();
+
+      const final = await getBatch(record.id, dir);
+      expect(final?.status).toBe("failed");
+      expect(final?.error).toContain("磁盘已满");
+    } finally {
+      errors.mockRestore();
+      await rm(dir, { recursive: true, force: true });
     }
   });
 });

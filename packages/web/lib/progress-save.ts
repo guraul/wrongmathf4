@@ -9,7 +9,10 @@
  * 必须守住的几点：
  * - 所有写入串成一条链，避免并发 `saveBatch` 让旧快照后落盘、覆盖新状态；
  * - `dispose()` 清掉定时器并等待已发起的写入收尾，结束后不再有迟到的进度覆盖最终状态；
- * - 保存失败只记日志，绝不把 Promise rejection 抛回 `onProgress`（同步回调接不住）。
+ * - 链本身永远保持 resolved：中间某次写入失败不能卡死后续写入，也不能让 `dispose()` 抛；
+ * - 普通节流进度保存失败只记日志降级（`onProgress` 是同步回调，接不住 rejection）；
+ * - 关键写入（页结束 / 批次终态）用 `saveNow({ critical: true })`，失败会 reject 回调用方，
+ *   由上层把批次标 failed——否则磁盘会永远停在 processing，轮询一直显示处理中。
  */
 
 /** 需求要求 5–10 秒，默认取 5 秒 */
@@ -24,11 +27,19 @@ export interface ProgressSaverOptions {
   now?: () => number;
 }
 
+export interface SaveNowOptions {
+  /**
+   * 关键写入：页结束 / 批次终态。失败会 reject 回调用方，让上层把批次标 failed。
+   * 默认 false——只记日志降级，不进到主流程。
+   */
+  critical?: boolean;
+}
+
 export interface ProgressSaver {
   /** 高频同步回调里调用：按节流窗口决定是否落盘 */
   mark(): void;
   /** 立即落盘（页开始 / 页结束 / 失败）；会取消已排队的定时器 */
-  saveNow(): Promise<void>;
+  saveNow(options?: SaveNowOptions): Promise<void>;
   /** 停止定时器并等待已排队的写入完成；之后 mark/saveNow 不再落盘 */
   dispose(): Promise<void>;
   /** 已发起的落盘次数，测试用 */
@@ -44,18 +55,28 @@ export function createProgressSaver(options: ProgressSaverOptions): ProgressSave
   let lastSaveAt = now();
   let saveCount = 0;
 
-  // 串行写入链：每一步都吞掉异常，链本身永远是 resolved
+  // 串行写入链：链本身永远 resolved。单次失败不能阻塞后续写入，
+  // 也不能让 dispose() await 到这步时抛错（所以失败在这里被吞成日志）。
   let chain: Promise<void> = Promise.resolve();
 
-  function enqueue(): Promise<void> {
+  function enqueue(critical: boolean): Promise<void> {
     saveCount += 1;
     lastSaveAt = now();
-    chain = chain
-      .then(options.save)
-      .catch((error: unknown) => {
-        console.error("[worker] 进度落盘失败", error);
-      });
-    return chain;
+    const attempt = chain.then(options.save);
+
+    // 链上这一步永远吞掉异常：后续写入照常排队，dispose 也不会因历史失败而抛。
+    chain = attempt.catch((error: unknown) => {
+      if (!critical) console.error("[worker] 进度落盘失败", error);
+    });
+
+    if (!critical) return chain;
+
+    // 关键写入：把这次失败显式交回调用方。返回的 Promise 自己挂 catch，
+    // chain 上也挂了 catch，两条消费路径都在，不会产生未处理拒绝。
+    return attempt.catch((error: unknown) => {
+      console.error("[worker] 关键进度落盘失败", error);
+      throw error;
+    });
   }
 
   function clearTimer(): void {
@@ -71,7 +92,7 @@ export function createProgressSaver(options: ProgressSaverOptions): ProgressSave
       timer = null;
       // dispose 可能刚好发生在定时器回调之前；这里再挡一次，杜绝迟到写入
       if (disposed) return;
-      void enqueue();
+      void enqueue(false);
     }, wait);
   }
 
@@ -81,16 +102,16 @@ export function createProgressSaver(options: ProgressSaverOptions): ProgressSave
       // 已有一个待落盘的定时器：本窗口内的后续进度合并到那一次写入
       if (timer !== null) return;
       if (now() - lastSaveAt >= intervalMs) {
-        void enqueue();
+        void enqueue(false);
         return;
       }
       schedule();
     },
 
-    saveNow(): Promise<void> {
+    saveNow(options: SaveNowOptions = {}): Promise<void> {
       if (disposed) return chain;
       clearTimer();
-      return enqueue();
+      return enqueue(options.critical === true);
     },
 
     async dispose(): Promise<void> {

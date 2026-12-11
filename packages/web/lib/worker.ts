@@ -249,7 +249,8 @@ async function runBatchBody(
     record.status = "failed";
     record.error = built.error;
     push(record, built.error);
-    await progress.saveNow();
+    // 批次终态：写不进去必须把异常传回 pump，否则磁盘会永远停在 processing
+    await progress.saveNow({ critical: true });
     return;
   }
 
@@ -318,7 +319,8 @@ async function runBatchBody(
       push(record, `  页 ${index + 1} 失败：${page.error}`);
     }
 
-    await progress.saveNow();
+    // 页结束是关键状态：这一步写失败必须传到 pump（标 failed），不能静默停在 processing
+    await progress.saveNow({ critical: true });
   }
 
   record.wrong = allWrong;
@@ -389,5 +391,5 @@ async function runBatchBody(
     push(record, `批次完成：${donePages} 页，${allWrong.length} 道错题`);
   }
 
-  await progress.saveNow();
+  await progress.saveNow({ critical: true });
 }
