@@ -122,6 +122,29 @@ describe("批量讲解", () => {
     expect(out[0]?.analysis).toBe("分析(1)");
     expect(out[2]?.analysis).toBe("分析(3)");
   });
+
+  it("每完成一道（含失败）回调一次进度，最后推进到总数", async () => {
+    const progress: Array<[number, number]> = [];
+    const client = {
+      chat: async (messages: Array<{ role: string; content: unknown }>) => {
+        await delay(5);
+        // 第 2 题失败也要算作「已完成」，否则进度会永远差一格
+        if (reply(messages).includes("分析(2)")) throw new Error("HTTP 429");
+        return reply(messages);
+      },
+    } as unknown as VlmClient;
+    const questions = Array.from({ length: 3 }, (_, index) => numbered(index + 1));
+
+    const out = await generateExplanations(client, questions, undefined, {
+      onProgress: (done, total) => progress.push([done, total]),
+    });
+
+    expect(out).toHaveLength(3);
+    expect(progress).toHaveLength(3);
+    expect(progress.map(([done]) => done).sort((a, b) => a - b)).toEqual([1, 2, 3]);
+    expect(progress.every(([, total]) => total === 3)).toBe(true);
+    expect(progress.at(-1)?.[0]).toBe(3);
+  });
 });
 
 describe("追问上下文", () => {

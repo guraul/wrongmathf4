@@ -1,0 +1,185 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { describe, expect, it, vi } from "vitest";
+
+import { createProgressSaver } from "../lib/progress-save";
+import { getBatch, saveBatch, type BatchRecord } from "../lib/store";
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function longPageRecord(): BatchRecord {
+  return {
+    id: "20261211000000-progress",
+    createdAt: "2026-12-11T00:00:00.000Z",
+    status: "processing",
+    subject: "math",
+    mode: "graded",
+    pages: [{ file: "01-page.png", name: "长页.png", status: "processing", wrong: 0, questions: 0 }],
+    wrong: [],
+    log: ["开始处理"],
+  };
+}
+
+describe("进度节流落盘", () => {
+  it("长页处理期间按节流落盘：中途读 batch.json 能看到新进度，最终状态完整", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "progress-save-"));
+    try {
+      const record = longPageRecord();
+      await saveBatch(record, dir);
+
+      const progress = createProgressSaver({ save: () => saveBatch(record, dir), intervalMs: 80 });
+      await progress.saveNow(); // 页开始立即落盘
+      const initialLog = record.log.length;
+
+      let marks = 0;
+      let mid: BatchRecord | null = null;
+      let midMarks = 0;
+      let midSaves = 0;
+      const startedAt = Date.now();
+
+      // 模拟一页 5–9 分钟的模型调用：高频 onProgress，但写盘要被节流
+      while (Date.now() - startedAt < 320) {
+        marks += 1;
+        record.log.push(`  页 1：第 ${marks} 次转写进度`);
+        progress.mark();
+        await delay(5);
+
+        if (mid === null && Date.now() - startedAt >= 160) {
+          mid = await getBatch(record.id, dir);
+          midMarks = marks;
+          midSaves = progress.saveCount;
+        }
+      }
+
+      // 中途（尚未结束）就能从磁盘读到内存里已经推进的日志
+      expect(mid).not.toBeNull();
+      expect(mid?.pages[0]?.status).toBe("processing");
+      expect((mid?.log.length ?? 0) > initialLog).toBe(true);
+      // 明显少于回调次数：不是每次微小日志都写盘
+      expect(midSaves).toBeLessThan(midMarks / 2);
+      expect(progress.saveCount).toBeLessThan(marks / 2);
+
+      // 页结束：更新最终状态并立即落盘
+      record.pages[0] = { file: "01-page.png", name: "长页.png", status: "done", wrong: 1, questions: 3 };
+      record.status = "done";
+      record.wrong = [
+        {
+          id: "q1",
+          sequence: 1,
+          originalNo: "1",
+          kind: "fill",
+          stem: "1+1=____",
+          figures: [],
+          teacherMark: "wrong",
+          studentAnswer: "3",
+          solverAnswer: "2",
+          verdict: "wrong",
+          confidence: 1,
+          evidence: {},
+        } as never,
+      ];
+      record.log.push("批次完成");
+
+      // 故意留一个待触发的定时器再 saveNow，验证它会被取消而不是覆盖最终状态
+      progress.mark();
+      await progress.saveNow();
+      await progress.dispose();
+
+      const final = await getBatch(record.id, dir);
+      expect(final?.status).toBe("done");
+      expect(final?.pages[0]).toMatchObject({ status: "done", wrong: 1, questions: 3 });
+      expect(final?.wrong).toHaveLength(1);
+      expect(final?.log.at(-1)).toContain("批次完成");
+
+      // dispose 之后不再有迟到的写入：计数和文件内容都保持不变
+      const settledSaves = progress.saveCount;
+      await delay(200);
+      expect(progress.saveCount).toBe(settledSaves);
+      expect(await getBatch(record.id, dir)).toEqual(final);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("dispose 清掉定时器，之后 mark 不再写盘", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "progress-dispose-"));
+    try {
+      const record = longPageRecord();
+      await saveBatch(record, dir);
+      const progress = createProgressSaver({ save: () => saveBatch(record, dir), intervalMs: 20 });
+
+      progress.mark(); // 计划 20ms 后落盘
+      record.log.push("最终状态");
+      await progress.saveNow(); // 取消上面的定时器
+      await progress.dispose();
+
+      const count = progress.saveCount;
+      progress.mark(); // dispose 后必须是无操作
+      await delay(80);
+      expect(progress.saveCount).toBe(count);
+
+      const final = await getBatch(record.id, dir);
+      expect(final?.log).toContain("最终状态");
+      expect(final?.log).not.toContain("迟到的进度");
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("并发 saveNow 串行执行，不会同时写同一个文件", async () => {
+    const order: number[] = [];
+    let active = 0;
+    let maxActive = 0;
+    let calls = 0;
+
+    const progress = createProgressSaver({
+      intervalMs: 0,
+      save: async () => {
+        active += 1;
+        maxActive = Math.max(maxActive, active);
+        const seq = (calls += 1);
+        await delay(10);
+        order.push(seq);
+        active -= 1;
+      },
+    });
+
+    // 同时发起三次写入：必须一条链排队，而不是并发写
+    void progress.saveNow();
+    void progress.saveNow();
+    const last = progress.saveNow();
+    await last;
+    await progress.dispose();
+
+    expect(maxActive).toBe(1);
+    expect(order).toEqual([1, 2, 3]);
+  });
+
+  it("单次落盘失败不产生未处理拒绝，后续写入照常", async () => {
+    const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      let calls = 0;
+      const progress = createProgressSaver({
+        intervalMs: 0,
+        save: async () => {
+          calls += 1;
+          if (calls === 1) throw new Error("磁盘抖动");
+        },
+      });
+
+      await expect(progress.saveNow()).resolves.toBeUndefined();
+      await expect(progress.saveNow()).resolves.toBeUndefined();
+      await progress.dispose();
+
+      expect(calls).toBe(2);
+      // 失败被吞成日志，不会变成 unhandledRejection
+      expect(errors).toHaveBeenCalledOnce();
+    } finally {
+      errors.mockRestore();
+    }
+  });
+});
