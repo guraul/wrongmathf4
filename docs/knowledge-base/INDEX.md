@@ -42,7 +42,7 @@
 | 错题讲解（家长版答案页四段 + 追问对话） | 现行（`packages/core/src/explain/`、`packages/web/app/batches/`） |
 | 讲解 A4 打印（服务端渲染、无交互、浏览器直接打印） | 现行（`packages/web/app/batches/[id]/answers/print/`） |
 | 错题库（批次错题入库、按学科+题干+答案去重、软删/复原、勾选组卷） | 现行（`packages/web/lib/bank.ts`、`packages/web/lib/bank-paper.ts`、`packages/web/app/bank/`） |
-| 错题库组卷批次的批改回写（词元重叠度匹配，做对记 `passedAt` 并可从题库移出） | 现行（`packages/web/lib/bank-writeback.ts`、`packages/web/lib/worker.ts`） |
+| 错题库组卷批次的批改回写（组卷顺序 + 题干相似度的全局一对一匹配，做对记 `passedAt` 并可从题库移出） | 现行（`packages/web/lib/bank-writeback.ts`、`packages/web/lib/worker.ts`） |
 | 讲解动画（按题生成、点开才生成、可播放；英语不做） | 现行（`packages/core/src/anim/`） |
 | 疑似错题候选清单（老师有标记但系统没判错 → 批次页勾选加回复刻卷） | 现行（`packages/web/lib/include.ts`） |
 | 上传 / 学科入口 / 列表 / 错题清单 / 看原图 / 下载界面 | 现行（`packages/web/app/`） |
@@ -101,7 +101,7 @@ wrongmathf4/
 | 界面 | `packages/web/app/` | 上传页（学科选择）、列表页、批次页、原图页、答案页、错题库页 |
 | 错题库 | `packages/web/lib/bank.ts` | 条目模型、去重键、入库/软删/复原/记做对；数据在 `data/bank/bank.json` |
 | 组卷 | `packages/web/lib/bank-paper.ts` | 题库条目 → `kind: "bank-paper"` 批次记录（可下载 PDF 打印） |
-| 回写 | `packages/web/lib/bank-writeback.ts` | 组卷批次重新批改后，按题干词元重叠度匹配并记 `passedAt` |
+| 回写 | `packages/web/lib/bank-writeback.ts` | 组卷批次重新批改后，按组卷顺序 + 题干相似度做全局一对一分配并记 `passedAt` |
 
 ## 速查表
 
