@@ -1,5 +1,5 @@
 import PDFDocument from "pdfkit";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { flowText, MATH_ANSWER_LINE_GEOMETRY, renderWorksheetPdf } from "../src/pdf/render.js";
 import type { Question } from "../src/schema.js";
@@ -110,6 +110,22 @@ describe("英语长阅读 PDF", () => {
   });
 });
 
+/**
+ * 归一化每次渲染都可能变化的字段，只留下版面内容用于逐字节比对。
+ *
+ * PDFKit 默认把 CreationDate 写成独立字符串对象 `(D:YYYYMMDDHHmmSSZ)`，
+ * Info 字典以 `/CreationDate n 0 R` 引用；本版本不写 /ModDate，但一并兼容。
+ * `/ID` 由 info（含 CreationDate）派生，跨秒也会变化。这两类字段不代表版式，
+ * 版式回归只比较其余字节。
+ */
+function normalizeVolatile(pdf: Buffer): string {
+  return pdf
+    .toString("latin1")
+    .replace(/\/ID\s*\[<[0-9a-f]+>\s*<[0-9a-f]+>\]/gi, "/ID [<id> <id>]")
+    .replace(/\/(CreationDate|ModDate)\s*\([^)]*\)/g, "/$1 (D:<date>)")
+    .replace(/\(D:\d{14}(?:[+-]\d{2}'\d{2}')?Z?\)/g, "(D:<date>)");
+}
+
 describe("数学 PDF 版式不变", () => {
   it("答题横线仍是 22 / 24 / 56 常量", () => {
     expect(MATH_ANSWER_LINE_GEOMETRY).toEqual({ startOffset: 22, lineGap: 24, height: 56 });
@@ -121,9 +137,31 @@ describe("数学 PDF 版式不变", () => {
     const second = await renderWorksheetPdf([math], { title: "数学 错题" });
 
     expect(pdfPages(first)).toBe(1);
-    // PDFKit 每次写入随机 /ID；除此之外内容应完全一致（版式没有漂移）
-    const normalize = (pdf: Buffer): string =>
-      pdf.toString("latin1").replace(/\/ID\s*\[<[0-9a-f]+>\s*<[0-9a-f]+>\]/gi, "/ID [<id> <id>]");
-    expect(normalize(second)).toBe(normalize(first));
+    // 时间戳与 /ID 每次渲染都可能不同；其余字节必须完全一致（版式没有漂移）
+    expect(normalizeVolatile(second)).toBe(normalizeVolatile(first));
+  });
+
+  it("同一进程两次渲染除时间戳与 /ID 外逐字节一致", async () => {
+    const math = question("1. 求答案", { originalNo: "1", kind: "fill" });
+    // 产品代码不暴露 info 注入点（本 issue 要求纯测试改动），在测试边界冻结 Date
+    // 来固定 CreationDate；再手动推进 5 秒，确定性地复现跨秒场景（不 sleep、不重试）。
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date("2026-01-01T00:00:00Z"));
+      const first = await renderWorksheetPdf([math], { title: "数学 错题" });
+      vi.setSystemTime(new Date("2026-01-01T00:00:05Z"));
+      const second = await renderWorksheetPdf([math], { title: "数学 错题" });
+
+      const rawFirst = first.toString("latin1");
+      const rawSecond = second.toString("latin1");
+      // 确认两次渲染确实带上了不同的 CreationDate，否则这条用例就退化了
+      expect(rawFirst).toMatch(/\(D:20260101000000Z\)/);
+      expect(rawSecond).toMatch(/\(D:20260101000005Z\)/);
+      expect(rawSecond).not.toBe(rawFirst);
+      // 差异只能落在时间戳与 /ID 上，其余字节逐一相同
+      expect(normalizeVolatile(second)).toBe(normalizeVolatile(first));
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
