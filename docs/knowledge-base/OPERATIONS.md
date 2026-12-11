@@ -41,7 +41,8 @@
 
 ```bash
 pnpm install          # 首次
-pnpm test             # 契约 + 图像输入测试
+pnpm test             # 离线测试：默认不访问真实模型，golden 自动跳过并说明原因
+pnpm test:golden      # 真实 golden：显式 RUN_LIVE_GOLDEN=1，需模型 key
 pnpm typecheck        # 类型检查
 pnpm dev              # http://localhost:19238（PORT 可覆盖）
 pnpm build            # Next standalone 构建
@@ -50,6 +51,11 @@ pnpm judge test/fixtures/2026-11-17/p1-geo5.jpg --mask test/fixtures/2026-11-17/
 pnpm judge --replay test/fixtures/2026-11-17/page1.replay.json --mask test/fixtures/2026-11-17/p1-geo5.jpg  # 离线复算
 pnpm render test/fixtures/2026-11-17/wrong.json test/screenshots/worksheet.html  # 渲染复刻卷（自动建目录；CLI 不传 subject，出的是数学版）
 ```
+
+`pnpm test` 始终离线：即使 `.env` 配好了模型 key，真实 golden 也会跳过并在输出里打印原因；
+测试进程对外部 `fetch` 设有离线门禁，意外外呼会直接报错而不是静默发请求。需要真机回归时用
+`RUN_LIVE_GOLDEN=1 pnpm test` 或 `pnpm test:golden`——开关只从 shell 环境读，别写进 `.env`，
+否则默认入口会被误开。
 
 `pnpm mask` 必须在**仓根**执行：脚本是 `tsx packages/core/src/cli/mask.ts`，
 若用 `pnpm -F @wrongmath/core mask`，工作目录会切到包内，相对路径就找不到了。
