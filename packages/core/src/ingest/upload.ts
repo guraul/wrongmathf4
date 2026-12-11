@@ -55,17 +55,23 @@ export function checkRequestContentLength(
   if (trimmed === "") return null;
 
   const bytes = Number(trimmed);
-  // 非法值交给底层 HTTP 解析器 / 现有流程，不在这里扩大拦截面。
-  if (!Number.isSafeInteger(bytes) || bytes < 0) return null;
-  if (bytes <= MAX_UPLOAD_REQUEST_BYTES) return null;
-
-  return {
-    status: 413,
-    error:
-      `请求体 ${formatMiB(bytes)}，超过上传请求上限 ${formatMiB(MAX_UPLOAD_REQUEST_BYTES)}` +
-      `（整批 ${formatMiB(UPLOAD_LIMITS.maxTotalBytes)} + multipart 开销余量 ` +
-      `${formatMiB(UPLOAD_MULTIPART_OVERHEAD_BYTES)}）`,
-  };
+  // 非有限值（NaN / ±Infinity）或负数不是合法字节数，交给底层 HTTP 解析器 / 现有流程。
+  if (!Number.isFinite(bytes) || bytes < 0) return null;
+  // 先按数值大小判断：十六位以上的合法 Content-Length 会超出 safe integer 范围，
+  // 若此时才做精度守卫就会因 !isSafeInteger 提前放行，超大请求被绕过预检。
+  // 任何有限非负数只要超过上限一律 413，不因精度问题放行。
+  if (bytes > MAX_UPLOAD_REQUEST_BYTES) {
+    return {
+      status: 413,
+      error:
+        `请求体 ${formatMiB(bytes)}，超过上传请求上限 ${formatMiB(MAX_UPLOAD_REQUEST_BYTES)}` +
+        `（整批 ${formatMiB(UPLOAD_LIMITS.maxTotalBytes)} + multipart 开销余量 ` +
+        `${formatMiB(UPLOAD_MULTIPART_OVERHEAD_BYTES)}）`,
+    };
+  }
+  // 未超限但非安全整数（如 "3.5"）仍视为非法值，放行给后续流程。
+  if (!Number.isSafeInteger(bytes)) return null;
+  return null;
 }
 
 /**

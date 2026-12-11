@@ -92,6 +92,22 @@ describe("解析表单前的 Content-Length 预检", () => {
   it("非法或负数 Content-Length 不在预检里拦截", () => {
     expect(checkRequestContentLength("abc")).toBeNull();
     expect(checkRequestContentLength("-1")).toBeNull();
+    expect(checkRequestContentLength("3.5")).toBeNull();
+  });
+
+  it("超大但合法的 Content-Length 不因超 safe integer 精度而放行", () => {
+    // 16 位：1e16 已超出 safe integer（2^53-1 ≈ 9.007e15），旧逻辑会提前放行。
+    expect(checkRequestContentLength("10000000000000000")?.status).toBe(413);
+    // 17–19 位同样必须拒绝。
+    for (const digits of ["1" + "0".repeat(16), "1" + "0".repeat(17), "1" + "0".repeat(18)]) {
+      expect(checkRequestContentLength(digits)?.status).toBe(413);
+    }
+  });
+
+  it("Infinity 类 Content-Length 视为非法值放行给后续流程", () => {
+    expect(checkRequestContentLength("Infinity")).toBeNull();
+    expect(checkRequestContentLength("1e400")).toBeNull();
+    expect(checkRequestContentLength("-Infinity")).toBeNull();
   });
 });
 

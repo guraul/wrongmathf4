@@ -36,6 +36,19 @@ describe("POST /api/batches 解析前的请求体预检", () => {
     expect(body.error).toMatch(/multipart 开销余量/);
   });
 
+  it("超大但合法的 Content-Length：同样不调用 formData，返回 413", async () => {
+    let formDataCalls = 0;
+    const response = await POST(
+      fakeRequest("10000000000000000", async () => {
+        formDataCalls += 1;
+        throw new Error("超限请求不应进入 formData");
+      }),
+    );
+
+    expect(formDataCalls).toBe(0);
+    expect(response.status).toBe(413);
+  });
+
   it("无 Content-Length（chunked）：保持现有流程，照常调用 formData", async () => {
     let formDataCalls = 0;
     const response = await POST(

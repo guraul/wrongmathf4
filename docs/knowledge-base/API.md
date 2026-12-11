@@ -1,6 +1,6 @@
 # API.md — 接口清单
 
-> 最后更新: 2026-12-11 | commit: `f009065`
+> 最后更新: 2026-12-11 | commit: `10a1275`
 > 覆盖路径: `packages/web/app/api/**`, `packages/web/app/home-screen.tsx`, `packages/web/app/batches/**`, `packages/web/app/bank/**`, `packages/web/lib/store.ts`, `packages/web/lib/include.ts`, `packages/web/lib/bank.ts`, `packages/web/lib/bank-paper.ts`, `packages/web/lib/bank-writeback.ts`
 
 ## 状态
