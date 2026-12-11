@@ -10,6 +10,7 @@
   "scripts": {
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:golden": "RUN_LIVE_GOLDEN=1 vitest run packages/core/test/golden.test.ts",
     "typecheck": "pnpm -r --if-present typecheck",
     "dev": "pnpm --filter @wrongmath/web dev",
     "build": "pnpm --filter @wrongmath/web build",

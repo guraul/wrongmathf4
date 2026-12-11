@@ -47,7 +47,8 @@ pnpm render <questions.json> <out.html>       # render a worksheet from saved qu
 ## Tests
 
 ```bash
-pnpm test          # unit tests; the golden test runs against the real model when a key is set
+pnpm test          # offline tests; the real-model golden is skipped unless RUN_LIVE_GOLDEN=1
+pnpm test:golden   # explicit real-model golden regression (needs a model key)
 pnpm typecheck
 pnpm build
 ```

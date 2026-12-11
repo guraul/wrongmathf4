@@ -11,6 +11,7 @@ import { countRedVerifiedMarks } from "../src/judge/ink.js";
 import { buildQuestions, wrongQuestions } from "../src/judge/pipeline.js";
 import { VlmClient } from "../src/vlm/client.js";
 import { resolveProvider } from "../src/vlm/providers.js";
+import { liveGoldenGate } from "./helpers/live-golden.js";
 
 const FIXTURES = fileURLToPath(new URL("../../../test/fixtures/2026-11-17/", import.meta.url));
 
@@ -32,12 +33,22 @@ function sameNumber(a: string, b: string): boolean {
 }
 
 /**
- * 真机回归：需要有 DEEPSEEK_API_KEY。没 key 时整组跳过，不让 CI 变红。
+ * 真机回归：默认关闭。即使 `.env` 配了 key，也必须显式 `RUN_LIVE_GOLDEN=1`
+ * （或执行 `pnpm test:golden`）才会调用真实模型——默认 `pnpm test` 始终离线。
  * 判据只看「错题编号集合」——题干转写的措辞差异交给人工看图。
  */
+const gate = liveGoldenGate();
 const provider = resolveProvider();
 
-describe.skipIf(!provider.ok)("golden：2026-11-17 两张卷子", () => {
+if (!gate.run) {
+  console.warn(`[golden] 跳过真实回归：${gate.reason}`);
+}
+
+const goldenTitle = gate.run
+  ? "golden：2026-11-17 两张卷子（真实调用）"
+  : `golden：2026-11-17 两张卷子（跳过：${gate.reason}）`;
+
+describe.skipIf(!gate.run)(goldenTitle, () => {
   it("错题集合与人工结论一致", async () => {
     const expected = JSON.parse(await readFile(`${FIXTURES}expected.json`, "utf8")) as Expected;
     const client = new VlmClient(
