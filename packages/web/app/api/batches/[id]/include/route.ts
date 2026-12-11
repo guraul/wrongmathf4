@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { applyIncluded } from "../../../../../lib/include";
-import { getBatch, saveBatch, writeWorksheet } from "../../../../../lib/store";
+import { getBatch, updateBatch, writeWorksheet, type BatchRecord } from "../../../../../lib/store";
 import { renderBatch } from "@wrongmath/core/pipeline";
 import { getSubjectProfile } from "@wrongmath/core";
 
@@ -20,9 +20,10 @@ export async function POST(request: Request, { params }: { params: { id: string 
     return NextResponse.json({ error: "非法批次 id" }, { status: 400 });
   }
 
-  const batch = await getBatch(params.id);
-  if (batch === null) return NextResponse.json({ error: "批次不存在" }, { status: 404 });
-  if (batch.status === "queued" || batch.status === "processing") {
+  // 先做一次只读检查：处理中的批次直接 409，别让请求在写锁上干等整批跑完
+  const snapshot = await getBatch(params.id);
+  if (snapshot === null) return NextResponse.json({ error: "批次不存在" }, { status: 404 });
+  if (snapshot.status === "queued" || snapshot.status === "processing") {
     return NextResponse.json({ error: "批次还在处理中，等它跑完再确认" }, { status: 409 });
   }
 
@@ -33,22 +34,45 @@ export async function POST(request: Request, { params }: { params: { id: string 
     return NextResponse.json({ error: "请求体不是合法 JSON" }, { status: 400 });
   }
 
-  const applied = applyIncluded(batch, body.indices);
-  if (!applied.ok) return NextResponse.json({ error: applied.error }, { status: applied.status });
-  await saveBatch(applied.batch);
+  type Outcome =
+    | { ok: true; batch: BatchRecord; worksheetError: string | null }
+    | { ok: false; error: string; status: number };
 
-  try {
-    const title = `${getSubjectProfile(applied.batch.subject).label} 错题`;
-    await writeWorksheet(
-      applied.batch.id,
-      renderBatch(applied.batch.wrong, { subtitle: new Date().toISOString().slice(0, 10), title, subject: getSubjectProfile(applied.batch.subject).id }),
-    );
-  } catch (error) {
+  const outcome = await updateBatch<Outcome>(params.id, async (batch) => {
+    if (batch.status === "queued" || batch.status === "processing") {
+      return { ok: false, error: "批次还在处理中，等它跑完再确认", status: 409 };
+    }
+
+    const applied = applyIncluded(batch, body.indices);
+    if (!applied.ok) return applied;
+
+    // 复刻卷也放在锁内重写：两个确认请求并发时，后写的那份不能基于旧 wrong 列表
+    let worksheetError: string | null = null;
+    try {
+      const profile = getSubjectProfile(applied.batch.subject);
+      await writeWorksheet(
+        applied.batch.id,
+        renderBatch(applied.batch.wrong, {
+          subtitle: new Date().toISOString().slice(0, 10),
+          title: `${profile.label} 错题`,
+          subject: profile.id,
+        }),
+      );
+    } catch (error) {
+      worksheetError = (error as Error).message;
+    }
+
+    return { ok: true, batch: applied.batch, worksheetError };
+  });
+
+  if (outcome === null) return NextResponse.json({ error: "批次不存在" }, { status: 404 });
+  if (!outcome.ok) return NextResponse.json({ error: outcome.error }, { status: outcome.status });
+  if (outcome.worksheetError !== null) {
     return NextResponse.json(
-      { error: `题目已记为错题，但复刻卷重新生成失败：${(error as Error).message}` },
+      { error: `题目已记为错题，但复刻卷重新生成失败：${outcome.worksheetError}` },
       { status: 500 },
     );
   }
 
-  return NextResponse.json({ batch: applied.batch });
+  return NextResponse.json({ batch: outcome.batch });
 }

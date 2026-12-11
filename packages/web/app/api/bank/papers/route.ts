@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { ensureRecovered } from "../../../../lib/worker";
-import { loadBank, markAsked, saveBank } from "../../../../lib/bank";
+import { loadBank, markAsked, saveBank, withBankLock } from "../../../../lib/bank";
 import { buildBankPaper, makeBatchId } from "../../../../lib/bank-paper";
 import { saveBatch, writeWorksheet } from "../../../../lib/store";
 import { renderBatch } from "@wrongmath/core/pipeline";
@@ -59,7 +59,11 @@ export async function POST(request: Request) {
     }),
   );
 
-  await saveBank(markAsked(bank, picked.map((item) => item.id)));
+  // 重新读盘再累加：组卷请求与入库/回写并发时，不能拿旧数组整体覆盖
+  await withBankLock(async () => {
+    const fresh = await loadBank();
+    await saveBank(markAsked(fresh, picked.map((item) => item.id)));
+  });
 
   return NextResponse.json({ batchId: record.id, count: picked.length });
 }

@@ -1,7 +1,10 @@
 import { loadEnv } from "@wrongmath/core/env";
 import { existsSync } from "node:fs";
-import { mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { dirname, join, resolve } from "node:path";
+
+import { writeFileAtomic } from "./atomic";
+import { withLock } from "./locks";
 
 export type Status = "queued" | "processing" | "done" | "failed";
 
@@ -113,8 +116,8 @@ export function envCandidates(start = process.cwd()): string[] {
  * 删目录 = 这些一起没，不可恢复——所以调用方必须先让用户确认。
  * id 走 assertBatchId 白名单，避免拼出 `../` 之类的路径。
  */
-export async function deleteBatch(id: string): Promise<void> {
-  await rm(batchDir(id), { recursive: true, force: true });
+export async function deleteBatch(id: string, root = dataDir()): Promise<void> {
+  await rm(batchDir(id, root), { recursive: true, force: true });
 }
 
 /**
@@ -126,12 +129,41 @@ export function loadEnvFromCandidates(): void {
   for (const candidate of envCandidates()) loadEnv(candidate);
 }
 
-export function batchDir(id: string): string {
-  return join(dataDir(), "batches", assertBatchId(id));
+export function batchDir(id: string, root = dataDir()): string {
+  return join(root, "batches", assertBatchId(id));
 }
 
-function recordPath(id: string): string {
-  return join(batchDir(id), "batch.json");
+function recordPath(id: string, root = dataDir()): string {
+  return join(batchDir(id, root), "batch.json");
+}
+
+/** 同一批次的读改写排一条链；key 带上数据目录，测试用的临时目录互不干扰。 */
+export function withBatchLock<T>(id: string, task: () => Promise<T> | T, root = dataDir()): Promise<T> {
+  return withLock(`batch:${resolve(root)}:${assertBatchId(id)}`, task);
+}
+
+/**
+ * 批次的读改写：锁内重新读盘 → 修改 → 原子写回。
+ *
+ * 不要在锁外先读快照再调 saveBatch，否则 include 与动画写入会互相覆盖。
+ * 批次不存在返回 null；存在则一定会保存修改后的 record。
+ */
+export async function updateBatch<T>(
+  id: string,
+  mutate: (record: BatchRecord) => Promise<T> | T,
+  root = dataDir(),
+): Promise<T | null> {
+  return withBatchLock(
+    id,
+    async () => {
+      const record = await getBatch(id, root);
+      if (record === null) return null;
+      const result = await mutate(record);
+      await saveBatch(record, root);
+      return result;
+    },
+    root,
+  );
 }
 
 export async function createBatch(
@@ -171,29 +203,26 @@ export async function createBatch(
   return record;
 }
 
-export async function saveBatch(record: BatchRecord): Promise<void> {
-  await mkdir(batchDir(record.id), { recursive: true });
+export async function saveBatch(record: BatchRecord, root = dataDir()): Promise<void> {
+  await mkdir(batchDir(record.id, root), { recursive: true });
   // 临时文件 + rename：worker 写得频繁，前端又在轮询，不能让它读到半截 JSON
-  const target = recordPath(record.id);
-  const temp = `${target}.tmp`;
-  await writeFile(temp, JSON.stringify(record, null, 2), "utf8");
-  await rename(temp, target);
+  await writeFileAtomic(recordPath(record.id, root), JSON.stringify(record, null, 2));
 }
 
-export async function getBatch(id: string): Promise<BatchRecord | null> {
+export async function getBatch(id: string, root = dataDir()): Promise<BatchRecord | null> {
   try {
-    return JSON.parse(await readFile(recordPath(id), "utf8")) as BatchRecord;
+    return JSON.parse(await readFile(recordPath(id, root), "utf8")) as BatchRecord;
   } catch {
     return null;
   }
 }
 
-export async function listBatches(): Promise<BatchRecord[]> {
-  const root = join(dataDir(), "batches");
-  if (!existsSync(root)) return [];
+export async function listBatches(root = dataDir()): Promise<BatchRecord[]> {
+  const batchesRoot = join(root, "batches");
+  if (!existsSync(batchesRoot)) return [];
 
-  const ids = await readdir(root);
-  const all = await Promise.all(ids.map((id) => getBatch(id)));
+  const ids = await readdir(batchesRoot);
+  const all = await Promise.all(ids.map((id) => getBatch(id, root)));
   return all
     .filter((b): b is BatchRecord => b !== null)
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
