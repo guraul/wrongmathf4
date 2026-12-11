@@ -1,6 +1,6 @@
 # API.md — 接口清单
 
-> 最后更新: 2026-12-11 | commit: `06cf114`
+> 最后更新: 2026-12-11 | commit: `3b36600`
 > 覆盖路径: `packages/web/app/api/**`, `packages/web/app/home-screen.tsx`, `packages/web/app/batches/**`, `packages/web/app/bank/**`, `packages/web/lib/store.ts`, `packages/web/lib/include.ts`, `packages/web/lib/bank.ts`, `packages/web/lib/bank-paper.ts`, `packages/web/lib/bank-writeback.ts`
 
 ## 状态
@@ -12,7 +12,7 @@ Next.js App Router 的 API 路由共 12 个文件（`packages/web/app/api/` 下�
 
 | 方法 | 路径 | 入参 | 出参 |
 |---|---|---|---|
-| POST | `/api/batches` | multipart：`images`（可多个，仅图片，≤5 张）+ 可选 `mode`（`graded` 默认 / `ungraded`）+ 可选 `subject`（`math` 默认 / `english`）+ 可选 `fromPaper`（来源组卷批次 id，`[\w-]{1,64}`，见「题库回写」） | `{ id }`（201） |
+| POST | `/api/batches` | multipart：`images`（可多个，仅图片，≤5 张；单张 ≤20 MiB、整批 ≤50 MiB、像素 ≤6000 万）+ 可选 `mode`（`graded` 默认 / `ungraded`）+ 可选 `subject`（`math` 默认 / `english`）+ 可选 `fromPaper`（来源组卷批次 id，`[\w-]{1,64}`，见「题库回写」） | `{ id }`（201） |
 | GET | `/api/batches` | 可选 `?subject=math\|english`：只列该学科的批次（老批次没有 `subject` 字段按 math 算）；未知学科 → 400 | `{ batches: BatchSummary[] }`，按时间倒序；摘要见下 |
 | GET | `/api/batches/:id` | — | `{ batch: Batch }`（含 `kind` / `fromPaper` / `passedBankIds`） |
 | DELETE | `/api/batches/:id` | — | `{ ok: true }`；批次在 `queued` / `processing` → **409** |
@@ -42,8 +42,13 @@ Next.js App Router 的 API 路由共 12 个文件（`packages/web/app/api/` 下�
 
 - 一律 `{ error: string }`，HTTP 状态码与文案对应：非法 id / 非法入参 → 400；批次或资源不存在 → 404；
   批次正在被 worker 写（`queued` / `processing`）→ **409**；上游模型失败 → 502。
-- 上传：非 multipart → 400；无文件 → 400；超过 5 张 → 400；非图片 → 400；未知学科 → 400；`fromPaper`
-  不合法 → 400「来源卷子 id 不合法」。
+- 上传：非 multipart → 400；无文件 → 400；超过 5 张 → 400；非图片 MIME → 400；超单张 / 超整批大小 →
+  400；像素超限 → 400；伪造 MIME、损坏图片、不支持的格式（只收 JPEG / PNG / WebP，HEIF 取决于 sharp 构建）
+  → 400；未知学科 → 400；`fromPaper` 不合法 → 400「来源卷子 id 不合法」。
+- 上传限制集中在 `packages/core/src/ingest/upload.ts` 的 `UPLOAD_LIMITS`：单张 20 MiB、整批 50 MiB、
+  6000 万像素（取值理由见该文件注释）。服务端先用 multipart 的 `file.size` 拒绝超限，再逐张
+  `arrayBuffer()`；不会先把整批超限图读入内存。随后用 sharp 读真实元数据并解码缩略图，`file.type`
+  只做快速预筛，不能决定放行。
 
 ## 约定
 
@@ -88,7 +93,8 @@ Next.js App Router 的 API 路由共 12 个文件（`packages/web/app/api/` 下�
 - 动画接口是**按需生成**：批次处理时不预生成，点开才调（12–20 秒），已生成的直接回 `cached: true`。
 - `chat` 上下文 = 题目 + 讲解 + 最近 20 条历史（每条 content 截 2000 字符），120s 超时、不落盘，
   刷新即丢；对话失败返回 502 与 `error`。
-- **不支持 PDF 上传**：前端 `accept="image/*"`，服务端校验 `Content-Type`；PDF 只做出参（`/pdf` 导出）。
+- **不支持 PDF 上传**：前端 `accept="image/*"`，服务端按真实内容校验，只收 JPEG / PNG / WebP（HEIF 取决于
+  sharp 构建）；PDF 只做出参（`/pdf` 导出）。
 - 不做鉴权：只在家里局域网跑。需要外网再在反向代理层加 Basic Auth。
 - 删除批次：递归删除该批次目录（`batch.json`、`images/`、`worksheet.html`），原图、复刻卷、答案与讲解
   一起删，不可恢复；前端必须先二次确认。删批次不影响已复制的题库条目。

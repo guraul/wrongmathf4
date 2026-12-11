@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { isSubjectId } from "@wrongmath/core";
+import { readValidatedUploads, UPLOAD_LIMITS } from "@wrongmath/core/upload";
 
 import { createBatch, listBatchSummaries, type BatchMode } from "../../../lib/store";
 import { ensureRecovered, enqueue } from "../../../lib/worker";
@@ -36,18 +37,25 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "没有收到图片" }, { status: 400 });
   }
 
-  if (files.length > 5) {
-    return NextResponse.json({ error: `一次最多 5 张，收到 ${files.length} 张` }, { status: 400 });
+  if (files.length > UPLOAD_LIMITS.maxFiles) {
+    return NextResponse.json(
+      { error: `一次最多 ${UPLOAD_LIMITS.maxFiles} 张，收到 ${files.length} 张` },
+      { status: 400 },
+    );
   }
 
+  // MIME 只做快速预筛；真正的格式/损坏/像素校验交给 readValidatedUploads 解码判断。
   const notImage = files.find((f) => !f.type.startsWith("image/"));
   if (notImage !== undefined) {
     return NextResponse.json({ error: `只支持图片，收到 ${notImage.name}（${notImage.type || "未知类型"}）` }, { status: 400 });
   }
 
-  const images = await Promise.all(
-    files.map(async (file) => ({ name: file.name, buffer: Buffer.from(await file.arrayBuffer()) })),
-  );
+  // 先按 file.size 拒绝超限文件，再逐张读取；避免把整批超限图先读进内存。
+  const validated = await readValidatedUploads(files);
+  if (!validated.ok) {
+    return NextResponse.json({ error: validated.error }, { status: 400 });
+  }
+  const images = validated.images.map(({ name, buffer }) => ({ name, buffer }));
 
   const rawMode = form.get("mode");
   const mode: BatchMode = rawMode === "ungraded" ? "ungraded" : "graded";
