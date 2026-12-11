@@ -18,6 +18,63 @@ export const UPLOAD_LIMITS = {
 } as const;
 
 /**
+ * multipart 请求体比文件字节总和多出来的余量。
+ *
+ * part 的 boundary、Content-Disposition / Content-Type 头、文件名，加上 mode / subject / fromPaper
+ * 几个小字段，5 张图合计通常只有几 KB。这里留 1 MiB（整批上限的 2%），覆盖不同手机浏览器、
+ * 微信内置浏览器可能多加的表单字段和长文件名，又不会把「整批 50 MiB」实质放宽。
+ */
+export const UPLOAD_MULTIPART_OVERHEAD_BYTES = 1 * 1024 * 1024;
+
+/** 有 Content-Length 时允许的最大请求体：文件总上限 + multipart 结构开销。 */
+export const MAX_UPLOAD_REQUEST_BYTES =
+  UPLOAD_LIMITS.maxTotalBytes + UPLOAD_MULTIPART_OVERHEAD_BYTES;
+
+export interface UploadRequestRejection {
+  status: 413;
+  error: string;
+}
+
+/**
+ * 解析 multipart 之前的请求体预检（纯函数）。
+ *
+ * `request.formData()` 一旦调用就会把整个 multipart 请求体缓冲进内存；有 Content-Length 时
+ * 在 handler 最前面按「整批上限 + multipart 开销」拒绝，避免超大请求先整份进内存。
+ *
+ * 返回 null 表示放行：
+ * - 没有 Content-Length（chunked）或值不合法：交回现有 `file.size` 校验，这是已知边界；
+ * - 未超过请求体上限。
+ *
+ * 真正的流式 multipart 解析没有做，也不引入新依赖。
+ */
+export function checkRequestContentLength(
+  contentLength: string | null,
+): UploadRequestRejection | null {
+  if (contentLength === null) return null;
+  const trimmed = contentLength.trim();
+  if (trimmed === "") return null;
+
+  const bytes = Number(trimmed);
+  // 非有限值（NaN / ±Infinity）或负数不是合法字节数，交给底层 HTTP 解析器 / 现有流程。
+  if (!Number.isFinite(bytes) || bytes < 0) return null;
+  // 先按数值大小判断：十六位以上的合法 Content-Length 会超出 safe integer 范围，
+  // 若此时才做精度守卫就会因 !isSafeInteger 提前放行，超大请求被绕过预检。
+  // 任何有限非负数只要超过上限一律 413，不因精度问题放行。
+  if (bytes > MAX_UPLOAD_REQUEST_BYTES) {
+    return {
+      status: 413,
+      error:
+        `请求体 ${formatMiB(bytes)}，超过上传请求上限 ${formatMiB(MAX_UPLOAD_REQUEST_BYTES)}` +
+        `（整批 ${formatMiB(UPLOAD_LIMITS.maxTotalBytes)} + multipart 开销余量 ` +
+        `${formatMiB(UPLOAD_MULTIPART_OVERHEAD_BYTES)}）`,
+    };
+  }
+  // 未超限但非安全整数（如 "3.5"）仍视为非法值，放行给后续流程。
+  if (!Number.isSafeInteger(bytes)) return null;
+  return null;
+}
+
+/**
  * 只放行真正会进入管线的格式。
  *
  * 前端 `accept="image/*"` 会带出 GIF / TIFF / SVG 等，但管线和拍照场景都不需要；
