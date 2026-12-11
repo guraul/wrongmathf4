@@ -1,7 +1,7 @@
 # ARCHITECTURE.md — 管线与判定
 
-> 最后更新: 2026-12-08 | commit: `1397e25`
-> 覆盖路径: `packages/core/src/schema.ts`, `packages/core/src/ingest/**`, `packages/core/src/judge/**`, `packages/core/src/pipeline/**`, `packages/core/src/render/**`, `packages/core/src/vlm/**`, `packages/core/src/subject/**`, `packages/core/src/explain/**`, `packages/web/lib/worker.ts`
+> 最后更新: 2026-12-11 | commit: `06cf114`
+> 覆盖路径: `packages/core/src/schema.ts`, `packages/core/src/ingest/**`, `packages/core/src/judge/**`, `packages/core/src/pipeline/**`, `packages/core/src/render/**`, `packages/core/src/vlm/**`, `packages/core/src/subject/**`, `packages/core/src/explain/**`, `packages/web/lib/worker.ts`, `packages/web/lib/bank-*.ts`
 
 ## 五段管线
 
@@ -13,6 +13,8 @@
         │        └─ DeepSeek Flash，放大后送图，每页两轮
         └─ PDF→PNG、EXIF 旋转、放大 2–3 倍、红笔颜色掩膜
 ```
+
+错题库组卷的批次跳过前三段（题目直接来自题库条目），从 render 开始走同一条管线，见下文「错题库闭环」。
 
 ### 学科是配置，不是分支（M12 #170）
 
@@ -315,6 +317,40 @@
    只有明确回 `correct: true` 才翻回 right（置信 0.7），复核失败保持原判。
 
 进度日志记「未批改卷：N 道题的两次求解对不上，这批不判对错」「仲裁模型：…」「未批改卷：系统自行批改，判出 N 道错题」。
+
+### 错题库闭环：组卷批次与批改回写（M12 #208–#221）
+
+「入库 → 组卷 → 打印 → 再做 → 回写」是一个环，但**没有为它新起一条管线**：组卷产物就是一个普通批次，
+后续所有出口（HTML、PDF、答案页）原样复用。
+
+| 环节 | 入口 | 落盘 / 结构 |
+|---|---|---|
+| 入库 | 批次页「加入错题库」→ `POST /api/bank`（`lib/bank.ts`） | 按学科 + 归一化题干 + 答案去重；`status: active / removed`（软删），做对记 `passedAt` |
+| 组卷 | 题库页勾选 → `POST /api/bank/papers`（`lib/bank-paper.ts`） | 生成 `kind: "bank-paper"` 的 `BatchRecord`，`pages: []`、`wrong` 即勾选的题 |
+| 打印 | 批次页「下载 PDF」→ `/api/batches/:id/pdf` | 与上传批次同一条 `renderBatch` + PDF 管线，`kind` 只影响文案与按钮 |
+| 再做 | 组卷批次页「批改做完的卷子」→ `/?fromPaper=<paperId>` | 上传表单带 `fromPaper`，新批次记 `fromPaper` |
+| 回写 | `worker.ts` 跑完 → `lib/bank-writeback.ts` | 按题干相似度把本次判定对回 `evidence.bankItemId`，做对的记 `passed` |
+
+要点：
+
+- **组卷批次复用同一条管线**：`buildBankPaper()` 只拼结构（纯函数，不写盘、不渲染），
+  出卷就是 `renderBatch(record.wrong, { subject })`。所以组卷卷自动继承「不出现判定痕迹、重新编号、
+  英语排版开关」这些口径，不需要组卷专用分支。题库条目转题时（`toPaperQuestion`）
+  固定 `teacherMark: "wrong"`、`solverAnswer` 取题库答案、`evidence.bankItemId` 留源条目 id——
+  回写就靠这个 id 认人。
+- **回写按题干匹配，不按题号**：做过的卷子重新转写时，填空横线已被答案填上（`____` → 答案），
+  标点与空格也必然变，归一化全等匹配会整批落空（#217 修的正是这个）。
+  现在用**词元重叠度**：`tokens()` 取英文 `[a-z]{2,}` 与逐个汉字，`stemSimilarity` = 组卷题干词元
+  在本次题干里的命中率。命中率 `< 0.6`、或第一名与第二名相差 `< 0.15`（歧义）→ 记 `missing`，
+  **宁可漏记也不误记做对**。
+- **做对只记 `passed`，不自动删库**：`markPassed` 只写 `passedAt`，条目仍是 `active`；
+  批次记录 `passedBankIds` 驱动「这次做对 N 道」区（默认全选，点一下移出题库，走软删可复原）。
+  回写异常只写进批次日志，不把批次判失败——卷子已经批改完，题库是加分项。
+- **`BatchRecord` 新增两个字段**（`store.ts`）：`kind?: "upload" | "bank-paper"`（缺省上传）、
+  `fromPaper?: string`（这份卷子批改自哪个组卷批次）。老批次两个字段都没有，缺省即上传，无数据迁移。
+- **队列要区分「在跑」与「卡住」**（#219）：`QueueState` 多了 `processing: Set`，`pump` 取出批次时登记、
+  `finally` 注销，`recoverStuck` 跳过它。否则批次正在跑（已移出 `pending`）时会被当成卡住，
+  任何 `ensureRecovered()`（如打开题库页）都会把它重排，第一遍跑完立刻再跑一遍、VLM 调用翻倍。
 
 ### 红笔复核只记录，不翻案（M9）
 

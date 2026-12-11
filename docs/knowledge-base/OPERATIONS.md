@@ -1,7 +1,7 @@
 # OPERATIONS.md — 运行、部署与踩坑
 
-> 最后更新: 2026-12-08 | commit: `1397e25`
-> 覆盖路径: `packages/web/next.config.mjs`, `packages/web/lib/store.ts`, `packages/web/lib/worker.ts`, `.dsh/pipeline.json`, `pnpm-workspace.yaml`, `packages/core/src/ingest/io.ts`, `packages/core/src/pipeline/run.ts`, `packages/core/src/cli/mask.ts`, `packages/core/src/anim/chordTemplate.ts`, `packages/core/src/pdf/render.ts`
+> 最后更新: 2026-12-11 | commit: `06cf114`
+> 覆盖路径: `packages/web/next.config.mjs`, `packages/web/lib/store.ts`, `packages/web/lib/worker.ts`, `packages/web/lib/bank*.ts`, `packages/web/app/api/**`, `packages/web/app/batches/**`, `pnpm-workspace.yaml`, `packages/core/src/ingest/io.ts`, `packages/core/src/pipeline/run.ts`, `packages/core/src/pdf/render.ts`
 
 ## 环境变量
 
@@ -99,6 +99,44 @@ WRONGMATH_DATA_DIR=/tmp/wm pnpm dev   # 换数据目录
 批次跑完会**逐题生成讲解**（进度日志「生成讲解 n/m」），单题失败只记日志、占 `null`，
 不阻断批次；服务重启后首个批次请求会自动接回被中断的批次（`worker.ts` 的 `ensureRecovered()`，
 进度日志「服务重启过，这个批次被中断，已自动重新排队」）。
+
+批处理队列只在内存里（`globalThis.__wrongmathQueue`，`packages/web/lib/worker.ts`），
+`pending` 排队、`processing` 记录正在跑的批次。`recoverStuck()` 只把「queued/processing 且既不在
+pending 也不在 processing」的批次当卡住——`processing` 集合就是防误判的：没有它，打开题库页触发的
+`ensureRecovered()` 会把正在跑的批次清零重排，同一批 VLM 调用翻倍。重启/崩溃后没有 `processing` 记录，
+才会重新排队。
+
+## 错题库、组卷与批改回写
+
+**落盘位置**：题库是单个 JSON 文件 `$WRONGMATH_DATA_DIR/bank/bank.json`
+（缺省仓根 `data/bank/bank.json`，`packages/web/lib/bank.ts` 的 `bankPath()`）。
+写入走「同目录 `.tmp` + rename」；文件损坏直接抛错并停止读写，不会当空库覆盖。
+组卷批次仍是普通批次，记录在 `data/batches/<id>/batch.json`，只多一个 `kind: "bank-paper"`
+（上传批次缺省 `upload`，老批次无此字段），卷面 HTML 在建卷时写进同目录 `worksheet.html`。
+
+**组卷**：题库页勾选 → `POST /api/bank/papers`（`packages/web/app/api/bank/papers/route.ts`）。
+一次 1–60 道，必须同学科且状态 `active`；有条目不可用返回 409。生成的批次直接 `done`，
+不经过 worker，页面标题「错题库组卷」，PDF 仍走 `GET /api/batches/<id>/pdf`。
+题库条目的 `askedCount` 每次组卷 +1。
+
+**批改回写**：组卷批次页「批改做完的卷子」跳到 `/?subject=<学科>&fromPaper=<组卷批次id>`，
+上传时表单带 `fromPaper`，批次记录写入 `fromPaper`。worker 在批次收尾后按**词元重叠度**匹配
+（英文单词 + 汉字，相似度 ≥0.6、且比第二名高 ≥0.15 才算唯一命中，`packages/web/lib/bank-writeback.ts`）：
+做对的题在题库里记 `passedAt`，并把 id 写进批次的 `passedBankIds`。
+进度日志「回写题库：N 道做对，M 道仍错（，K 道没找到对应题）」是正常结果；
+「回写题库失败：…」只记日志，不改批次状态。匹配宁漏勿错：填空横线做过之后已被答案填上，
+重转写的标点/空格也不同，所以不能按题干全等匹配。批改批次页「这次做对 N 道」区默认全选，
+点「从题库移除」是软删（`status: "removed"`，题库页「已删除」可复原）；该区在 0 错题批次也显示。
+
+## 打印讲解（A4 家长版）
+
+答案页右上「打印讲解（A4）」→ `/batches/<id>/answers/print?print=1`
+（`packages/web/app/batches/[id]/answers/print/page.tsx`）。纯服务端渲染、无交互，不需要额外服务：
+
+- 带 `?print=1` 时等页面 `load` 后再调 `window.print()`，早调会打出空白页；页面自带「打印（A4）」按钮，打印时隐藏
+- 版式与复刻卷同口径：`@page margin: 0` + `body padding: 14mm`，每题一块 `break-inside: avoid`
+- 讲解为 `null` 的题显示「讲解未生成」；批次未 `done` 时顶部提示状态
+- 颜色与字体取自 `packages/web/lib/ui.ts` 的 `tokens`，打印页也不许写裸色值
 
 ## 知识库 stamp 的语义
 

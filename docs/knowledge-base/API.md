@@ -1,20 +1,20 @@
 # API.md — 接口清单
 
-> 最后更新: 2026-12-08 | commit: `1397e25`
-> 覆盖路径: `packages/web/app/api/**`, `packages/web/app/home-screen.tsx`, `packages/web/lib/store.ts`, `packages/web/lib/include.ts`
+> 最后更新: 2026-12-11 | commit: `06cf114`
+> 覆盖路径: `packages/web/app/api/**`, `packages/web/app/home-screen.tsx`, `packages/web/app/batches/**`, `packages/web/app/bank/**`, `packages/web/lib/store.ts`, `packages/web/lib/include.ts`, `packages/web/lib/bank.ts`, `packages/web/lib/bank-paper.ts`, `packages/web/lib/bank-writeback.ts`
 
 ## 状态
 
-Next.js App Router 的 API 路由共 9 个文件（`packages/web/app/api/` 下），页面与接口同进程。
+Next.js App Router 的 API 路由共 12 个文件（`packages/web/app/api/` 下），页面与接口同进程。
 `rerun` / `debug` 仍是计划，未实现。
 
 ## 现行路由
 
 | 方法 | 路径 | 入参 | 出参 |
 |---|---|---|---|
-| POST | `/api/batches` | multipart：`images`（可多个，仅图片，≤5 张）+ 可选 `mode`（`graded` 默认 / `ungraded`）+ 可选 `subject`（`math` 默认 / `english`） | `{ id }`（201） |
+| POST | `/api/batches` | multipart：`images`（可多个，仅图片，≤5 张）+ 可选 `mode`（`graded` 默认 / `ungraded`）+ 可选 `subject`（`math` 默认 / `english`）+ 可选 `fromPaper`（来源组卷批次 id，`[\w-]{1,64}`，见「题库回写」） | `{ id }`（201） |
 | GET | `/api/batches` | 可选 `?subject=math\|english`：只列该学科的批次（老批次没有 `subject` 字段按 math 算）；未知学科 → 400 | `{ batches: Batch[] }`，按时间倒序 |
-| GET | `/api/batches/:id` | — | `{ batch: Batch }` |
+| GET | `/api/batches/:id` | — | `{ batch: Batch }`（含 `kind` / `fromPaper` / `passedBankIds`） |
 | DELETE | `/api/batches/:id` | — | `{ ok: true }`；批次在 `queued` / `processing` → **409** |
 | GET | `/api/batches/:id/download` | 可选 `?inline=1`（`Content-Disposition: inline`，浏览器直接渲染）、`?embed=1`（去掉打印按钮与脚本，给 iframe 预览用） | 复刻卷 HTML，**按当前代码实时渲染**；缺省 `attachment` 下载 |
 | GET | `/api/batches/:id/pdf` | — | 复刻卷 PDF 字节（`application/pdf`）；没有错题 → 409 |
@@ -23,15 +23,21 @@ Next.js App Router 的 API 路由共 9 个文件（`packages/web/app/api/` 下�
 | POST | `/api/batches/:id/animations/:index` | 可选 `?refresh=1` 强制重生成 | `{ animation, cached }`；批次还在跑 → 409 |
 | GET | `/api/batches/:id/animations/:index/view` | — | 弦图动画 HTML；该题没有 `chord` 图形 → 404（前端退回分镜版） |
 | POST | `/api/batches/:id/chat` | `{ index: number, messages: [{role, content}] }` | `{ reply: string }` |
+| GET | `/api/bank` | 可选 `?subject=math\|english`（按学科过滤）、`?include=all`（连软删的 `removed` 一起给，复原用）；未知学科 → 400 | `{ items: BankItem[] }`；缺省只给 `active` |
+| POST | `/api/bank` | JSON `{ batchId: string, indices?: number[] }`；`indices` 缺省 = 该批次全部错题，元素必须是 `batch.wrong` 的合法下标 | `{ added, skipped, restored, total }`；无效 JSON / 批次 id / indices 非数组 → 400，批次不存在 → 404，批次无错题 → 400 |
+| PATCH | `/api/bank/:id` | JSON `{ action: "remove" \| "restore" }`（软删 / 复原，只影响题库副本） | `{ ok: true }`；未知 action → 400，条目不存在 → 404 |
+| DELETE | `/api/bank/:id` | — | `{ ok: true }`，从题库彻底删除；条目不存在 → 404 |
+| POST | `/api/bank/papers` | JSON `{ subject, ids: string[] }`（1–60 道，且都须是 `active` 同科条目） | `{ batchId, count }`：新建 `kind=bank-paper` 批次并写复刻卷；学科不合法 / 未勾选 / 超 60 → 400，部分条目不可用 → 409 |
 
-`GET /api/batches` 与 `GET /api/batches/:id` 先跑 `ensureRecovered()`（`packages/web/lib/worker.ts`）：
-服务重启后首个请求会把被中断的批次重新排队。
+`GET /api/batches`、`GET /api/batches/:id`、`/api/bank` 与 `/api/bank/*` 先跑 `ensureRecovered()`
+（`packages/web/lib/worker.ts`）：服务重启后首个请求会把被中断的批次重新排队。
 
 ## 错误约定
 
 - 一律 `{ error: string }`，HTTP 状态码与文案对应：非法 id / 非法入参 → 400；批次或资源不存在 → 404；
   批次正在被 worker 写（`queued` / `processing`）→ **409**；上游模型失败 → 502。
-- 上传：非 multipart → 400；无文件 → 400；超过 5 张 → 400；非图片 → 400；未知学科 → 400。
+- 上传：非 multipart → 400；无文件 → 400；超过 5 张 → 400；非图片 → 400；未知学科 → 400；`fromPaper`
+  不合法 → 400「来源卷子 id 不合法」。
 
 ## 约定
 
@@ -45,6 +51,21 @@ Next.js App Router 的 API 路由共 9 个文件（`packages/web/app/api/` 下�
   批次页勾选确认后并入 `wrong`（纯函数 `packages/web/lib/include.ts` 的 `applyIncluded` 负责校验下标、
   给 `explanations` / `animations` 补 `null` 占位，路由再重出 `worksheet.html`）。
   批次还在跑 → 409；下标越界 / 没勾选 → 400。
+- **错题库入库**（`POST /api/bank`）：把批次错题复制进题库（`packages/web/lib/bank.ts` 的 `toBankItem` +
+  `addToBank`）。一个条目 = 一道错题副本，只影响题库、不动原批次；去重键 = 学科 + 归一化题干 + 归一化答案，
+  同键 `active` → `skipped`，同键已被软删 → `restored` 回 `active`。批次页支持整批与逐题勾选
+  （`indices`）两种粒度，都走这一个接口。题库文件是 `data/bank/bank.json`（原子写，损坏时抛错不覆盖）。
+- **题库条目状态**（`PATCH` / `DELETE /api/bank/:id`）：`remove` 软删（`status: removed` + `removedAt`，
+  可在 `?include=all` 里复原），`delete` 彻底删；`passedAt` 由回写写入，`askedCount` 由组卷累加。
+- **从错题库组卷**（`POST /api/bank/papers`）：`buildBankPaper`（`packages/web/lib/bank-paper.ts`）把条目转成
+  `kind=bank-paper`、`status=done`、无 `pages` 的批次（题面 `evidence.bankItemId` 指回题库），
+  路由立即 `renderBatch` 写 `worksheet.html`，并把抽中条目的 `askedCount` +1。组卷批次走正常的
+  `/download` 与 `/pdf`（错题非空即可下载 PDF 打印）。
+- **题库回写 passed**：组卷批次页「去做这张卷」跳到 `/?fromPaper=<batchId>`，上传表单带 `fromPaper`；
+  管线跑完（`packages/web/lib/worker.ts`）若来源批次 `kind=bank-paper`，用 `matchPassedBankItems`
+  （`packages/web/lib/bank-writeback.ts`）按题干词元重叠度把本次判定对回题库条目（相似度 ≥0.6 且不被次优
+  歧义压过，宁可漏记不误记），做对的记 `passedAt` 并写入 `batch.passedBankIds`；批次页据此展示「这次做对了
+  N 道」，可一键 `PATCH /api/bank/:id { action: "remove" }` 移出题库。匹配失败/歧义只记 `missing`，不回写。
 - **下载是实时渲染**（2026-12-07 起）：`download` 先 `getBatch()`，批次有错题就用当前代码
   `renderBatch(batch.wrong, { subject })` 现拼 HTML——排版规则（尤其英语卷）随版本变，老批次存盘的
   `worksheet.html` 是旧排版，直接读会让家长看到过期样式；只有批次读不到或 `wrong` 为空才回落读存盘文件，
@@ -58,7 +79,7 @@ Next.js App Router 的 API 路由共 9 个文件（`packages/web/app/api/` 下�
 - **不支持 PDF 上传**：前端 `accept="image/*"`，服务端校验 `Content-Type`；PDF 只做出参（`/pdf` 导出）。
 - 不做鉴权：只在家里局域网跑。需要外网再在反向代理层加 Basic Auth。
 - 删除批次：递归删除该批次目录（`batch.json`、`images/`、`worksheet.html`），原图、复刻卷、答案与讲解
-  一起删，不可恢复；前端必须先二次确认。
+  一起删，不可恢复；前端必须先二次确认。删批次不影响已复制的题库条目。
 
 ## 计划中的路由（未实现）
 

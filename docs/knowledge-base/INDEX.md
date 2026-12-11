@@ -1,7 +1,7 @@
 # INDEX.md — 项目知识库索引总览
 
-> 最后更新: 2026-12-08 | commit: `1397e25`
-> 覆盖路径: `package.json`, `pnpm-workspace.yaml`, `.dsh/pipeline.json`, `packages/core/src/schema.ts`, `packages/core/src/ingest/**`, `packages/core/src/vlm/**`, `packages/core/src/subject/**`, `packages/core/src/anim/**`, `packages/core/src/pdf/**`, `packages/web/app/**`
+> 最后更新: 2026-12-11 | commit: `06cf114`
+> 覆盖路径: `package.json`, `pnpm-workspace.yaml`, `packages/core/src/schema.ts`, `packages/core/src/ingest/**`, `packages/core/src/vlm/**`, `packages/core/src/subject/**`, `packages/core/src/anim/**`, `packages/core/src/pdf/**`, `packages/web/app/**`, `packages/web/lib/bank*.ts`
 
 ## 使用说明
 
@@ -40,6 +40,9 @@
 | 图表分级渲染（table/chord/polygon/panels 画出来，复杂图裁原图并复核） | 现行（`packages/core/src/render/`） |
 | HTML 复刻渲染 + 复刻卷 PDF 导出 | 现行（`packages/core/src/render/`、`packages/core/src/pdf/`） |
 | 错题讲解（家长版答案页四段 + 追问对话） | 现行（`packages/core/src/explain/`、`packages/web/app/batches/`） |
+| 讲解 A4 打印（服务端渲染、无交互、浏览器直接打印） | 现行（`packages/web/app/batches/[id]/answers/print/`） |
+| 错题库（批次错题入库、按学科+题干+答案去重、软删/复原、勾选组卷） | 现行（`packages/web/lib/bank.ts`、`packages/web/lib/bank-paper.ts`、`packages/web/app/bank/`） |
+| 错题库组卷批次的批改回写（词元重叠度匹配，做对记 `passedAt` 并可从题库移出） | 现行（`packages/web/lib/bank-writeback.ts`、`packages/web/lib/worker.ts`） |
 | 讲解动画（按题生成、点开才生成、可播放；英语不做） | 现行（`packages/core/src/anim/`） |
 | 疑似错题候选清单（老师有标记但系统没判错 → 批次页勾选加回复刻卷） | 现行（`packages/web/lib/include.ts`） |
 | 上传 / 学科入口 / 列表 / 错题清单 / 看原图 / 下载界面 | 现行（`packages/web/app/`） |
@@ -94,8 +97,11 @@ wrongmathf4/
 | 渲染 | `packages/core/src/render/` | 结构化数据 → HTML；渲染前带圈小问合并（`merge.ts`）；英语卷排版（`english.ts`：标点整理、阅读材料拆分、按题型给答题行） |
 | 图形 | `packages/core/src/render/figures.ts` | 参数 → SVG；`table` 出 HTML 表格，`image` 内联裁图；`FIGURE_CSS` 供答案页复用 |
 | PDF | `packages/core/src/pdf/` | PDFKit 排版复刻卷 A4 PDF（七种图形矢量绘制） |
-| 接口 | `packages/web/app/api/` | 上传、查询、下载、PDF、原图、追问、动画、疑似错题并入 |
-| 界面 | `packages/web/app/` | 上传页（学科选择）、列表页、批次页、原图页、答案页 |
+| 接口 | `packages/web/app/api/` | 上传、查询、下载、PDF、原图、追问、动画、疑似错题并入、错题库（列表/入库/删除复原/组卷） |
+| 界面 | `packages/web/app/` | 上传页（学科选择）、列表页、批次页、原图页、答案页、错题库页 |
+| 错题库 | `packages/web/lib/bank.ts` | 条目模型、去重键、入库/软删/复原/记做对；数据在 `data/bank/bank.json` |
+| 组卷 | `packages/web/lib/bank-paper.ts` | 题库条目 → `kind: "bank-paper"` 批次记录（可下载 PDF 打印） |
+| 回写 | `packages/web/lib/bank-writeback.ts` | 组卷批次重新批改后，按题干词元重叠度匹配并记 `passedAt` |
 
 ## 速查表
 
@@ -108,6 +114,7 @@ wrongmathf4/
 | 渲染复刻卷 | `pnpm render <questions.json> <输出.html>`（CLI 不传学科，出的是数学版） |
 | 起界面 | `pnpm dev`（http://localhost:19238） |
 | 导出复刻卷 PDF | 网页「下载 PDF（可打印）」，见 OPERATIONS |
+| 错题库组卷 / 批改回写 | `/bank?subject=math` 勾选 → 生成卷子；批完在首页带 `?fromPaper=<批次id>` 上传，见 `packages/web/lib/bank*.ts` |
 | 类型检查 | `pnpm typecheck` |
 | 建任务分支 | `scripts/pipeline/new-task.sh <issue号>` |
 | 开 PR | `scripts/pipeline/open-pr.sh` |
