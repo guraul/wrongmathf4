@@ -18,6 +18,7 @@ import {
   type BatchRecord,
 } from "./store";
 import { loadBank, markPassed, saveBank, withBankLock } from "./bank";
+import { createProgressSaver, type ProgressSaver } from "./progress-save";
 
 /**
  * 进程内串行队列。
@@ -225,12 +226,31 @@ async function processBatchLocked(id: string): Promise<void> {
   const record = await getBatch(id);
   if (record === null) return;
 
+  // 进度落盘与批次锁同寿：整批期间锁只由本进程持有，直接 saveBatch 即可，
+  // 不能再走 updateBatch——那会重复获取同一把锁，直接死锁。
+  const progress = createProgressSaver({ save: () => saveBatch(record) });
+
+  try {
+    await runBatchBody(record, id, progress);
+  } finally {
+    // 成功或异常都要清掉定时器并等已发起的写入收尾，避免迟到的进度覆盖最终状态
+    await progress.dispose();
+  }
+}
+
+/** 真正的批次处理体；拆出来是为了让锁内的 try/finally 只负责进度落盘的收尾。 */
+async function runBatchBody(
+  record: BatchRecord,
+  id: string,
+  progress: ProgressSaver,
+): Promise<void> {
   const built = createClient();
   if ("error" in built) {
     record.status = "failed";
     record.error = built.error;
     push(record, built.error);
-    await saveBatch(record);
+    // 批次终态：写不进去必须把异常传回 pump，否则磁盘会永远停在 processing
+    await progress.saveNow({ critical: true });
     return;
   }
 
@@ -238,7 +258,7 @@ async function processBatchLocked(id: string): Promise<void> {
 
   record.status = "processing";
   push(record, `使用 ${label}`);
-  await saveBatch(record);
+  await progress.saveNow();
 
   // 未批改模式：仲裁换一个模型，别让主模型自己确认自己算错的数
   const subject = record.subject ?? "math";
@@ -259,14 +279,18 @@ async function processBatchLocked(id: string): Promise<void> {
   for (const [index, page] of record.pages.entries()) {
     page.status = "processing";
     push(record, `第 ${index + 1}/${record.pages.length} 页开始处理：${page.name}`);
-    await saveBatch(record);
+    await progress.saveNow();
 
     try {
       const questions = await runPage(join(batchDir(id), "images", page.file), client, {
         subject,
         mode: record.mode ?? "graded",
         adjudicator: adjudicator?.client,
-        onProgress: (message) => push(record, `  页 ${index + 1}：${message}`),
+        // onProgress 是同步回调：先改内存日志，再让节流器按窗口落盘
+        onProgress: (message) => {
+          push(record, `  页 ${index + 1}：${message}`);
+          progress.mark();
+        },
       });
 
       page.status = "done";
@@ -295,7 +319,8 @@ async function processBatchLocked(id: string): Promise<void> {
       push(record, `  页 ${index + 1} 失败：${page.error}`);
     }
 
-    await saveBatch(record);
+    // 页结束是关键状态：这一步写失败必须传到 pump（标 failed），不能静默停在 processing
+    await progress.saveNow({ critical: true });
   }
 
   record.wrong = allWrong;
@@ -353,12 +378,18 @@ async function processBatchLocked(id: string): Promise<void> {
           record,
           `  讲解生成失败（${question.originalNo}）：${error instanceof Error ? error.message : String(error)}`,
         ),
+      // #229 限流并行后讲解阶段可能静默很久：每完成一道就记一行并节流落盘，
+      // 让 3 秒轮询能看到「讲解进度 x/y」，而不是整批结束前一直不动。
+      onProgress: (done, total) => {
+        push(record, `  讲解进度：${done}/${total}`);
+        progress.mark();
+      },
     });
     record.explanations = explanations;
-    await saveBatch(record);
+    await progress.saveNow();
     record.status = "done";
     push(record, `批次完成：${donePages} 页，${allWrong.length} 道错题`);
   }
 
-  await saveBatch(record);
+  await progress.saveNow({ critical: true });
 }

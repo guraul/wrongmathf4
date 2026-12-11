@@ -48,6 +48,8 @@ export interface GenerateExplanationsOptions {
   onStart?: (total: number) => void;
   /** 单题失败回调；失败的题在返回数组里仍占一个 null，不影响其它题 */
   onError?: (question: Question, index: number, error: unknown) => void;
+  /** 每完成一道（成功或失败）回调一次，便于长阶段把已完成的进度落盘 */
+  onProgress?: (done: number, total: number) => void;
 }
 
 /**
@@ -65,10 +67,20 @@ export async function generateExplanations(
 ): Promise<Array<Explanation | null>> {
   opts.onStart?.(questions.length);
 
+  const total = questions.length;
+  let done = 0;
   const settled = await mapWithLimit(
     questions,
     opts.concurrency ?? DEFAULT_CONCURRENCY,
-    (question) => generateExplanation(client, question, profile),
+    async (question) => {
+      try {
+        return await generateExplanation(client, question, profile);
+      } finally {
+        // 放在 finally：失败也算完成，调用方才能看到真实进度条推进
+        done += 1;
+        opts.onProgress?.(done, total);
+      }
+    },
   );
 
   return settled.map((result, index) => {
