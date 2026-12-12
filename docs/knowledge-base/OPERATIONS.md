@@ -1,7 +1,7 @@
 # OPERATIONS.md — 运行、部署与踩坑
 
-> 最后更新: 2026-12-11 | commit: `06cf114`
-> 覆盖路径: `packages/web/next.config.mjs`, `packages/web/lib/store.ts`, `packages/web/lib/worker.ts`, `packages/web/lib/bank*.ts`, `packages/web/app/api/**`, `packages/web/app/batches/**`, `pnpm-workspace.yaml`, `packages/core/src/ingest/io.ts`, `packages/core/src/pipeline/run.ts`, `packages/core/src/pdf/render.ts`
+> 最后更新: 2026-12-12 | commit: `072d628`
+> 覆盖路径: `package.json`, `packages/web/next.config.mjs`, `packages/web/lib/**`, `packages/web/app/**`, `pnpm-workspace.yaml`, `packages/core/src/ingest/**`, `packages/core/src/pipeline/run.ts`, `packages/core/src/pdf/render.ts`, `packages/core/src/util/limit.ts`, `test/setup.ts`
 
 ## 环境变量
 
@@ -14,6 +14,7 @@
 | `WRONGMATH_DATA_DIR` | 仓根 `data/` | 上传件与产物根目录（`packages/web/lib/store.ts` 读它） |
 | `WM_VLM_TIMEOUT_MS` | `600000`（600s） | 单次模型调用超时；只接受 60s–1h 之间的值，越界回落缺省（`packages/web/lib/worker.ts` 的 `readTimeoutMs()`） |
 | `WM_ADJUDICATOR_MODEL` | `hy4-flash` | **仲裁**（换模型复核判错题）用的模型（`packages/web/lib/worker.ts` 的 `createAdjudicator()`）：未批改卷全量复核 + 英语「求解兜底判出的错题」复核；仅 `opencode-go` 提供方下有缺省值，与主模型相同或为空则不建仲裁 |
+| `RUN_LIVE_GOLDEN` | 无 | 仅从 shell 读：`1` 时放行真实网络与 golden；**不要写进 `.env`**，否则默认测试入口会被误开 |
 
 模型提供方与 key 的对应关系：
 
@@ -53,9 +54,10 @@ pnpm render test/fixtures/2026-11-17/wrong.json test/screenshots/worksheet.html 
 ```
 
 `pnpm test` 始终离线：即使 `.env` 配好了模型 key，真实 golden 也会跳过并在输出里打印原因；
-测试进程对外部 `fetch` 设有离线门禁，意外外呼会直接报错而不是静默发请求。需要真机回归时用
-`RUN_LIVE_GOLDEN=1 pnpm test` 或 `pnpm test:golden`——开关只从 shell 环境读，别写进 `.env`，
-否则默认入口会被误开。
+`test/setup.ts` 会替换 `globalThis.fetch`，除 `localhost` / `127.0.0.1` / `::1` 外一律拒绝并提示
+「[离线门禁] 默认测试禁止真实网络请求」。需要真机回归时用 `RUN_LIVE_GOLDEN=1 pnpm test` 或
+`pnpm test:golden`（只跑 `packages/core/test/golden.test.ts`）——开关只从 shell 环境读，别写进
+`.env`，否则默认入口会被误开。
 
 `pnpm mask` 必须在**仓根**执行：脚本是 `tsx packages/core/src/cli/mask.ts`，
 若用 `pnpm -F @wrongmath/core mask`，工作目录会切到包内，相对路径就找不到了。
@@ -112,11 +114,21 @@ pending 也不在 processing」的批次当卡住——`processing` 集合就是
 `ensureRecovered()` 会把正在跑的批次清零重排，同一批 VLM 调用翻倍。重启/崩溃后没有 `processing` 记录，
 才会重新排队。
 
+**列表与轮询**：首页/批次页走 `GET /api/batches` 摘要（`wrong` 只给 `wrongCount`，不带完整错题、
+讲解、动画、日志），只在存在 `queued` / `processing` 时每 3 秒轮询，全部 `done` / `failed` 后自动停表；
+首拉失败或刚上传待确认时按 10 秒慢速重试，同一时刻只保留一个请求，晚到的旧响应会被丢弃
+（`packages/web/lib/polling.ts`）。
+
 ## 错题库、组卷与批改回写
 
 **落盘位置**：题库是单个 JSON 文件 `$WRONGMATH_DATA_DIR/bank/bank.json`
 （缺省仓根 `data/bank/bank.json`，`packages/web/lib/bank.ts` 的 `bankPath()`）。
 写入走「同目录 `.tmp` + rename」；文件损坏直接抛错并停止读写，不会当空库覆盖。
+**写入串行化**：批次与题库的读改写都过 `withLock`（key 为 `batch:<数据根>:<id>` / `bank:<数据根>`，
+锁表挂 `globalThis`，避免 Next 多份路由模块各持一份 Map）；worker 处理期间一直持有该批次锁，
+接口侧 `updateBatch` 在锁内重读再写。批次进度由 `packages/web/lib/progress-save.ts` 节流，
+最多每 5 秒落一次盘，所有 `saveBatch` 串成一条写入链；页结束 / 批次终态走 `critical` 写入，
+失败会把批次标 `failed`，不会永远停在 `processing`。
 组卷批次仍是普通批次，记录在 `data/batches/<id>/batch.json`，只多一个 `kind: "bank-paper"`
 （上传批次缺省 `upload`，老批次无此字段），卷面 HTML 在建卷时写进同目录 `worksheet.html`。
 
@@ -177,6 +189,16 @@ pending 也不在 processing」的批次当卡住——`processing` 集合就是
 ## 已知陷阱
 
 - **多页合并**：一个批次产出恰好一份复刻卷，不同作业要分开上传。
+- **上传 413 / 400 先分清是哪道闸**：有 `Content-Length` 且请求体 >51 MiB（整批 50 MiB + 1 MiB
+  multipart 余量）→ **413**，在 `formData()` 之前直接拒绝，不会把整份请求读进内存；chunked 请求没有
+  长度，只能回落到逐文件校验（已知边界）。**400** 常见于：0 张、超过 5 张、单张 >20 MiB、整批 >50 MiB、
+  解码后 >6000 万像素、MIME 不是 `image/*`、真实内容不是 JPEG / PNG / WebP（HEIF 取决于 sharp 构建）。
+- **429 是提供方限流，不是批次坏了**：转写、裁图复核、讲解、表格抽取各自一个限流器，默认并发 2；
+  新调用撞 429 / rate limit 后该限流器把并发临时降到 1（冷却 10s，窗口内连续成功 3 次提前恢复），
+  已在跑的调用不中断，重试与退避仍由 `VlmClient` 负责。持续 429 时先保证一次只跑一个批次，必要时
+  `WM_PROVIDER=deepseek` 换提供方；并发数与冷却窗口没有环境变量。
+- **进度看起来“卡住”先等一个节流窗口**：批次进度最多每 5 秒落一次盘，短时间日志不更新是正常的；
+  超过 5 秒仍无变化再看服务端日志，页结束 / 终态的 critical 写入失败会把批次标 `failed`，不会永停 `processing`。
 - **上传页的「卷子类型」单选决定批次模式**：`ungraded`（未批改）时系统先自动批改再挑错题，
   批次首条日志记「模式：未批改卷（系统先自动批改）」；进度里出现
   「未批改卷：N 道题的两次求解对不上」「仲裁模型：hy4-flash」「复核判定学生答对，移出错题」都是正常日志，不是报错。
@@ -228,6 +250,8 @@ batch.json → PDFKit 排版（A4、14mm 边距、自动分页）→ GET /api/ba
 - 英语卷按学科排版：`renderWorksheetPdf` 收 `subject`（缺省数学），英语分支不印原卷题号、
   任务说明与阅读材料单独成块（9.5pt / 9pt 小字缩进 + 左边线）、答题横线按题型 0–3 行；
   **数学分支的几何常量（起始 22、行距 24、空白高 56）保持不变**，只有英语分支用 20 / 26 行距
+- 英语长阅读由 `flowText` 显式分页并预留 `tailReserve`（给后面的小问与答题区留位置），不再交给
+  PDFKit 隐式换页；出现材料中途断句、末尾多空白页时先查 `render.ts` 的分页参数，别动数学分支几何
 - 中文字体：优先手机 `/system/fonts/NotoSansCJK-Regular.ttc`，开发机退 Arial Unicode；
   注册后用「汉字宽度≈数字两倍 + 全角括号同宽」校验，TTC family 给错会退化成乱码
 - `pdfkit` 必须保持 external（打进 bundle 会触发 Next require-hook 的 `import.meta.url` 报错），

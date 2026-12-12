@@ -1,6 +1,6 @@
 # API.md — 接口清单
 
-> 最后更新: 2026-12-11 | commit: `10a1275`
+> 最后更新: 2026-12-12 | commit: `072d628`
 > 覆盖路径: `packages/web/app/api/**`, `packages/web/app/home-screen.tsx`, `packages/web/app/batches/**`, `packages/web/app/bank/**`, `packages/web/lib/store.ts`, `packages/web/lib/include.ts`, `packages/web/lib/bank.ts`, `packages/web/lib/bank-paper.ts`, `packages/web/lib/bank-writeback.ts`
 
 ## 状态
@@ -12,22 +12,22 @@ Next.js App Router 的 API 路由共 12 个文件（`packages/web/app/api/` 下�
 
 | 方法 | 路径 | 入参 | 出参 |
 |---|---|---|---|
-| POST | `/api/batches` | multipart：`images`（可多个，仅图片，≤5 张；单张 ≤20 MiB、整批 ≤50 MiB、像素 ≤6000 万；有 `Content-Length` 时请求体 ≤51 MiB）+ 可选 `mode`（`graded` 默认 / `ungraded`）+ 可选 `subject`（`math` 默认 / `english`）+ 可选 `fromPaper`（来源组卷批次 id，`[\w-]{1,64}`，见「题库回写」） | `{ id }`（201） |
-| GET | `/api/batches` | 可选 `?subject=math\|english`：只列该学科的批次（老批次没有 `subject` 字段按 math 算）；未知学科 → 400 | `{ batches: BatchSummary[] }`，按时间倒序；摘要见下 |
+| POST | `/api/batches` | multipart：`images`（1–5 张；单张 >0 且 ≤20 MiB、整批 ≤50 MiB、像素 ≤6000 万；真实内容只收 JPEG / PNG / WebP，HEIF 取决于 sharp 构建，MIME 仅预筛；有 `Content-Length` 且请求体 >51 MiB → 413）+ 可选 `mode`（`graded` 默认 / `ungraded`）+ 可选 `subject`（`math` 默认 / `english`）+ 可选 `fromPaper`（来源组卷批次 id，`[\w-]{1,64}`，见「题库回写」） | `{ id }`（201） |
+| GET | `/api/batches` | 可选 `?subject=math\|english`：只列该学科的批次（老批次没有 `subject` 字段按 math 算）；未知学科 → 400 | `{ batches }`（摘要列表，字段按代码实际），按时间倒序 |
 | GET | `/api/batches/:id` | — | `{ batch: Batch }`（含 `kind` / `fromPaper` / `passedBankIds`） |
 | DELETE | `/api/batches/:id` | — | `{ ok: true }`；批次在 `queued` / `processing` → **409** |
 | GET | `/api/batches/:id/download` | 可选 `?inline=1`（`Content-Disposition: inline`，浏览器直接渲染）、`?embed=1`（去掉打印按钮与脚本，给 iframe 预览用） | 复刻卷 HTML，**按当前代码实时渲染**；缺省 `attachment` 下载 |
 | GET | `/api/batches/:id/pdf` | — | 复刻卷 PDF 字节（`application/pdf`）；没有错题 → 409 |
 | GET | `/api/batches/:id/images/:name` | `name` 必须在 `batch.pages[].file` 白名单里（白名单同时挡住 `../` 路径穿越） | 原图字节，按扩展名给 `Content-Type`，长缓存 |
-| POST | `/api/batches/:id/include` | JSON `{ indices: number[] }`（`batch.excluded` 的下标） | `{ batch }`：勾选的疑似错题并入错题并重出复刻卷 |
+| POST | `/api/batches/:id/include` | JSON `{ indices: number[] }`（`batch.excluded` 的下标，非空、整数、不越界） | `{ batch }`：勾选的疑似错题并入 `wrong` 并重出复刻卷；非法 id / 非法 JSON / 下标非法 → 400，批次不存在 → 404，批次在 `queued` / `processing` → 409，复刻卷重生成失败 → 500（题目已并入，仅返回 `{ error }`） |
 | POST | `/api/batches/:id/animations/:index` | 可选 `?refresh=1` 强制重生成 | `{ animation, cached }`；批次还在跑 → 409 |
 | GET | `/api/batches/:id/animations/:index/view` | — | 弦图动画 HTML；该题没有 `chord` 图形 → 404（前端退回分镜版） |
 | POST | `/api/batches/:id/chat` | `{ index: number, messages: [{role, content}] }` | `{ reply: string }` |
 | GET | `/api/bank` | 可选 `?subject=math\|english`（按学科过滤）、`?include=all`（连软删的 `removed` 一起给，复原用）；未知学科 → 400 | `{ items: BankItem[] }`；缺省只给 `active` |
-| POST | `/api/bank` | JSON `{ batchId: string, indices?: number[] }`；`indices` 缺省 = 该批次全部错题，元素必须是 `batch.wrong` 的合法下标 | `{ added, skipped, restored, total }`；无效 JSON / 批次 id / indices 非数组 → 400，批次不存在 → 404，批次无错题 → 400 |
+| POST | `/api/bank` | JSON `{ batchId: string, indices?: number[] }`；`batchId` 须匹配 `[\w-]{1,64}`，`indices` 缺省 = 该批次全部错题，元素必须是 `batch.wrong` 的整数下标 | `{ added, skipped, restored, total }`；无效 JSON / 批次 id / indices 非数组或下标非法 → 400，批次不存在 → 404，批次无错题 → 400 |
 | PATCH | `/api/bank/:id` | JSON `{ action: "remove" \| "restore" }`（软删 / 复原，只影响题库副本） | `{ ok: true }`；未知 action → 400，条目不存在 → 404 |
 | DELETE | `/api/bank/:id` | — | `{ ok: true }`，从题库彻底删除；条目不存在 → 404 |
-| POST | `/api/bank/papers` | JSON `{ subject, ids: string[] }`（1–60 道，且都须是 `active` 同科条目） | `{ batchId, count }`：新建 `kind=bank-paper` 批次并写复刻卷；学科不合法 / 未勾选 / 超 60 → 400，部分条目不可用 → 409 |
+| POST | `/api/bank/papers` | JSON `{ subject, ids: string[] }`（1–60 个 id，元素须是字符串，且都须是 `active` 同科条目） | `{ batchId, count }`：新建 `kind=bank-paper` 批次并写复刻卷；学科不合法 / ids 非数组或为空 / 超 60 / 含非字符串 / 一道都不可用 → 400，仅部分条目不可用 → 409 |
 
 `GET /api/batches`、`GET /api/batches/:id`、`/api/bank` 与 `/api/bank/*` 先跑 `ensureRecovered()`
 （`packages/web/lib/worker.ts`）：服务重启后首个请求会把被中断的批次重新排队。
@@ -41,10 +41,15 @@ Next.js App Router 的 API 路由共 12 个文件（`packages/web/app/api/` 下�
 ## 错误约定
 
 - 一律 `{ error: string }`，HTTP 状态码与文案对应：非法 id / 非法入参 → 400；批次或资源不存在 → 404；
-  批次正在被 worker 写（`queued` / `processing`）→ **409**；上游模型失败 → 502。
+  批次正在被 worker 写（`queued` / `processing`）或组卷勾选里有已删除 / 学科不符的条目 → **409**；
+  上游模型失败 → 502。
 - 上传：非 multipart → 400；无文件 → 400；超过 5 张 → 400；非图片 MIME → 400；超单张 / 超整批大小 →
   400；像素超限 → 400；伪造 MIME、损坏图片、不支持的格式（只收 JPEG / PNG / WebP，HEIF 取决于 sharp 构建）
   → 400；未知学科 → 400；`fromPaper` 不合法 → 400「来源卷子 id 不合法」。
+- **题库 / 组卷**：请求体非法 JSON、`batchId` 不合 `[\w-]{1,64}`、`indices` 非数组或下标非法、
+  `action` 非 `remove` / `restore`、`ids` 非数组或为空 / 超 60 / 含非字符串 / 一道都不可用 → 400；
+  条目或批次不存在 → 404；组卷仅部分条目不可用 → **409**（需刷新重试）。
+- **上传请求体**：有 `Content-Length` 且超过 51 MiB → **413**（见下），其余上传校验失败均为 400。
 - **请求体预检**（2026-12-11 起）：handler 最前面读 `Content-Length`，超过「整批 50 MiB + 1 MiB multipart
   开销余量」= 51 MiB 直接 **413**，不调用 `request.formData()`。余量覆盖 boundary、part 头和
   `mode` / `subject` / `fromPaper` 等小字段（5 张图通常只有几 KB），正常手机拍照上传不受影响。
@@ -84,12 +89,14 @@ Next.js App Router 的 API 路由共 12 个文件（`packages/web/app/api/` 下�
   `kind=bank-paper`、`status=done`、无 `pages` 的批次（题面 `evidence.bankItemId` 指回题库），
   路由立即 `renderBatch` 写 `worksheet.html`，并把抽中条目的 `askedCount` +1。组卷批次走正常的
   `/download` 与 `/pdf`（错题非空即可下载 PDF 打印）。
-- **题库回写 passed**：组卷批次页「去做这张卷」跳到 `/?fromPaper=<batchId>`，上传表单带 `fromPaper`；
-  管线跑完（`packages/web/lib/worker.ts`）若来源批次 `kind=bank-paper`，用 `matchPassedBankItems`
-  （`packages/web/lib/bank-writeback.ts`）按题干词元重叠度 + 组卷顺序做全局一对一分配，把本次判定对回
-  题库条目（相似度低于 0.6 不建边；分配后仍有空闲候选差距 <0.15 或题干完全重复则记 missing，
-  宁可漏记不误记），做对的记 `passedAt` 并写入 `batch.passedBankIds`；批次页据此展示「这次做对了
-  N 道」，可一键 `PATCH /api/bank/:id { action: "remove" }` 移出题库。匹配失败/歧义只记 `missing`，不回写。
+- **题库回写 passed**：组卷批次每道题带 `evidence.bankItemId`；组卷页「去做这张卷」跳到 `/?fromPaper=<batchId>`，
+  上传表单带 `fromPaper`；管线跑完（`packages/web/lib/worker.ts`）若来源批次 `kind=bank-paper`，用
+  `matchPassedBankItems`（`packages/web/lib/bank-writeback.ts`）按题干词元重叠度做全局一对一分配
+  （一道转写题最多认领一道题库题、一道题库题也最多被认领一次；相似度 <0.6 不建边，组卷顺序仅加
+  最多 0.05，分配后空闲候选差距 <0.15 或题干完全重复记 missing），做对的记 `passedAt` 并把本次
+  做对的 id **覆盖**写入 `batch.passedBankIds`（`stillWrong` / `missing` 不写入）；批次页据此展示
+  「这次做对了 N 道」，可一键 `PATCH /api/bank/:id { action: "remove" }` 移出题库。匹配失败/歧义
+  只记 `missing`，不回写。
 - **下载是实时渲染**（2026-12-07 起）：`download` 先 `getBatch()`，批次有错题就用当前代码
   `renderBatch(batch.wrong, { subject })` 现拼 HTML——排版规则（尤其英语卷）随版本变，老批次存盘的
   `worksheet.html` 是旧排版，直接读会让家长看到过期样式；只有批次读不到或 `wrong` 为空才回落读存盘文件，

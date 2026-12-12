@@ -1,6 +1,6 @@
 # CONVENTIONS.md — 编码约定与红线
 
-> 最后更新: 2026-12-08 | commit: `1397e25`
+> 最后更新: 2026-12-12 | commit: `072d628`
 > 覆盖路径: `tsconfig.base.json`, `vitest.config.ts`, `package.json`, `packages/core/src/ingest/pixels.ts`, `packages/core/src/pdf/render.ts`, `packages/core/src/render/english.ts`, `packages/core/test/english-render.test.ts`
 
 ## 代码
@@ -19,6 +19,9 @@
 - 契约与管线测试放在 `packages/core/test/`，用真实卷面数据当样例（见 `test/fixtures/`）。
 - Web 侧的纯函数测试（`applyIncluded`、学科搜索过滤这类）放 `packages/web/test/`，与页面代码同包。
 - golden 回归只比结构化数据，不比像素。
+- **默认测试必须离线**：`pnpm test` 即使 `.env` 里配了 key 也不得访问真实模型——`test/setup.ts`
+  会劫持 `fetch`，非回环地址直接 reject。真实 golden 只在 `RUN_LIVE_GOLDEN=1`（或根
+  `package.json` 的 `pnpm test:golden`）且模型 key 可用时执行；新增联网测试必须挂在这个开关后面。
 - 纯函数改动就地配纯函数测试：英语卷排版（标点整理、题干拆分、答题行数、HTML 结构、数学不受影响）
   8 条在 `packages/core/test/english-render.test.ts`，改 `packages/core/src/render/english.ts` 先跑它。
 
@@ -51,6 +54,9 @@
 - 不在主工作区改码：所有改动走 `scripts/pipeline/new-task.sh` 建的 worktree。
 - 不引打印机直连：`scripts/print-agent` 与 `print-agent` 根脚本已随 b24f123 删除，打印一律走导出 PDF；
   要动打印就改 `packages/core/src/pdf/render.ts`，别把外设依赖加回来。
-- **数学卷 PDF 的答题横线几何常量（起始 22、行距 24、空白高 56）不许顺手改**：那是数学卷的既定版面，
-  英语卷的新行距（起始 20、行距 26、按题型 0–3 行）只在英语分支生效。`renderWorksheetPdf` 里
-  用 `split === null` 区分两条路径，改排版前先确认没把数学分支一起带走——2026-12-07 的评审就为此打回过一次。
+- **数学卷 PDF 的答题横线几何常量（起始 22、行距 24、空白高 56）不许顺手改**：已导出为
+  `MATH_ANSWER_LINE_GEOMETRY`，英语卷用 `ENGLISH_ANSWER_LINE_GEOMETRY`（起始 20、行距 26、
+  按题型 0–3 行），由 `split === null` 分支选择。英语长阅读材料必须走 `flowText` 显式分页
+  （按 `heightOfString` 量高、自己 `addPage`、用 `tailReserve` 给后面小问/答题区留位），
+  不能让 PDFKit 隐式换页——否则调用方的 `y` 会停在旧页，后续题干/答题线错位。
+  改排版前先确认没把数学分支一起带走——2026-12-07 的评审就为此打回过一次。

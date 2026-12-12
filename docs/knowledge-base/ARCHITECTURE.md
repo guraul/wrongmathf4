@@ -1,6 +1,6 @@
 # ARCHITECTURE.md — 管线与判定
 
-> 最后更新: 2026-12-11 | commit: `061e8b8`
+> 最后更新: 2026-12-12 | commit: `072d628`
 > 覆盖路径: `packages/core/src/schema.ts`, `packages/core/src/ingest/**`, `packages/core/src/judge/**`, `packages/core/src/pipeline/**`, `packages/core/src/render/**`, `packages/core/src/vlm/**`, `packages/core/src/subject/**`, `packages/core/src/explain/**`, `packages/web/lib/worker.ts`, `packages/web/lib/bank-*.ts`
 
 ## 五段管线
@@ -10,7 +10,7 @@
         │        │      │       │
         │        │      │       └─ 结构化 JSON → HTML，纯函数，可逐字节 diff
         │        │      └─ 三票判定，产出 verdict / confidence / evidence
-        │        └─ DeepSeek Flash，放大后送图，每页两轮
+        │        └─ DeepSeek Flash，放大后送图，前两轮并行（有分歧再补第三轮）
         └─ PDF→PNG、EXIF 旋转、放大 2–3 倍、红笔颜色掩膜
 ```
 
@@ -105,7 +105,8 @@
 | golden | 二.1、二（1）②、（1）、（2）（漏判 + 编造编号） |
 | 单页复跑 | 一（4）被判错（老师实际打勾） |
 
-所以转写跑两轮，按相似度对齐逐题投票（题号只是辅助信号）：两轮一致直接采用；不一致补第三轮，两票多数决；
+所以转写的前两轮并行跑（各占一个模型并发名额，`judge/consensus.ts` 的 `transcribeWithConsensus`），
+再按相似度对齐逐题投票（题号只是辅助信号）：两轮一致直接采用；不一致补第三轮，两票多数决；
 **三轮各不同 → `none`**。选 `none` 是保守：判 unknown 只是让人多看一眼，误判成错会让学生多做一道题。
 
 底稿（正文来源）选「旁证最多、独有最少」的那一轮，平局时取更短的那轮——**不按题数取**：
@@ -167,9 +168,10 @@
 网络层对**连接类错误**（ECONNRESET / 超时等）与 HTTP 429 / 5xx 重试 3 次（间隔 2s / 4s），
 4xx（鉴权、参数错）不重试——重试也不会变好；`AbortError`（超时主动中止）也不重试。
 
-限流器（`util/limit.ts`）在任务以 429 / rate limit 类错误失败后，把**新启动**的调用并发临时降到 1；
-冷却窗口（默认 10s）结束或窗口内连续成功 3 次后恢复默认并发。已在跑的调用不中断，
-`VlmClient` 的重试次数与退避不变；转写投票、裁图复核、讲解三个接入点共用这套逻辑。
+限流器（`util/limit.ts` 的 `createLimiter`）默认并发 **2**；任务以 429 / rate limit 类错误失败后，把
+**新启动**的调用并发临时降到 1；冷却窗口（默认 10s）结束或窗口内连续成功 3 次后恢复默认并发。
+已在跑的调用不中断，`VlmClient` 的重试次数与退避不变；转写投票、裁图复核、讲解、表格抽取都通过
+`createLimiter` 接入这套逻辑（各自实例，共用同一套 429 降级规则）。
 
 另有两个单题级复核出口（也是网络调用，失败按「保持原判 / 丢弃」兜底，不拖垮整页）：
 `verifyCrop(裁图, 题干)` 复核裁出来的图是不是本题的图；`judgeAnswer(题干, 学生答案)` 只在未批改卷的仲裁用（见下文）。
@@ -224,6 +226,9 @@
   `getSubjectProfile(...).id`，漏传就退回数学版。HTML 侧 `<body class="en">` 用 Georgia 衬线栈、
   左对齐（`justify` 会把英文拉出大空隙）、阅读材料浅底 + 左边线、答题区等距横线；
   PDF 侧不印原卷题号、任务说明 9.5pt、材料块 9pt 小字缩进并画 2px 左边线。
+  **长阅读材料显式分页**：`pdf/render.ts` 的 `flowText` 用 `heightOfString` 逐块量高、自己 `addPage()`，
+  尾块按 `tailReserve`（材料后的小问 + 答题区高度）预留位置，不把超页文本交给 PDFKit 隐式分页——
+  否则调用方的 `y` 会停在旧页，后续题干/答题线错位（2026-12-11 实测材料中途断句、末尾多空白页）。
   **数学卷答题横线几何常量保持 22 / 24 / 56 不动**，只有英语分支用 20 / 26 行距——改
   `packages/core/src/pdf/render.ts` 时别把数学分支一起带走。
 - 打印样式：`break-inside: avoid` 保证一道题不被切成两页；`@page` 边距归零、版心交给 body 的 14mm padding
@@ -232,6 +237,10 @@
 
 ### ingest 的具体口径
 
+- **上传先过三道闸**（`ingest/upload.ts` 的 `UPLOAD_LIMITS`）：一次 1–5 张；单张 >0 且 ≤20 MiB、整批
+  ≤50 MiB、像素 ≤6000 万；有 `Content-Length` 且请求体 >51 MiB（整批 50 MiB + 1 MiB multipart 余量）
+  在解析表单前直接 413。MIME 只做预筛，随后用 sharp 读真实元数据并解一次缩略图，只收
+  JPEG / PNG / WebP（HEIF 取决于 libvips 构建），伪造 MIME / 损坏 / 超像素一律 400。
 - **只放大不缩小**：默认 2.5×，长边上限 3000px。V1 反着来（压到 2000px 以内），小字就是那样糊掉的。
 - **先摆正再算尺寸**：手机照片带 EXIF 旋转，`sharp().rotate()` 之后拿到的宽高才是真实朝向。
 - **红笔阈值**：`r-g ≥ 22 && r-b ≥ 12 && r ≥ 90`。纸张偏黄会抬高 B，所以同时约束两个色差；`r ≥ 90` 挡掉阴影里的暗红。
@@ -333,7 +342,7 @@
 | 组卷 | 题库页勾选 → `POST /api/bank/papers`（`lib/bank-paper.ts`） | 生成 `kind: "bank-paper"` 的 `BatchRecord`，`pages: []`、`wrong` 即勾选的题 |
 | 打印 | 批次页「下载 PDF」→ `/api/batches/:id/pdf` | 与上传批次同一条 `renderBatch` + PDF 管线，`kind` 只影响文案与按钮 |
 | 再做 | 组卷批次页「批改做完的卷子」→ `/?fromPaper=<paperId>` | 上传表单带 `fromPaper`，新批次记 `fromPaper` |
-| 回写 | `worker.ts` 跑完 → `lib/bank-writeback.ts` | 按组卷顺序 + 题干相似度做全局一对一分配，做对的记 `passed` |
+| 回写 | `worker.ts` 跑完 → `lib/bank-writeback.ts` | 按题干相似度做全局一对一分配（组卷顺序仅 0.05 加成），做对的记 `passed` |
 
 要点：
 
@@ -352,12 +361,32 @@
   无法区分，则记 `missing`，**宁可漏记也不误记做对**。
 - **做对只记 `passed`，不自动删库**：`markPassed` 只写 `passedAt`，条目仍是 `active`；
   批次记录 `passedBankIds` 驱动「这次做对 N 道」区（默认全选，点一下移出题库，走软删可复原）。
-  回写异常只写进批次日志，不把批次判失败——卷子已经批改完，题库是加分项。
+  批次页用 `lib/bank-ids.ts` 的 `bankIdsKey(ids)`（按内容拼 key，不看数组引用）当依赖，轮询重建
+  `passedBankIds` 数组时不会重复拉整库。回写异常只写进批次日志，不把批次判失败——卷子已经批改完，
+  题库是加分项。
 - **`BatchRecord` 新增两个字段**（`store.ts`）：`kind?: "upload" | "bank-paper"`（缺省上传）、
   `fromPaper?: string`（这份卷子批改自哪个组卷批次）。老批次两个字段都没有，缺省即上传，无数据迁移。
+
+### worker 队列与落盘（#219 / #226 / #230 / #231）
+
 - **队列要区分「在跑」与「卡住」**（#219）：`QueueState` 多了 `processing: Set`，`pump` 取出批次时登记、
   `finally` 注销，`recoverStuck` 跳过它。否则批次正在跑（已移出 `pending`）时会被当成卡住，
   任何 `ensureRecovered()`（如打开题库页）都会把它重排，第一遍跑完立刻再跑一遍、VLM 调用翻倍。
+  队列与「已恢复」标记都挂 `globalThis`——Next 会按路由各打一份模块，普通模块级变量各算各的。
+- **进度节流落盘**（#230）：`lib/progress-save.ts` 默认 5s 窗口，`runPage` 的高频 `onProgress` 只改内存并
+  `mark()`，窗口内多次进度合并成一次写；页开始 / 页结束 / 失败用 `saveNow()` 立即写。所有写盘串成一条
+  链，旧快照不会后落盘覆盖新状态；`dispose()` 清定时器并等已发起的写入收尾，避免迟到的进度盖掉终态。
+  关键写入（页结束 / 批次终态）用 `critical: true`，失败上抛让 `pump` 把批次标 `failed`，不会永远停在
+  `processing`。
+- **批次与题库写入串行化**（#226）：`lib/locks.ts` 的 `withLock` 按 key 串行化进程内读改写，Map 挂
+  `globalThis`（同上，Next 多模块副本下模块级 Map 等于没锁）。批次锁 `batch:<root>:<id>`、题库锁
+  `bank:<root>`；`updateBatch` 锁内重读 → 修改 → 原子写，`include`、动画写回、题库增删改、组卷累加
+  与批改回写都走锁。worker 整批持有批次锁，期间进度直接用 `saveBatch`——再调 `updateBatch` 会重复拿
+  同一把锁而死锁。
+- **批次列表只传摘要**（#231）：`store.ts` 的 `listBatchSummaries` / `toBatchSummary` 只给首页要的
+  `id / createdAt / status / subject / mode / kind / fromPaper / pages[]（name/status/wrong/questions/error）/
+  wrongCount`；`wrong`、`explanations`、`animations`、`excluded`、`log`、`passedBankIds` 一律不进列表，
+  完整数据走 `GET /api/batches/:id`（英语卷实测约 75KB → 约 1KB）。
 
 ### 红笔复核只记录，不翻案（M9）
 
@@ -417,8 +446,9 @@
 
 表格题还有道兜底：同一张表不同轮次会一个 `table` 一个 `image`（模型判断抖动，提示词保证不了），
 所以判定之后、裁图之前跑 `judge/tables.ts` 的 `upgradeTableFigures`——题干命中「下表 / 价格表 / 统计表」
-这类措辞、图型却是 `image` 的，再调一次模型把它抽成结构化 `table`（每页最多 3 次）；
-抽取失败就保留原图，不让页面变差。成功时进度日志记「第 X 题的表格已从截图重抽成结构化表格」。
+这类措辞、图型却是 `image` 的，再调一次模型把它抽成结构化 `table`（每页最多 3 次）；模型调用走
+统一限流器（默认并发 2，429 自动降级），裁图本身不占并发名额。抽取失败就保留原图，不让页面变差。
+成功时进度日志记「第 X 题的表格已从截图重抽成结构化表格」。
 
 **多边形的坐标约定**（M11 #130）：坐标单位与 `unit` 一致，y 轴向上（渲染时翻转）；
 渲染前按「所有顶点 + 方格」求包围盒，等比缩放到 300×260 内，所以模型给多大尺度都不影响版面。

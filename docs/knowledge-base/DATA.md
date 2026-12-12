@@ -1,6 +1,6 @@
 # DATA.md — 数据与文件
 
-> 最后更新: 2026-12-11 | commit: `06cf114`
+> 最后更新: 2026-12-12 | commit: `072d628`
 > 覆盖路径: `packages/core/src/schema.ts`, `packages/web/lib/store.ts`, `packages/web/lib/bank.ts`, `packages/web/lib/bank-paper.ts`, `packages/web/lib/bank-writeback.ts`, `packages/web/lib/include.ts`, `packages/web/app/api/bank/papers/route.ts`
 
 ## 数据模型
@@ -17,16 +17,19 @@
 - 去重键 `dedupeKey`：`subject|归一化题干|归一化答案`（`dedupeKeyOf`）；归一化 = 小写、去空白与标点（保留小数点，去掉句末点）
 - 入库（`addToBank`）：同键已 active 跳过，同键已 removed 则恢复成 active（清 `removedAt`）
 - `passedAt` 记录最近一次做对；`askedCount` 记录被组卷抽中次数
+- `id` 是 `randomUUID()`，**没有额外 id 索引**：题库是单 JSON 数组，按 `id` / `dedupeKey` 查找都是线性扫描
 - 实现：`packages/web/lib/bank.ts`；接口 `/api/bank`
 - 组卷：`POST /api/bank/papers { subject, ids }` → `buildBankPaper` 生成 `kind: "bank-paper"` 批次
-  （`mode: "graded"`、`status: "done"`、`pages: []`；`wrong` 由题库条目还原，`explanations`/`animations` 补 null）
-  → `saveBatch` 落盘 `batches/<id>/batch.json`、`writeWorksheet` 出 `worksheet.html`，题库侧 `askedCount +1`
-  一次最多 60 道，且只接受该学科下 `active` 的条目
-- 批改回写：组卷批次页「批改做完的卷子」→ 上传时带 `fromPaper`；worker 处理完按
-  **题干词元重叠度 + 组卷顺序**做全局一对一分配，把本次判定对回 `evidence.bankItemId`
-  （卷面空白横线已写答案、重转写标点有差异，全等匹配对不上）：题干的英文词（≥2 字母）+ 中文字，
-  低于 0.6 不建边；分配后若仍有空闲候选差距 <0.15（歧义）或题干完全重复，记 `missing`。
-  做对的记 `passedAt`，结果存 `passedBankIds`，批次页可勾选移出题库（软删，可复原）
+  （`mode: "graded"`、`status: "done"`、`pages: []`；`wrong` 由题库条目还原：`teacherMark: "wrong"`、
+  `verdict: "wrong"`、`solverAnswer` = 题库答案、`evidence.bankItemId` 指回源条目，
+  `explanations` / `animations` 补 null）→ `saveBatch` 落盘 `batches/<id>/batch.json`、
+  `writeWorksheet` 出 `worksheet.html`，题库侧 `askedCount +1`；一次最多 60 道，且只接受该学科下 `active` 的条目
+- 批改回写：组卷批次页「批改做完的卷子」→ 上传时带 `fromPaper`；worker 处理完用
+  `matchPassedBankItems`（`bank-writeback.ts`）按题干词元重叠度做全局一对一分配，把本次判定对回
+  `evidence.bankItemId`（卷面空白横线已写答案、重转写标点有差异，全等匹配对不上）：英文词（≥2 字母）+
+  中文字，低于 0.6 不建边，组卷顺序最多加 0.05；分配后若仍有空闲候选差距 <0.15（歧义）或题干完全重复，
+  记 `missing`。结果分 `passed` / `stillWrong` / `missing`：只有 `passed` 写回题库 `passedAt` 并**覆盖**
+  存进 `batch.passedBankIds`，`stillWrong` / `missing` 只进批次日志，不落题库、不写批次字段。
 
 
 五类对象，定义在 `packages/core/src/schema.ts`，用 zod 校验：
@@ -91,6 +94,20 @@ data/
     ├── images/        # 原始上传件（每页一张）
     └── worksheet.html # 复刻卷产物（组卷批次也落这份，便于直接打印）
 ```
+
+批次字段是**追加式**的：`subject` / `mode` / `kind` / `fromPaper` / `passedBankIds` / `excluded` 都可选，
+老批次缺省按 `math` / `graded` / `upload` / 无 / 空数组 / 空数组处理，无数据迁移。
+
+## 写入与并发
+
+- `packages/web/lib/locks.ts` 的 `withLock` 是进程内按 key 串行的锁，Map 挂 `globalThis`（Next 会按路由
+  各打一份模块，模块级 Map 等于没锁）。批次锁 `batch:<dataDir>:<id>`、题库锁 `bank:<dataDir>`。
+- 批次读改写统一走 `store.ts` 的 `updateBatch`：锁内重新 `getBatch` → 修改 → `saveBatch` 原子写
+  `batch.json`；`include`、动画写入、题库增删改与复原、组卷 `askedCount +1`、批改回写都在锁内重新读盘，
+  避免旧数组覆盖并发结果。
+- worker 整批持有批次锁，进度落盘**不能**再走 `updateBatch`（同一把锁会死锁）；由 `progress-save.ts`
+  节流（默认 5s）直接 `saveBatch`，页开始 / 页结束 / 失败用 `saveNow` 立即写，关键写入失败上抛让批次标 `failed`。
+- `bank.json` 同样走 `writeFileAtomic`；`loadBank` 读到损坏 JSON 会抛错而不是当空库，防止下次写入把整库覆盖。
 
 ## 保留策略
 
