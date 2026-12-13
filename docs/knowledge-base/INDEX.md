@@ -1,6 +1,6 @@
 # INDEX.md — 项目知识库索引总览
 
-> 最后更新: 2026-12-12 | commit: `072d628`
+> 最后更新: 2026-12-13 | commit: `675ff88`
 > 覆盖路径: `package.json`, `pnpm-workspace.yaml`, `packages/core/src/schema.ts`, `packages/core/src/ingest/**`, `packages/core/src/vlm/**`, `packages/core/src/subject/**`, `packages/core/src/anim/**`, `packages/core/src/pdf/**`, `packages/web/app/**`, `packages/web/lib/**`
 
 ## 使用说明
@@ -35,7 +35,7 @@
 | 学科配置：提示词 / 判分 / 能力开关按学科隔离（数学与英语两个 profile） | 现行（`packages/core/src/subject/`） |
 | 英语卷：可重做题筛选、去红笔转写、对开切页、求解兜底 + 换模型仲裁、复刻卷英文排版（阅读材料分块、按题型给答题行） | 现行（`packages/core/src/subject/english.ts`、`judge/english.ts`、`render/english.ts`） |
 | 图片放大、红笔掩膜、去红笔、对开切页 | 现行（`packages/core/src/ingest/`） |
-| 上传校验：1–5 张、单张 ≤20 MiB / 整批 ≤50 MiB、≤6000 万像素、真实图片格式、请求体预检 413 | 现行（`packages/core/src/ingest/upload.ts`、`packages/web/app/api/batches/route.ts`） |
+| 上传校验：原图 1–5 张 + 可选擦除 PDF（每页一个，合计 ≤10 个文件）、单张/PDF ≤30 MiB、整批 ≤80 MiB、≤6000 万像素、真实图片格式、请求体预检 413 | 现行（`packages/core/src/ingest/upload.ts`、`packages/web/app/api/batches/route.ts`） |
 | 模型调用统一小并发（默认 2；429 时新调用降到 1，冷却或连续成功后回升） | 现行（`packages/core/src/util/limit.ts`） |
 | 多轮投票与三票判定（含红圈/划线语义复核） | 现行（`packages/core/src/judge/`） |
 | 未批改卷模式（系统自动批改 + 换模型仲裁） | 现行（`packages/core/src/pipeline/run.ts`） |

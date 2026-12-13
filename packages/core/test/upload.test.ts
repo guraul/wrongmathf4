@@ -2,11 +2,15 @@ import sharp from "sharp";
 import { describe, expect, it } from "vitest";
 
 import {
+  checkPdfSizes,
   checkPixelLimit,
   checkRequestContentLength,
+  checkUploadCounts,
   checkUploadSizes,
   inspectImage,
+  inspectPdf,
   MAX_UPLOAD_REQUEST_BYTES,
+  readValidatedPdfs,
   readValidatedUploads,
   UPLOAD_LIMITS,
   UPLOAD_MULTIPART_OVERHEAD_BYTES,
@@ -33,14 +37,14 @@ async function makeImage(format: "jpeg" | "png", width = 5, height = 4): Promise
 }
 
 describe("上传大小预检（只看 file.size）", () => {
-  it("单文件边界：恰好 20 MiB 通过，多 1 字节拒绝", () => {
+  it("单文件边界：恰好 30 MiB 通过，多 1 字节拒绝", () => {
     expect(checkUploadSizes([{ name: "max.jpg", size: UPLOAD_LIMITS.maxFileBytes }])).toBeNull();
     expect(checkUploadSizes([{ name: "big.jpg", size: UPLOAD_LIMITS.maxFileBytes + 1 }])).toMatch(
-      /超过单张 20 MiB 上限/,
+      /超过单张 30 MiB 上限/,
     );
   });
 
-  it("总大小边界：恰好 50 MiB 通过，多 1 字节拒绝", () => {
+  it("总大小边界：恰好 80 MiB 通过，多 1 字节拒绝", () => {
     const first = UPLOAD_LIMITS.maxFileBytes;
     const last = UPLOAD_LIMITS.maxTotalBytes - first * 2;
     expect(last).toBeGreaterThan(0);
@@ -60,7 +64,7 @@ describe("上传大小预检（只看 file.size）", () => {
         { name: "2.jpg", size: first },
         { name: "3.jpg", size: last + 1 },
       ]),
-    ).toMatch(/图片总大小 .*超过 50 MiB 上限/);
+    ).toMatch(/图片总大小 .*超过 80 MiB 上限/);
   });
 
   it("空文件直接拒绝", () => {
@@ -85,7 +89,7 @@ describe("解析表单前的 Content-Length 预检", () => {
     const rejection = checkRequestContentLength(String(MAX_UPLOAD_REQUEST_BYTES + 1));
     expect(rejection?.status).toBe(413);
     expect(rejection?.error).toMatch(/请求体 .*超过上传请求上限/);
-    expect(rejection?.error).toMatch(/整批 50 MiB/);
+    expect(rejection?.error).toMatch(/整批 80 MiB/);
     expect(rejection?.error).toMatch(/multipart 开销余量/);
   });
 
@@ -188,7 +192,7 @@ describe("读取顺序：超限文件不应被读入内存", () => {
     ]);
 
     expect(result.ok).toBe(false);
-    if (!result.ok) expect(result.error).toMatch(/超过单张 20 MiB 上限/);
+    if (!result.ok) expect(result.error).toMatch(/超过单张 30 MiB 上限/);
     expect(reads).toBe(0);
   });
 
@@ -207,7 +211,7 @@ describe("读取顺序：超限文件不应被读入内存", () => {
 
     const result = await readValidatedUploads(files);
     expect(result.ok).toBe(false);
-    if (!result.ok) expect(result.error).toMatch(/图片总大小 .*超过 50 MiB 上限/);
+    if (!result.ok) expect(result.error).toMatch(/图片总大小 .*超过 80 MiB 上限/);
     expect(reads).toBe(0);
   });
 
@@ -225,5 +229,48 @@ describe("读取顺序：超限文件不应被读入内存", () => {
       expect(result.images[0]?.buffer.equals(jpeg)).toBe(true);
       expect(result.images[1]?.buffer.equals(png)).toBe(true);
     }
+  });
+});
+
+describe("原图 + PDF 数量校验", () => {
+  it("原图 1–5 张；PDF 每页一个", () => {
+    expect(checkUploadCounts(1, 0)).toBeNull();
+    expect(checkUploadCounts(3, 0)).toBeNull();
+    expect(checkUploadCounts(3, 3)).toBeNull();
+    expect(checkUploadCounts(5, 5)).toBeNull();
+    expect(checkUploadCounts(0, 0)).toMatch(/至少上传 1 张原图/);
+    expect(checkUploadCounts(6, 0)).toMatch(/最多 5 张原图/);
+    expect(checkUploadCounts(3, 2)).toMatch(/每页一个/);
+    expect(checkUploadCounts(5, 6)).toMatch(/最多 5 个擦除 PDF/);
+  });
+});
+
+describe("PDF 校验", () => {
+  it("魔数、空文件与大小边界", async () => {
+    const ok = await inspectPdf("a.pdf", Buffer.from("%PDF-1.7\n%\u00e2\u00e3\n"));
+    expect(ok.ok).toBe(true);
+
+    const notPdf = await inspectPdf("a.pdf", Buffer.from("not a pdf"));
+    expect(notPdf.ok).toBe(false);
+    if (!notPdf.ok) expect(notPdf.error).toMatch(/不是 PDF/);
+
+    const empty = await inspectPdf("a.pdf", Buffer.alloc(0));
+    expect(empty.ok).toBe(false);
+    if (!empty.ok) expect(empty.error).toMatch(/空文件/);
+
+    expect(checkPdfSizes([{ name: "a.pdf", size: UPLOAD_LIMITS.maxPdfBytes }])).toBeNull();
+    expect(checkPdfSizes([{ name: "a.pdf", size: UPLOAD_LIMITS.maxPdfBytes + 1 }])).toMatch(
+      /超过单个 PDF 30 MiB 上限/,
+    );
+  });
+
+  it("readValidatedPdfs 串行读取并校验", async () => {
+    const pdfBuffer = Buffer.from("%PDF-1.4\n%%EOF");
+    const ok = await readValidatedPdfs([source("p1.pdf", pdfBuffer.byteLength, pdfBuffer)]);
+    expect(ok.ok).toBe(true);
+    if (ok.ok) expect(ok.pdfs[0]?.buffer.subarray(0, 5).toString("latin1")).toBe("%PDF-");
+
+    const bad = await readValidatedPdfs([source("p1.pdf", 7, Buffer.from("garbage"))]);
+    expect(bad.ok).toBe(false);
   });
 });

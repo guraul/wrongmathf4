@@ -1,6 +1,6 @@
 # API.md — 接口清单
 
-> 最后更新: 2026-12-12 | commit: `072d628`
+> 最后更新: 2026-12-13 | commit: `675ff88`
 > 覆盖路径: `packages/web/app/api/**`, `packages/web/app/home-screen.tsx`, `packages/web/app/batches/**`, `packages/web/app/bank/**`, `packages/web/lib/store.ts`, `packages/web/lib/include.ts`, `packages/web/lib/bank.ts`, `packages/web/lib/bank-paper.ts`, `packages/web/lib/bank-writeback.ts`
 
 ## 状态
@@ -12,7 +12,7 @@ Next.js App Router 的 API 路由共 12 个文件（`packages/web/app/api/` 下�
 
 | 方法 | 路径 | 入参 | 出参 |
 |---|---|---|---|
-| POST | `/api/batches` | multipart：`images`（1–5 张；单张 >0 且 ≤20 MiB、整批 ≤50 MiB、像素 ≤6000 万；真实内容只收 JPEG / PNG / WebP，HEIF 取决于 sharp 构建，MIME 仅预筛；有 `Content-Length` 且请求体 >51 MiB → 413）+ 可选 `mode`（`graded` 默认 / `ungraded`）+ 可选 `subject`（`math` 默认 / `english`）+ 可选 `fromPaper`（来源组卷批次 id，`[\w-]{1,64}`，见「题库回写」） | `{ id }`（201） |
+| POST | `/api/batches` | multipart：`images`（1–5 张；单张 >0 且 ≤30 MiB、整批 ≤80 MiB、像素 ≤6000 万；真实内容只收 JPEG / PNG / WebP，HEIF 取决于 sharp 构建，MIME 仅预筛；有 `Content-Length` 且请求体 >81 MiB → 413）+ 可选 `pdfs`（擦除 PDF，0–5 个，仅英语，必须与 `images` 一一对应；单文件 ≤30 MiB、`%PDF-` 魔数；页数与页序的核对接在 #255 的批处理管线里，本 PR 不校验）+ 可选 `mode`（`graded` 默认 / `ungraded`）+ 可选 `subject`（`math` 默认 / `english`）+ 可选 `fromPaper`（来源组卷批次 id，`[\w-]{1,64}`，见「题库回写」） | `{ id }`（201） |
 | GET | `/api/batches` | 可选 `?subject=math\|english`：只列该学科的批次（老批次没有 `subject` 字段按 math 算）；未知学科 → 400 | `{ batches }`（摘要列表，字段按代码实际），按时间倒序 |
 | GET | `/api/batches/:id` | — | `{ batch: Batch }`（含 `kind` / `fromPaper` / `passedBankIds`） |
 | DELETE | `/api/batches/:id` | — | `{ ok: true }`；批次在 `queued` / `processing` → **409** |
@@ -49,16 +49,16 @@ Next.js App Router 的 API 路由共 12 个文件（`packages/web/app/api/` 下�
 - **题库 / 组卷**：请求体非法 JSON、`batchId` 不合 `[\w-]{1,64}`、`indices` 非数组或下标非法、
   `action` 非 `remove` / `restore`、`ids` 非数组或为空 / 超 60 / 含非字符串 / 一道都不可用 → 400；
   条目或批次不存在 → 404；组卷仅部分条目不可用 → **409**（需刷新重试）。
-- **上传请求体**：有 `Content-Length` 且超过 51 MiB → **413**（见下），其余上传校验失败均为 400。
-- **请求体预检**（2026-12-11 起）：handler 最前面读 `Content-Length`，超过「整批 50 MiB + 1 MiB multipart
-  开销余量」= 51 MiB 直接 **413**，不调用 `request.formData()`。余量覆盖 boundary、part 头和
-  `mode` / `subject` / `fromPaper` 等小字段（5 张图通常只有几 KB），正常手机拍照上传不受影响。
+- **上传请求体**：有 `Content-Length` 且超过 81 MiB → **413**（见下），其余上传校验失败均为 400。
+- **请求体预检**（2026-12-11 起）：handler 最前面读 `Content-Length`，超过「整批 80 MiB + 1 MiB multipart
+  开销余量」= 81 MiB 直接 **413**，不调用 `request.formData()`。余量覆盖 boundary、part 头和
+  `mode` / `subject` / `fromPaper` 等小字段（10 个文件合计通常只有几 KB），正常手机拍照上传不受影响。
   没有 `Content-Length`（chunked）的请求仍走现有流程——这是**已知边界**，不能靠请求头预检，真正的
   流式 multipart 解析未做。
-- 上传限制集中在 `packages/core/src/ingest/upload.ts` 的 `UPLOAD_LIMITS`：单张 20 MiB、整批 50 MiB、
+- 上传限制集中在 `packages/core/src/ingest/upload.ts` 的 `UPLOAD_LIMITS`：图片单张 30 MiB、PDF 单个 30 MiB、整批 80 MiB、
   6000 万像素（取值理由见该文件注释）。注意：限制的是「入队前的二次拷贝 / 解码内存」以及「有
   `Content-Length` 时的请求体大小」，**不是绝对不缓冲**——`request.formData()` 本身仍会把整个
-  multipart 请求体读进内存（现在最多约 51 MiB）。随后先用 multipart 的 `file.size` 拒绝超限，再逐张
+  multipart 请求体读进内存（现在最多约 81 MiB）。随后先用 multipart 的 `file.size` 拒绝超限，再逐张
   `arrayBuffer()`；不会把整批超限图二次读入内存或解码放大。最后用 sharp 读真实元数据并解码缩略图，
   `file.type` 只做快速预筛，不能决定放行。
 

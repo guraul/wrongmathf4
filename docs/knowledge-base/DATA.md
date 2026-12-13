@@ -1,6 +1,6 @@
 # DATA.md — 数据与文件
 
-> 最后更新: 2026-12-12 | commit: `072d628`
+> 最后更新: 2026-12-13 | commit: `675ff88`
 > 覆盖路径: `packages/core/src/schema.ts`, `packages/web/lib/store.ts`, `packages/web/lib/bank.ts`, `packages/web/lib/bank-paper.ts`, `packages/web/lib/bank-writeback.ts`, `packages/web/lib/include.ts`, `packages/web/app/api/bank/papers/route.ts`
 
 ## 数据模型
@@ -50,6 +50,8 @@
   不在 `Batch` 契约里；老批次缺省 `graded`，无数据迁移。决定这一批怎么批改，见 ARCHITECTURE「未批改卷模式」。
 - `subject`（`SubjectId`：`math` / `english`）同样只在 Web 侧批次记录上，不在 `Batch` 契约里；
   老批次缺省 `math`。上传时由 `POST /api/batches` 写入，worker 据此取学科配置（见 ARCHITECTURE「学科是配置」）。
+- `pdfPaths`（`BatchRecord.pdfPaths?: string[]`）：英语「原图 + 擦除 PDF」批次的 PDF 文件名，与 `pages` 同序；
+  没有 PDF 的批次不写该字段，文件落在批次目录 `pdfs/` 下。
 - `kind`（`"upload"` 缺省 / `"bank-paper"`，见 `buildBankPaper`）、`fromPaper`（本批次批改自哪个组卷批次 id）、
   `passedBankIds`（回写判定做对、可在批次页移出题库的条目 id）也只在 Web 侧批次记录的
   `BatchRecord`（`packages/web/lib/store.ts`）里：`fromPaper` 由上传入口写入，`passedBankIds` 由 worker 回写后写回。

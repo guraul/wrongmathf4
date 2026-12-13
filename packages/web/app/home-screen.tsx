@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { elapsedHint, useElapsed } from "../lib/use-elapsed";
 
 import { hasActiveStatus } from "../lib/polling";
@@ -32,7 +32,9 @@ function shortTime(iso: string): string {
 }
 
 /** 一次最多几张：与服务端校验保持一致 */
-const MAX_FILES = 5;
+const MAX_IMAGES = 5;
+const MAX_PDFS = 5;
+const MAX_FILES = 10;
 
 interface HomeScreenProps {
   /** 初始学科（来自 ?subject=），之后由页面内的选择块控制 */
@@ -49,6 +51,9 @@ export default function HomeScreen({ initialSubject = "math", fromPaper }: HomeS
   /** 提示分两档：错误红字、成功/信息用淡蓝，家长一眼能分清 */
   const [messageTone, setMessageTone] = useState<"info" | "error">("info");
   const [fileCount, setFileCount] = useState(0);
+  const [pdfCount, setPdfCount] = useState(0);
+  const [pdfIssue, setPdfIssue] = useState("");
+  const pdfInputRef = useRef<HTMLInputElement | null>(null);
 
   const load = useCallback(async (isCurrent: () => boolean) => {
     const res = await fetch(`/api/batches?subject=${subject}`, { cache: "no-store" });
@@ -81,7 +86,7 @@ export default function HomeScreen({ initialSubject = "math", fromPaper }: HomeS
   
   /** 选完立刻校验，错误提示贴在「卷子照片」这一块，不等到提交 */
   function checkFiles(files: File[]): string {
-    if (files.length > MAX_FILES) return `一次最多 ${MAX_FILES} 张，现在选了 ${files.length} 张`;
+    if (files.length > MAX_IMAGES) return `一次最多 ${MAX_IMAGES} 张，现在选了 ${files.length} 张`;
     const notImage = files.find((file) => !file.type.startsWith("image/"));
     if (notImage !== undefined) return `只支持图片，${notImage.name} 不是图片`;
     return "";
@@ -91,6 +96,26 @@ export default function HomeScreen({ initialSubject = "math", fromPaper }: HomeS
     const files = Array.from(event.currentTarget.files ?? []);
     setFileCount(files.length);
     setFileIssue(checkFiles(files));
+    // 照片数量变了：用当前已选的 PDF 重新算一次配对提示，别留旧文案
+    const currentPdfs = pdfInputRef.current?.files ? Array.from(pdfInputRef.current.files) : [];
+    setPdfIssue(checkPdfs(currentPdfs, files.length));
+  }
+
+  /** 擦除 PDF 可选：给了就必须每页一个，与照片数量一致 */
+  function checkPdfs(pdfs: File[], imageCount: number): string {
+    if (pdfs.length > MAX_PDFS) return `一次最多 ${MAX_PDFS} 个 PDF，现在选了 ${pdfs.length} 个`;
+    const notPdf = pdfs.find((file) => file.type !== "application/pdf");
+    if (notPdf !== undefined) return `只支持 PDF，${notPdf.name} 不是 PDF`;
+    if (pdfs.length > 0 && pdfs.length !== imageCount) {
+      return `擦除 PDF 要每页一个：照片 ${imageCount} 张，PDF ${pdfs.length} 个`;
+    }
+    return "";
+  }
+
+  function onPickPdfs(event: React.ChangeEvent<HTMLInputElement>) {
+    const pdfs = Array.from(event.currentTarget.files ?? []);
+    setPdfCount(pdfs.length);
+    setPdfIssue(checkPdfs(pdfs, fileCount));
   }
 
   async function upload(event: React.FormEvent<HTMLFormElement>) {
@@ -103,12 +128,21 @@ export default function HomeScreen({ initialSubject = "math", fromPaper }: HomeS
       return;
     }
 
-    // 前端先拦一道：超过 5 张、不是图片，不用等服务端来回
+    // 前端先拦一道：张数、格式、PDF 配对，不用等服务端来回
     const issues = checkFiles(Array.from(files));
     if (issues !== "") {
       setFileIssue(issues);
       setMessageTone("error");
       setMessage(issues);
+      return;
+    }
+    const pdfInput = event.currentTarget.elements.namedItem("pdfs") as HTMLInputElement | null;
+    const pdfs = pdfInput?.files ? Array.from(pdfInput.files) : [];
+    const pdfProblems = checkPdfs(pdfs, files.length);
+    if (pdfProblems !== "") {
+      setPdfIssue(pdfProblems);
+      setMessageTone("error");
+      setMessage(pdfProblems);
       return;
     }
 
@@ -118,6 +152,7 @@ export default function HomeScreen({ initialSubject = "math", fromPaper }: HomeS
     const form = new FormData();
     form.append("mode", mode);
     for (const file of Array.from(files)) form.append("images", file);
+    for (const pdf of pdfs) form.append("pdfs", pdf);
 
     try {
       form.append("subject", subject);
@@ -173,7 +208,14 @@ export default function HomeScreen({ initialSubject = "math", fromPaper }: HomeS
                     name="subject"
                     value={option.id}
                     checked={active}
-                    onChange={() => setSubject(option.id)}
+                    onChange={() => {
+                    setSubject(option.id);
+                    // 切到数学会卸载 PDF 输入框，已选文件随之丢失，计数与提示一起复位
+                    if (option.id !== "english") {
+                      setPdfCount(0);
+                      setPdfIssue("");
+                    }
+                  }}
                     style={styles.radio}
                   />
                   <span>
@@ -238,8 +280,33 @@ export default function HomeScreen({ initialSubject = "math", fromPaper }: HomeS
             <span style={styles.muted}>{fileCount > 0 ? `已选 ${fileCount} 张` : "还没有选择"}</span>
             {fileIssue !== "" && <span style={styles.errorText}>{fileIssue}</span>}
           </div>
-          <p style={styles.hintBelow}>一次最多 5 张，同一批生成一份复刻卷</p>
+          <p style={styles.hintBelow}>一次最多 {MAX_IMAGES} 张，同一批生成一份复刻卷</p>
         </div>
+
+        {subject === "english" && (
+          <div>
+            <p style={styles.fieldLabel}>擦除 PDF（可选，每页一个）</p>
+            <div style={{ display: "flex", alignItems: "center", gap: tokens.space[3], flexWrap: "wrap" }}>
+              <label className="wm-interactive wm-secondary" style={{ ...styles.ghost, position: "relative" }}>
+                选择 PDF
+                <input
+                  ref={pdfInputRef}
+                  name="pdfs"
+                  type="file"
+                  accept="application/pdf"
+                  multiple
+                  style={styles.fileInput}
+                  onChange={onPickPdfs}
+                />
+              </label>
+              <span style={styles.muted}>{pdfCount > 0 ? `已选 ${pdfCount} 个` : "还没有选择"}</span>
+              {pdfIssue !== "" && <span style={styles.errorText}>{pdfIssue}</span>}
+            </div>
+            <p style={styles.hintBelow}>
+              用豆包爱学「手写擦除」导出，原图 + PDF 合计最多 {MAX_FILES} 个文件；给了 PDF 就必须每页一个
+            </p>
+          </div>
+        )}
 
         <div style={{ display: "flex", flexDirection: "column", gap: tokens.space[3] }}>
           <button
