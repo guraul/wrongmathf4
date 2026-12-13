@@ -95,6 +95,8 @@ export default function HomeScreen({ initialSubject = "math", fromPaper }: HomeS
     const files = Array.from(event.currentTarget.files ?? []);
     setFileCount(files.length);
     setFileIssue(checkFiles(files));
+    // 照片数量变了，旧的 PDF 配对提示可能已过期
+    setPdfIssue("");
   }
 
   /** 擦除 PDF 可选：给了就必须每页一个，与照片数量一致 */

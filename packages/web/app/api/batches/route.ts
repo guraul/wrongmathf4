@@ -79,7 +79,17 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: `只支持 PDF，收到 ${notPdf.name}（${notPdf.type || "未知类型"}）` }, { status: 400 });
   }
 
-  // 先按 file.size 拒绝超限文件，再逐个读取；避免把整批超限文件先读进内存。
+  // 先在 file.size 层面拒绝「合并后超限」的请求（chunked 无 Content-Length 时 413 预检靠不住），
+  // 再读字节；否则图片与 PDF 合计可能先整份进内存。
+  const declaredBytes = [...files, ...pdfFiles].reduce((sum, file) => sum + file.size, 0);
+  if (declaredBytes > UPLOAD_LIMITS.maxTotalBytes) {
+    return NextResponse.json(
+      { error: `原图 + PDF 总大小超过 ${Math.round(UPLOAD_LIMITS.maxTotalBytes / (1024 * 1024))} MiB 上限` },
+      { status: 400 },
+    );
+  }
+
+  // 再按 file.size 拒绝单个超限文件，然后逐个读取。
   const validated = await readValidatedUploads(files);
   if (!validated.ok) {
     return NextResponse.json({ error: validated.error }, { status: 400 });

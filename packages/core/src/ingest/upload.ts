@@ -34,7 +34,7 @@ export const PDF_MAGIC = "%PDF-";
  *
  * part 的 boundary、Content-Disposition / Content-Type 头、文件名，加上 mode / subject / fromPaper
  * 几个小字段，10 个文件合计通常只有几 KB。这里留 1 MiB，覆盖不同手机浏览器、
- * 微信内置浏览器可能多加的表单字段和长文件名，又不会把「整批 50 MiB」实质放宽。
+ * 微信内置浏览器可能多加的表单字段和长文件名，又不会把「整批 80 MiB」实质放宽。
  */
 export const UPLOAD_MULTIPART_OVERHEAD_BYTES = 1 * 1024 * 1024;
 
@@ -226,7 +226,7 @@ export async function inspectImage(name: string, buffer: Buffer): Promise<ImageI
  * 上传字节的统一读取入口：先按 size 拒绝，再逐张读取并校验。
  *
  * 串行读取/解码（而不是 Promise.all）是为了控制峰值内存：5 张大图并行解码
- * 的瞬时占用会远高于 50 MiB 的请求体本身。
+ * 的瞬时占用会远高于 80 MiB 的请求体本身。
  */
 export async function readValidatedUploads(files: readonly UploadSource[]): Promise<UploadReadResult> {
   const sizeError = checkUploadSizes(files);
@@ -291,8 +291,8 @@ export function checkPdfSizes(files: readonly UploadSizeInfo[]): string | null {
 /**
  * 校验一个 PDF：`%PDF-` 魔数 + 非空。
  *
- * 不在这里解析页数：没有引入 PDF 库，页数在批处理阶段用 pdftoppm 读，
- * 数量对不上再报错（上传时不因为解析失败拒掉合法文件）。
+ * 不在这里解析页数：没有引入 PDF 库，上传阶段只校验魔数与大小；
+ * 页数与页序的核对接在 #255 的批处理管线里（pdftoppm 读页）。
  */
 export async function inspectPdf(
   name: string,

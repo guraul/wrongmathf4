@@ -12,7 +12,7 @@ Next.js App Router 的 API 路由共 12 个文件（`packages/web/app/api/` 下�
 
 | 方法 | 路径 | 入参 | 出参 |
 |---|---|---|---|
-| POST | `/api/batches` | multipart：`images`（1–5 张；单张 >0 且 ≤30 MiB、整批 ≤80 MiB、像素 ≤6000 万；真实内容只收 JPEG / PNG / WebP，HEIF 取决于 sharp 构建，MIME 仅预筛；有 `Content-Length` 且请求体 >81 MiB → 413）+ 可选 `pdfs`（擦除 PDF，0–5 个，仅英语，必须与 `images` 一一对应；单文件 ≤30 MiB、`%PDF-` 魔数；页数在批处理阶段核对）+ 可选 `mode`（`graded` 默认 / `ungraded`）+ 可选 `subject`（`math` 默认 / `english`）+ 可选 `fromPaper`（来源组卷批次 id，`[\w-]{1,64}`，见「题库回写」） | `{ id }`（201） |
+| POST | `/api/batches` | multipart：`images`（1–5 张；单张 >0 且 ≤30 MiB、整批 ≤80 MiB、像素 ≤6000 万；真实内容只收 JPEG / PNG / WebP，HEIF 取决于 sharp 构建，MIME 仅预筛；有 `Content-Length` 且请求体 >81 MiB → 413）+ 可选 `pdfs`（擦除 PDF，0–5 个，仅英语，必须与 `images` 一一对应；单文件 ≤30 MiB、`%PDF-` 魔数；页数与页序的核对接在 #255 的批处理管线里，本 PR 不校验）+ 可选 `mode`（`graded` 默认 / `ungraded`）+ 可选 `subject`（`math` 默认 / `english`）+ 可选 `fromPaper`（来源组卷批次 id，`[\w-]{1,64}`，见「题库回写」） | `{ id }`（201） |
 | GET | `/api/batches` | 可选 `?subject=math\|english`：只列该学科的批次（老批次没有 `subject` 字段按 math 算）；未知学科 → 400 | `{ batches }`（摘要列表，字段按代码实际），按时间倒序 |
 | GET | `/api/batches/:id` | — | `{ batch: Batch }`（含 `kind` / `fromPaper` / `passedBankIds`） |
 | DELETE | `/api/batches/:id` | — | `{ ok: true }`；批次在 `queued` / `processing` → **409** |
