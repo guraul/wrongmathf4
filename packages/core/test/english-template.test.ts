@@ -12,18 +12,14 @@ import {
   gradePageWithTemplate,
   groupQuestions,
   keepsRed,
-  planGroupWindows,
 } from "../src/subject/english-template.js";
 import type { RawQuestion } from "../src/vlm/parse.js";
 import type { VlmClient } from "../src/vlm/client.js";
-
-type Box = [number, number, number, number];
 
 function raw(
   originalNo: string,
   section: string,
   stem = `题目 ${originalNo}`,
-  pageBox: Box | null = null,
   kind: RawQuestion["kind"] = "fill",
 ): RawQuestion {
   return {
@@ -34,7 +30,6 @@ function raw(
     figures: [],
     teacherMark: "none",
     markBox: null,
-    pageBox,
     studentAnswer: null,
     annotationError: null,
     markNote: "",
@@ -89,68 +84,38 @@ describe("去重", () => {
 
 describe("红笔策略", () => {
   it("判断/选择类保留红笔（T/F 答案可能就是红笔）", () => {
-    expect(keepsRed(raw("1", "I. Read and choose", "选正确答案", null, "choice"))).toBe(true);
-    expect(keepsRed(raw("任务一 1", "II. Read and finish", "( )1. Liu Ming should go to school.", null, "fill"))).toBe(true);
-    expect(keepsRed(raw("1", "I. Read and circle（圈出含有该发音的单词）", "圈出 /ʃ/", null, "choice"))).toBe(true);
+    expect(keepsRed(raw("1", "I. Read and choose", "选正确答案", "choice"))).toBe(true);
+    expect(keepsRed(raw("任务一 1", "II. Read and finish", "( )1. Liu Ming should go to school.", "fill"))).toBe(true);
+    expect(keepsRed(raw("1", "I. Read and circle（圈出含有该发音的单词）", "圈出 /ʃ/", "choice"))).toBe(true);
   });
 
   it("填空/改写类去红（避免把老师的红笔更正读成答案）", () => {
-    expect(keepsRed(raw("1", "II. Read and write（用所给单词的适当形式填空）", "He ____ (go) to school.", null, "fill"))).toBe(false);
-    expect(keepsRed(raw("IV.1", "IV.Rewrite the sentences", "You should take some medicine.", null, "short"))).toBe(false);
+    expect(keepsRed(raw("1", "II. Read and write（用所给单词的适当形式填空）", "He ____ (go) to school.", "fill"))).toBe(false);
+    expect(keepsRed(raw("IV.1", "IV.Rewrite the sentences", "You should take some medicine.", "short"))).toBe(false);
   });
 
   it("无空格、非改写的短答（判断 T/F）保留红笔", () => {
-    expect(keepsRed(raw("任务一 1", "II. Read and finish the tasks", "Li Ming should go to school.", null, "fill"))).toBe(true);
+    expect(keepsRed(raw("任务一 1", "II. Read and finish the tasks", "Li Ming should go to school.", "fill"))).toBe(true);
   });
 });
 
 describe("按块切分", () => {
   it("红笔策略不同的题不混在同一块", () => {
     const questions = [
-      raw("1", "II", "判断", null, "choice"),
-      raw("2", "II", "判断", null, "choice"),
-      raw("3", "II", "填空", null, "fill"),
+      raw("1", "II", "判断", "choice"),
+      raw("2", "II", "判断", "choice"),
+      raw("3", "II", "填空", "fill"),
     ];
     const chunks = chunkQuestions(questions);
     expect(chunks.map((chunk) => chunk.length)).toEqual([2, 1]);
   });
 
-  it("同一策略超过 8 题时拆块，每块 ≤8 题", () => {
-    const questions = Array.from({ length: 17 }, (_, index) => raw(`${index + 1}`, "II", "填空", null, "fill"));
+  it("同一策略超过 6 题时拆块，每块 ≤6 题", () => {
+    const questions = Array.from({ length: 17 }, (_, index) => raw(`${index + 1}`, "II", "填空", "fill"));
     const chunks = chunkQuestions(questions);
     expect(chunks.length).toBe(3);
-    expect(chunks.every((chunk) => chunk.length <= 8)).toBe(true);
+    expect(chunks.every((chunk) => chunk.length <= 6)).toBe(true);
     expect(chunks.flat().length).toBe(17);
-  });
-});
-
-describe("清洁页行窗口", () => {
-  it("组窗口取组内 pageBox 的并集", () => {
-    const groups = [
-      [raw("1", "I", "a", [0.1, 0.1, 0.9, 0.14]), raw("2", "I", "b", [0.1, 0.16, 0.9, 0.2])],
-      [raw("1", "II", "c", [0.1, 0.4, 0.9, 0.45])],
-    ];
-    const windows = planGroupWindows(groups, 1000);
-    expect(windows.map((window) => window.window)).toEqual([
-      { top: 100, bottom: 200 },
-      { top: 400, bottom: 450 },
-    ]);
-  });
-
-  it("缺 pageBox 的组用相邻组边界补位", () => {
-    const groups = [
-      [raw("1", "I", "a", [0.1, 0.1, 0.9, 0.15])],
-      [raw("1", "II", "b"), raw("2", "II", "c")],
-      [raw("1", "III", "d", [0.1, 0.6, 0.9, 0.65])],
-    ];
-    const windows = planGroupWindows(groups, 1000);
-    expect(windows[1]?.window.top).toBeGreaterThanOrEqual(146);
-    expect(windows[1]?.window.bottom).toBeLessThanOrEqual(650);
-    expect(windows[1]!.window.bottom).toBeGreaterThan(windows[1]!.window.top);
-  });
-
-  it("pageBox 全缺时抛回退错误（不退回整页一块）", () => {
-    expect(() => planGroupWindows([[raw("1", "I", "a")]], 1000)).toThrow(TemplateFallbackError);
   });
 });
 
@@ -211,8 +176,8 @@ describe("模板管线（合成小图 + 假模型）", () => {
       );
 
       const questions = [
-        raw("1", "II. Read and write", "题一", [0.1, 0.09, 0.9, 0.13]),
-        raw("2", "II. Read and write", "题二", [0.1, 0.2, 0.9, 0.24]),
+        raw("1", "II. Read and write", "题一"),
+        raw("2", "II. Read and write", "题二"),
       ];
       const result = await gradePageWithTemplate({
         photoPath,
@@ -249,9 +214,9 @@ describe("模板管线（合成小图 + 假模型）", () => {
       );
 
       const questions = [
-        raw("1", "II. Read and finish", "( )1. 判断一", [0.1, 0.09, 0.9, 0.13], "choice"),
-        raw("2", "II. Read and finish", "( )2. 判断二", [0.1, 0.19, 0.9, 0.23], "choice"),
-        raw("3", "II. Read and finish", "填空三", [0.1, 0.29, 0.9, 0.33]),
+        raw("1", "II. Read and finish", "( )1. 判断一", "choice"),
+        raw("2", "II. Read and finish", "( )2. 判断二", "choice"),
+        raw("3", "II. Read and finish", "填空三"),
       ];
       const calls: FakeCall[] = [];
       await gradePageWithTemplate({

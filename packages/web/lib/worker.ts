@@ -1,7 +1,7 @@
 import { join } from "node:path";
 
 import { VlmClient, generateExplanations, getSubjectProfile } from "@wrongmath/core";
-import { gradePageWithTemplate } from "@wrongmath/core/template";
+import { TemplateFallbackError, gradePageWithTemplate } from "@wrongmath/core/template";
 import { renderBatch, runPage } from "@wrongmath/core/pipeline";
 import { resolveProvider } from "@wrongmath/core";
 
@@ -319,6 +319,7 @@ async function runBatchBody(
       } as const;
 
       let questions: import("@wrongmath/core").Question[];
+      // pdfName !== undefined 只是给 TS 收窄类型；decideRoute 已经保证 template 才有 pdfPath
       if (decideRoute({ subject, pdfPath: pdfName }) === "template" && pdfName !== undefined) {
         try {
           // 原图 + 擦除 PDF：清洁页转写题干、按大题对齐回原图裁块判定
@@ -333,8 +334,10 @@ async function runBatchBody(
           });
           push(record, `  页 ${index + 1}：PDF 模板管线完成（${questions.length} 题）`);
         } catch (error) {
-          // PDF 转图失败 / 对齐不可信 / 块判定失败都回退整页识别，不整批失败
-          const reason = error instanceof Error ? error.message : String(error);
+          // 只有模板管线自己声明「这页不可信」才回退；其它异常（解码崩溃等）照常抛出，
+          // 否则整批会静默降级成旧链路，排查时看不出根因。
+          if (!(error instanceof TemplateFallbackError)) throw error;
+          const reason = error.message;
           push(record, `  页 ${index + 1}：PDF 模板管线回退整页识别（${reason}）`);
           questions = await runPage(photoPath, client, runOptions);
         }

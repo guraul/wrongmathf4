@@ -22,15 +22,14 @@ import type { BatchMode, Question } from "../schema.js";
  * 英语「原图 + 擦除PDF」模板批改管线（issue #255）。
  *
  * 豆包爱学导出的擦除 PDF 没有手写、没有文字层（jsPDF 包图），拿它转成清洁页后：
- * 1. 清洁页单轮转写：题干/题号准确，同时让模型给出每道题的 `pageBox`（整页归一化范围）；
- * 2. 按题号回绕/大题标题分组（`groupQuestions`），每组用组内 pageBox 求清洁页行窗口；
- * 3. 清洁页行窗口 → 原图行投影上做滑窗相关：第一组全范围搜，之后以上一组结果为初值
- *    只搜 ±60px（连续性约束，避免被行距周期性带偏）；
- * 4. 每组分块裁原图（≤8 题/块，判断/选择类保留红笔、填空/改写类去红），
- *    逐块让视觉模型读学生答案并判定。
+ * 1. 清洁页单轮转写：题干/题号准确；
+ * 2. 按题号回绕/大题标题分组（`groupQuestions`）；
+ * 3. 模型在清洁页上标出每个大题的纵向范围（`locateSections`），边界吸附到文字行；
+ * 4. 每个大题用行投影相关求纵向仿射（第一组全范围搜，之后 ±60px 连续性约束），裁块、去红；
+ * 5. 视觉模型逐块读学生答案并判对错，产出与 `Question` 契约一致的结果。
  *
  * 任何一步不可信就抛 `TemplateFallbackError`，由 worker 回退原来的整页识别，不整批失败。
- * 不再有「整页一块」路径：15–27 题一次判会让模型把答案和大题配错（实测）。
+ * 没有「整页一块」路径：15–27 题一次判会让模型把答案和大题配错（实测）。
  */
 
 /** 一次视觉判定最多几道题：再多模型就开始配错题干和答案 */
@@ -42,8 +41,8 @@ export const MIN_COLUMN_SCORE = 0.3;
 /** 裁块四周留边：整体放大 1.1 倍，避免题干/答案贴边被切掉 */
 export const CROP_SCALE = 1.1;
 /**
- * 裁块窗口上下额外留多少清洁页像素：模型给的 pageBox 会有 1–3 行的偏差，
- * 留足余量才能把答案行包进来（页 3 实测偏差约 50px）。
+ * 裁块窗口上下额外留多少清洁页像素：版面分析给的边界会有 1–2 行偏差，
+ * 留足余量才能把组尾的题和判断题短文一起包进来（页 3 实测切掉过 III 任务二第 3 题）。
  */
 export const WINDOW_MARGIN = 160;
 /** 连续性约束：下一组的偏移只在上一次映射 ±60px 内搜 */
@@ -52,13 +51,6 @@ export const CONTINUITY_OFFSET = 60;
 export const CONTINUITY_SCALE = 0.03;
 
 /** 清洁页转写：在原提示词后追加 pageBox 要求（模板管线定位裁块用） */
-const PAGE_BOX_SYSTEM =
-  '\n\n本页还要额外输出一道题的页面范围，供裁图使用：每道题必须有 "pageBox": [x0, y0, x1, y1]，' +
-  "归一化到整页（0–1，原点左上），从题干第一行到这道题的答案区最后一行；" +
-  "没有把握也要给近似值，绝对不能省略或给 null。";
-
-const PAGE_BOX_USER = "\n7. 另外给每道题一个 pageBox（归一化 [x0,y0,x1,y1]），标出它在整页上的纵向范围。";
-
 /** 模板管线没法可靠处理这一页：worker 捕获后回退 `runPage`（不整批失败） */
 export class TemplateFallbackError extends Error {
   constructor(readonly reason: string) {
@@ -84,12 +76,6 @@ export interface TemplatePageOptions {
 }
 
 /** 清洁页上的一段纵向范围，`bottom` 不含 */
-export interface CleanWindow {
-  top: number;
-  bottom: number;
-}
-
-
 /** 清洁页上的文字行带（连续有墨迹的行） */
 export function textBands(profile: ArrayLike<number>, threshold: number): Array<{ top: number; bottom: number }> {
   const bands: Array<{ top: number; bottom: number }> = [];
@@ -103,43 +89,6 @@ export function textBands(profile: ArrayLike<number>, threshold: number): Array<
     }
   }
   return bands;
-}
-
-/**
- * 按「最大的 N-1 个行间空白」把清洁页切成 N 段（issue #255 的自动化手工框选）。
- *
- * 不依赖模型给的 pageBox：模型坐标每次跑都在漂（实测同一页 II 组窗口能差 400px）。
- * 大题之间的空白通常大于行距，取排名前 N-1 的间隙正好等价于「手工框出每个大题」。
- */
-export function splitSegments(
-  profile: ArrayLike<number>,
-  count: number,
-  threshold: number,
-): Array<{ top: number; bottom: number }> | null {
-  const bands = textBands(profile, threshold);
-  if (count < 1 || bands.length < count) return null;
-
-  const gaps: Array<{ index: number; size: number }> = [];
-  for (let i = 0; i + 1 < bands.length; i++) {
-    gaps.push({ index: i, size: bands[i + 1]!.top - bands[i]!.bottom });
-  }
-  if (gaps.length < count - 1) return null;
-
-  const cuts = gaps
-    .slice()
-    .sort((a, b) => b.size - a.size)
-    .slice(0, count - 1)
-    .map((gap) => gap.index)
-    .sort((a, b) => a - b);
-
-  const segments: Array<{ top: number; bottom: number }> = [];
-  let bandStart = 0;
-  for (const cut of cuts) {
-    segments.push({ top: bands[bandStart]!.top, bottom: bands[cut]!.bottom });
-    bandStart = cut + 1;
-  }
-  segments.push({ top: bands[bandStart]!.top, bottom: bands.at(-1)!.bottom });
-  return segments;
 }
 
 /** 题号里的第一个数字：「II.3」→ 3、「任务二 1」→ 2（取不到返回 null） */
@@ -265,75 +214,6 @@ export function chunkQuestions(questions: readonly RawQuestion[]): RawQuestion[]
     for (let i = 0; i < run.length; i += size) chunks.push(run.slice(i, i + size));
   }
   return chunks;
-}
-
-/** pageBox 归一化 → 清洁页像素窗口；坏数据返回 null */
-function pageBoxWindow(question: RawQuestion, cleanHeight: number): CleanWindow | null {
-  const box = question.pageBox;
-  if (box === null || box === undefined) return null;
-  const top = Math.min(box[1], box[3]);
-  const bottom = Math.max(box[1], box[3]);
-  if (!(bottom - top > 0.002)) return null;
-  return {
-    top: Math.max(0, Math.min(1, top)) * cleanHeight,
-    bottom: Math.max(0, Math.min(1, bottom)) * cleanHeight,
-  };
-}
-
-/** 一组题在清洁页上的行窗口（组内 pageBox 的并集） */
-export interface GroupWindow {
-  questions: RawQuestion[];
-  window: CleanWindow;
-}
-
-/**
- * 把题号分组映射成清洁页行窗口。
- *
- * 缺 pageBox 的题用相邻组的边界补位；所有组都没有 pageBox 时抛回退错误
- * （没有位置就没法裁块，不能退回「整页一次判」——那正是要修的错配来源）。
- */
-export function planGroupWindows(groups: readonly RawQuestion[][], cleanHeight: number): GroupWindow[] {
-  const raw = groups.map((questions) => {
-    const windows = questions
-      .map((question) => pageBoxWindow(question, cleanHeight))
-      .filter((window): window is CleanWindow => window !== null);
-    if (windows.length === 0) return { questions, window: null };
-    return {
-      questions,
-      window: {
-        top: Math.min(...windows.map((window) => window.top)),
-        bottom: Math.max(...windows.map((window) => window.bottom)),
-      },
-    };
-  });
-
-  if (raw.every((group) => group.window === null)) {
-    throw new TemplateFallbackError("清洁页转写没有给出题目位置（pageBox 全缺），无法裁块");
-  }
-
-  let previousBottom = 0;
-  const planned: GroupWindow[] = [];
-  for (let index = 0; index < raw.length; index++) {
-    const group = raw[index]!;
-    let window = group.window;
-    if (window === null) {
-      // 缺位：用上一组下沿到下一组上沿之间的区域补齐
-      let nextTop = cleanHeight;
-      for (let next = index + 1; next < raw.length; next++) {
-        if (raw[next]?.window !== null && raw[next]?.window !== undefined) {
-          nextTop = raw[next]!.window!.top;
-          break;
-        }
-      }
-      window = { top: previousBottom, bottom: Math.max(previousBottom + 8, nextTop) };
-    }
-    const top = Math.max(previousBottom === 0 ? 0 : previousBottom - 4, Math.min(window.top, cleanHeight - 8));
-    const bottom = Math.max(top + 8, Math.min(window.bottom, cleanHeight));
-    planned.push({ questions: group.questions, window: { top, bottom } });
-    previousBottom = bottom;
-  }
-
-  return planned;
 }
 
 /** 把模型按块判定的结果按题号对回转写题目里；题号对不上的按出现顺序兜底 */
@@ -688,18 +568,6 @@ function buildExcludedQuestion(
   return question;
 }
 
-/** 清洁页转写用：在学科提示词后追加 pageBox 要求（只影响这一次调用，不改全局配置） */
-function withPageBoxPrompt(profile: SubjectProfile): SubjectProfile {
-  return {
-    ...profile,
-    transcribe: {
-      system: profile.transcribe.system + PAGE_BOX_SYSTEM,
-      user: profile.transcribe.user + PAGE_BOX_USER,
-      userUngraded: profile.transcribe.userUngraded,
-    },
-  };
-}
-
 /** 裁块四周放大 `CROP_SCALE` 倍并夹到图内 */
 function padBox(
   box: { left: number; top: number; width: number; height: number },
@@ -781,8 +649,12 @@ function buildQuestion(
         ? "unknown"
         : grade.studentAnswer === null
           ? "unknown"
-          : (compareTfOrChoice(grade.studentAnswer, grade.correctAnswer ?? null) ?? grade.correct)
-            ? "right"
+          : grade.correct
+            ? // 代码比对只能把「模型判对」降级为错（红圈/答案不一致），
+              // 不能把模型因红圈判的错翻回对——那是老师的结论，优先于字符串相等。
+              compareTfOrChoice(grade.studentAnswer, grade.correctAnswer ?? null) === false
+              ? "wrong"
+              : "right"
             : "wrong",
     confidence: grade === undefined ? 0 : grade.studentAnswer === null ? 0.4 : 0.8,
     evidence,
