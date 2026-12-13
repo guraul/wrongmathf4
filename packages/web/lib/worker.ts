@@ -1,6 +1,7 @@
 import { join } from "node:path";
 
 import { VlmClient, generateExplanations, getSubjectProfile } from "@wrongmath/core";
+import { gradePageWithTemplate } from "@wrongmath/core/template";
 import { renderBatch, runPage } from "@wrongmath/core/pipeline";
 import { resolveProvider } from "@wrongmath/core";
 
@@ -19,6 +20,28 @@ import {
 } from "./store";
 import { loadBank, markPassed, saveBank, withBankLock } from "./bank";
 import { createProgressSaver, type ProgressSaver } from "./progress-save";
+
+/**
+ * 一页走哪条识别路径（纯函数，便于单测）。
+ *
+ * 只有「英语批次 + 这一页配了擦除 PDF」才走模板管线（#255）；
+ * 数学、没有 PDF 的英语批次保持原来的整页转写，行为不变。
+ * 模板管线自身失败（PDF 转图失败 / 对齐不可信）时由调用方回退 `runPage`。
+ */
+export type PageRoute = "template" | "page";
+
+export interface RouteInput {
+  /** 批次学科：缺省 math（老批次没有这个字段） */
+  subject?: string;
+  /** 这一页配的擦除 PDF 文件名；没有就是 undefined */
+  pdfPath?: string;
+}
+
+export function decideRoute(input: RouteInput): PageRoute {
+  if ((input.subject ?? "math") !== "english") return "page";
+  const pdfPath = input.pdfPath?.trim() ?? "";
+  return pdfPath === "" ? "page" : "template";
+}
 
 /**
  * 进程内串行队列。
@@ -282,16 +305,42 @@ async function runBatchBody(
     await progress.saveNow();
 
     try {
-      const questions = await runPage(join(batchDir(id), "images", page.file), client, {
+      const photoPath = join(batchDir(id), "images", page.file);
+      const pdfName = record.pdfPaths?.[index];
+      const runOptions = {
         subject,
         mode: record.mode ?? "graded",
         adjudicator: adjudicator?.client,
         // onProgress 是同步回调：先改内存日志，再让节流器按窗口落盘
-        onProgress: (message) => {
+        onProgress: (message: string) => {
           push(record, `  页 ${index + 1}：${message}`);
           progress.mark();
         },
-      });
+      } as const;
+
+      let questions: import("@wrongmath/core").Question[];
+      if (decideRoute({ subject, pdfPath: pdfName }) === "template" && pdfName !== undefined) {
+        try {
+          // 原图 + 擦除 PDF：清洁页转写题干、按大题对齐回原图裁块判定
+          questions = await gradePageWithTemplate({
+            photoPath,
+            pdfPath: join(batchDir(id), "pdfs", pdfName),
+            pageIndex: 1,
+            client,
+            mode: record.mode ?? "graded",
+            profile: subjectProfile,
+            onProgress: runOptions.onProgress,
+          });
+          push(record, `  页 ${index + 1}：PDF 模板管线完成（${questions.length} 题）`);
+        } catch (error) {
+          // PDF 转图失败 / 对齐不可信 / 块判定失败都回退整页识别，不整批失败
+          const reason = error instanceof Error ? error.message : String(error);
+          push(record, `  页 ${index + 1}：PDF 模板管线回退整页识别（${reason}）`);
+          questions = await runPage(photoPath, client, runOptions);
+        }
+      } else {
+        questions = await runPage(photoPath, client, runOptions);
+      }
 
       page.status = "done";
       page.questions = questions.length;

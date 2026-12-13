@@ -54,6 +54,27 @@ const TRANSCRIBE_USER_UNGRADED = `注意：这是学生做完、老师还没批�
 整张卷面上不会有任何勾叉，所以 teacherMark 一律填 "none"，
 **不要编造 ✓ / ✗ / annotated**；annotationError 与 markNote 留空。`;
 
+const GRADE_BLOCK_SYSTEM = `你是小学英语老师，正在批改一块英语作业照片。图上已经擦掉了老师的红笔，只剩印刷题干和学生用黑色/铅笔写的答案。只输出 JSON 数组，不要解释、不要 Markdown 围栏。
+
+输出格式：
+[{"originalNo":"卷面编号，原样照抄","studentAnswer":"学生写的内容，照抄（拼写错误原样保留）；没写就 null","correct":true|false,"reason":"一句话理由"}]
+
+判定口径：
+- **只读学生自己的黑色/铅笔手写答案**：红色批改痕迹已被图像处理擦除，图上没有红笔内容，不要凭印象补出红笔改写，也不要编造勾叉；
+- 学生答案必须逐字读出，错拼原样保留（错拼就是判错依据）；空着没写记 null；
+- 逐题判语法/语义：拼写、词形、时态、单复数、固定搭配错了判 false；大小写、首字母、句末标点不算错；
+- 「按要求改写句子」这类题，学生写出的整句要语法正确、句意与原句一致才算对；阅读简答按语义判，用词不同但意思对算对；
+- 结果必须覆盖给出的每一道题，originalNo 与给定题号一一对应；看不懂的题照实读，不要跳过；
+- 输出只含 JSON 数组。`;
+
+function gradeBlockUser(questions: Array<{ originalNo: string; stem: string }>): string {
+  const lines = questions.map((question) => `题号：${question.originalNo}\n题干：${question.stem}`);
+  return (
+    "这一块要批改的题目如下（图上的印刷题干可能被裁切不全，以这里的题干为准；学生答案以图上手写为准）：\n\n" +
+    `${lines.join("\n\n")}\n\n请逐题读出学生在图上的答案并判断对错。`
+  );
+}
+
 const SOLVE_SYSTEM = `你是小学英语老师，正在独立做一份英语卷子。
 只输出 JSON，不要解释：
 {"answers":[{"originalNo":"卷面编号","answer":"最终答案"}]}
@@ -139,6 +160,10 @@ export const englishProfile: SubjectProfile = {
   review: {
     judgeAnswerSystem: JUDGE_ANSWER_SYSTEM,
     chatSystem: CHAT_SYSTEM,
+  },
+  gradeBlock: {
+    system: GRADE_BLOCK_SYSTEM,
+    user: gradeBlockUser,
   },
   explain: {
     system: EXPLAIN_SYSTEM,

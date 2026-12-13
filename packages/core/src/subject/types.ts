@@ -15,6 +15,19 @@ export interface TranscribePrompts {
   userUngraded: string;
 }
 
+/** 按块批改时交给模型的题目信息：只够定位，不要把学生答案/老师标记混进去 */
+export type BlockGradeQuestion = Pick<RawQuestion, "originalNo" | "stem" | "kind">;
+
+/**
+ * 「原图 + 擦除 PDF」模板管线（#255）用的按块批改提示词。
+ *
+ * 清洁页负责转写题干，原图裁块负责读学生答案；这一步只判「学生写的是什么、对不对」。
+ */
+export interface BlockGradePrompts {
+  system: string;
+  user: (questions: BlockGradeQuestion[]) => string;
+}
+
 /**
  * 一个学科的全部差异点。
  *
@@ -35,6 +48,11 @@ export interface SubjectProfile {
     judgeAnswerSystem: string;
     chatSystem: string;
   };
+  /**
+   * 按块批改（原图 + 擦除 PDF 模板管线）的提示词。
+   * 不配的学科不走模板管线（数学仍走整页转写 + 三票判定）。
+   */
+  gradeBlock?: BlockGradePrompts;
   explain: {
     system: string;
     /** 讲解里对单题追加的补充要求（数学讲公式、英语讲语法点） */

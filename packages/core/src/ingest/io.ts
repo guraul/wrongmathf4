@@ -17,6 +17,24 @@ export async function loadImage(path: string): Promise<RgbaImage> {
   };
 }
 
+/**
+ * 内存里的图解码成 RGBA 原始像素（pdftoppm 转出来的清洁页走这条）。
+ * 与 `loadImage` 同一口径：按 EXIF 摆正、补 alpha。
+ */
+export async function loadImageBuffer(buffer: Buffer): Promise<RgbaImage> {
+  const { data, info } = await sharp(buffer)
+    .rotate()
+    .ensureAlpha()
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+
+  return {
+    width: info.width,
+    height: info.height,
+    data: new Uint8ClampedArray(data),
+  };
+}
+
 export function encodePng(img: RgbaImage): Promise<Buffer> {
   return sharp(Buffer.from(img.data), {
     raw: { width: img.width, height: img.height, channels: 4 },
@@ -216,7 +234,18 @@ export async function prepareForModel(
   path: string,
   opts: UpscaleOptions = {},
 ): Promise<PreparedImage> {
-  const img = await loadImage(path);
+  return prepareImageForModel(await loadImage(path), opts);
+}
+
+/** 已经解码好的图（内存里的清洁页）走同一套放大口径 */
+export async function prepareBufferForModel(
+  buffer: Buffer,
+  opts: UpscaleOptions = {},
+): Promise<PreparedImage> {
+  return prepareImageForModel(await loadImageBuffer(buffer), opts);
+}
+
+export async function prepareImageForModel(img: RgbaImage, opts: UpscaleOptions = {}): Promise<PreparedImage> {
   const size = targetSize(img.width, img.height, opts);
 
   const buffer = await sharp(Buffer.from(img.data), {

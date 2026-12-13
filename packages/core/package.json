@@ -8,7 +8,8 @@
     "./pipeline": "./src/pipeline/run.ts",
     "./env": "./src/env.ts",
     "./pdf": "./src/pdf/render.ts",
-    "./upload": "./src/ingest/upload.ts"
+    "./upload": "./src/ingest/upload.ts",
+    "./template": "./src/subject/english-template.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",

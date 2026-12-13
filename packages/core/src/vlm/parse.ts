@@ -86,6 +86,23 @@ export const RawPage = z.object({
   questions: z.array(RawQuestion).min(1),
 });
 
+/**
+ * 按块批改的单题结果（原图 + 擦除 PDF 模板管线，issue #255）。
+ *
+ * 每条 = 一道题的学生答案与对错；题号用于回填转写结果。
+ * `correct` 容忍模型回 "true"/"false" 字符串——真机上见过。
+ */
+export const BlockGrade = z.object({
+  originalNo: text(),
+  studentAnswer: z.string().nullish().transform((v) => (v === undefined || v === null || v === "" ? null : v)),
+  correct: z
+    .union([z.boolean(), z.enum(["true", "false"])])
+    .transform((value) => (typeof value === "boolean" ? value : value === "true")),
+  reason: text(""),
+});
+
+export type BlockGrade = z.infer<typeof BlockGrade>;
+
 export const SolverOutput = z.object({
   answers: z.array(
     z.object({

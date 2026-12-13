@@ -1,6 +1,6 @@
 # DATA.md — 数据与文件
 
-> 最后更新: 2026-12-13 | commit: `675ff88`
+> 最后更新: 2026-12-13 | commit: `0d25fda`
 > 覆盖路径: `packages/core/src/schema.ts`, `packages/web/lib/store.ts`, `packages/web/lib/bank.ts`, `packages/web/lib/bank-paper.ts`, `packages/web/lib/bank-writeback.ts`, `packages/web/lib/include.ts`, `packages/web/app/api/bank/papers/route.ts`
 
 ## 数据模型
@@ -51,7 +51,9 @@
 - `subject`（`SubjectId`：`math` / `english`）同样只在 Web 侧批次记录上，不在 `Batch` 契约里；
   老批次缺省 `math`。上传时由 `POST /api/batches` 写入，worker 据此取学科配置（见 ARCHITECTURE「学科是配置」）。
 - `pdfPaths`（`BatchRecord.pdfPaths?: string[]`）：英语「原图 + 擦除 PDF」批次的 PDF 文件名，与 `pages` 同序；
-  没有 PDF 的批次不写该字段，文件落在批次目录 `pdfs/` 下。
+  没有 PDF 的批次不写该字段，文件落在批次目录 `pdfs/` 下。worker 见到它就逐页走模板管线
+  （`gradePageWithTemplate`，见 ARCHITECTURE「英语『原图 + 擦除 PDF』模板管线」）；
+  PDF 转图失败或对齐不可信时该页回退整页识别，`pdfPaths` 本身不改。
 - `kind`（`"upload"` 缺省 / `"bank-paper"`，见 `buildBankPaper`）、`fromPaper`（本批次批改自哪个组卷批次 id）、
   `passedBankIds`（回写判定做对、可在批次页移出题库的条目 id）也只在 Web 侧批次记录的
   `BatchRecord`（`packages/web/lib/store.ts`）里：`fromPaper` 由上传入口写入，`passedBankIds` 由 worker 回写后写回。
@@ -94,6 +96,7 @@ data/
 └── batches/<id>/
     ├── batch.json     # 批次记录：subject / mode / kind / fromPaper / passedBankIds / pages / wrong / excluded / explanations / animations / log
     ├── images/        # 原始上传件（每页一张）
+    ├── pdfs/          # 擦除 PDF（英语「原图 + PDF」批次，与 images 同序；没有 PDF 的批次不建）
     └── worksheet.html # 复刻卷产物（组卷批次也落这份，便于直接打印）
 ```
 

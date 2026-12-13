@@ -1,6 +1,6 @@
 # ARCHITECTURE.md — 管线与判定
 
-> 最后更新: 2026-12-13 | commit: `675ff88`
+> 最后更新: 2026-12-13 | commit: `0d25fda`
 > 覆盖路径: `packages/core/src/schema.ts`, `packages/core/src/ingest/**`, `packages/core/src/judge/**`, `packages/core/src/pipeline/**`, `packages/core/src/render/**`, `packages/core/src/vlm/**`, `packages/core/src/subject/**`, `packages/core/src/explain/**`, `packages/web/lib/worker.ts`, `packages/web/lib/bank-*.ts`
 
 ## 五段管线
@@ -94,6 +94,40 @@
 样张实测（对开双页、57 条转写结果）：
 - 排除 100% 听力/图片/写作题，判错从 20 道降到只剩老师真打叉的题
 - 提示词要求 section 与题干分离、红笔逐题记录、学生答案必读
+
+### 英语「原图 + 擦除 PDF」模板管线（#255）
+
+英语批次上传「每页原图 + 豆包爱学导出的擦除 PDF」时（批次记录 `pdfPaths`），worker 逐页走模板管线
+（`packages/core/src/subject/english-template.ts` 的 `gradePageWithTemplate`），不再整页转写：
+
+1. `pdftoppm -png -r 150` 把 PDF 页转成清洁页（`ingest/pdf.ts`）：豆包导出的 PDF 没有文字层（jsPDF 包图），
+   直接按页渲染；没装 poppler 时抛清晰错误（依赖与降级见 OPERATIONS「外部命令依赖」）。
+2. 清洁页**单轮**转写拿题干/题号：这页没有手写、没有红笔，题干和题号比原图整页转写准；
+   提示词按「红笔已擦除」下发，防止模型凭空补勾叉。
+3. 按题号回绕 + `section` 变化分大题（`groupQuestions`）：题号变小/重复即换大题；
+   同一 `section` 里的「任务一/任务二」各自从 1 编号不算新大题；section 变了则一定切。
+4. 清洁页与原图各自 `detectBlocks` 切块（`ingest/align.ts`：空白 ≥ 常规行距 1.8 倍才切）。
+   清洁页块数、原图块数、题号分组数**三者一致**才按顺序配对；否则整页一个大块
+   （`pairBlocks`；错位裁块会让题干和学生答案张冠李戴，比整页判得粗更糟）。
+5. 每块 `alignBlock` 在缩放 1.2–1.7、有限偏移内做归一化相关搜索求纵向仿射（`mapRow` 换算），
+   `alignColumns` 固定纵向缩放求横向偏移；在原图上按映射框裁块（放大 1.1 倍留边）、去红
+   （`removeRedInk`，与整页链路同一个红笔口径）。
+6. 逐块调 `VlmClient.gradeBlock`（学科配置 `gradeBlock` 提示词：只读黑色手写、红笔已擦除、
+   逐题判语法/语义、只回 JSON 数组）。产出 `Question`：`verdict` 按 correct 给 right/wrong，
+   `studentAnswer` 照抄，`teacherMark: "none"`，`confidence: 0.8`，`evidence.mode = "template"`
+   （带块号与对齐参数）；学科 `excludeReason` 命中的题（听力/作文/语音）仍标 unknown、不进错题。
+
+回退条件（只影响这一页，不整批失败；worker 记一行日志后改走原来的 `runPage`）：
+PDF 转图失败、纵向对齐相关度 < 0.5、横向相关度 < 0.3、块判定失败、照片是并排两页。
+数学批次、没有 PDF 的英语批次完全走旧路径（按页路由是 `worker.ts` 的纯函数 `decideRoute`）。
+新增依赖：系统 `pdftoppm`（poppler），不引入 npm 包。
+
+实测口径（2026-12-13，第 1–3 页真实卷 + 对应擦除 PDF）：整页对齐相关度 0.83–0.86、横向 0.96–0.97，
+清洁页文字行映射到原图的误差中位数 2–4px、最大 8px；但三页的空白切块数都与题号分组数对不上
+（页 1：4/5 块 vs 5 组；页 2：7/10 vs 3 组；页 3：10/12 vs 4 组），所以这三页实际都走了「整页一块」的降级路径。
+块级对齐本身是准的：把页 1 的 V+VI+II 合成一块对齐，相关度 0.953、40 条文字行全部命中、误差中位数 3px。
+结论：**行投影局部对齐可靠，靠空白自动切「大题块」在密排页面上不可靠**——块数对不上时降级整页，
+不要为了用上分块而强行凑块数。
 
 ### 转写要投票，不能只信一次
 
