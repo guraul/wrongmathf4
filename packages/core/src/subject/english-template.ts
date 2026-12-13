@@ -577,7 +577,13 @@ export async function gradePageWithTemplate(opts: TemplatePageOptions): Promise<
       });
       if (rights.length > 0) {
         try {
-          const second = await opts.client.gradeBlock(cropDataUrl, rights, profile, { redPresent });
+          // 判对的题放大 1.6 倍再看：手写细节（drinks 末尾的 s）在原尺寸下容易读丢
+          const zoom = await sharp(Buffer.from(cropDataUrl.split(",")[1]!, "base64"))
+            .resize({ width: Math.round(crop.width * 1.6) })
+            .png()
+            .toBuffer();
+          const zoomUrl = `data:image/png;base64,${zoom.toString("base64")}`;
+          const second = await opts.client.gradeBlock(zoomUrl, rights, profile, { redPresent });
           const again = matchGrades(rights, second);
           for (const question of rights) {
             const first = matched.get(question)!;
@@ -589,11 +595,42 @@ export async function gradePageWithTemplate(opts: TemplatePageOptions): Promise<
                 studentAnswer: reread.studentAnswer,
                 reason: `复核：${reread.reason}`,
               });
-              onProgress(`  复核改判：${question.originalNo}「${reread.studentAnswer}」`);
+              onProgress(`  复核改判错：${question.originalNo}「${reread.studentAnswer}」`);
             }
           }
         } catch {
           // 复核失败保留第一次判定，不影响整页
+        }
+      }
+
+      // 判错的题再复核一次：防模型把对的判错（will go 这类）
+      const wrongs = chunk.filter((question) => {
+        const grade = matched.get(question);
+        return grade !== undefined && !grade.correct && grade.studentAnswer !== null;
+      });
+      if (wrongs.length > 0) {
+        try {
+          const third = await opts.client.gradeBlock(cropDataUrl, wrongs, profile, { redPresent });
+          const again = matchGrades(wrongs, third);
+          for (const question of wrongs) {
+            const first = matched.get(question)!;
+            const reread = again.get(question);
+            const sameAnswer =
+              reread !== undefined &&
+              reread.studentAnswer !== null &&
+              reread.studentAnswer.trim().toLowerCase() === (first.studentAnswer ?? "").trim().toLowerCase();
+            if (reread !== undefined && reread.correct && sameAnswer) {
+              matched.set(question, {
+                ...first,
+                correct: true,
+                correctAnswer: reread.correctAnswer ?? first.correctAnswer,
+                reason: `复核：${reread.reason}`,
+              });
+              onProgress(`  复核改判对：${question.originalNo}`);
+            }
+          }
+        } catch {
+          // 复核失败保留第一次判定
         }
       }
 
@@ -698,6 +735,10 @@ function compareTfOrChoice(student: string | null, correct: string | null): bool
   const sa = student.trim().toLowerCase();
   const ca = correct.trim().toLowerCase();
   if (/^[a-f]$/.test(sa) && /^[a-f]$/.test(ca)) return sa === ca;
+  // 填空/改写：去掉标点与多余空白后逐字一致，直接判对（等价改写交给模型）
+  const norm = (value: string): string =>
+    value.toLowerCase().replace(/[.,!?;:'"“”‘’]/g, "").replace(/\s+/g, " ").trim();
+  if (norm(student) === norm(correct)) return true;
   return null;
 }
 
