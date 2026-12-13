@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { elapsedHint, useElapsed } from "../lib/use-elapsed";
 
 import { hasActiveStatus } from "../lib/polling";
@@ -53,6 +53,7 @@ export default function HomeScreen({ initialSubject = "math", fromPaper }: HomeS
   const [fileCount, setFileCount] = useState(0);
   const [pdfCount, setPdfCount] = useState(0);
   const [pdfIssue, setPdfIssue] = useState("");
+  const pdfInputRef = useRef<HTMLInputElement | null>(null);
 
   const load = useCallback(async (isCurrent: () => boolean) => {
     const res = await fetch(`/api/batches?subject=${subject}`, { cache: "no-store" });
@@ -95,8 +96,9 @@ export default function HomeScreen({ initialSubject = "math", fromPaper }: HomeS
     const files = Array.from(event.currentTarget.files ?? []);
     setFileCount(files.length);
     setFileIssue(checkFiles(files));
-    // 照片数量变了，旧的 PDF 配对提示可能已过期
-    setPdfIssue("");
+    // 照片数量变了：用当前已选的 PDF 重新算一次配对提示，别留旧文案
+    const currentPdfs = pdfInputRef.current?.files ? Array.from(pdfInputRef.current.files) : [];
+    setPdfIssue(checkPdfs(currentPdfs, files.length));
   }
 
   /** 擦除 PDF 可选：给了就必须每页一个，与照片数量一致 */
@@ -206,7 +208,14 @@ export default function HomeScreen({ initialSubject = "math", fromPaper }: HomeS
                     name="subject"
                     value={option.id}
                     checked={active}
-                    onChange={() => setSubject(option.id)}
+                    onChange={() => {
+                    setSubject(option.id);
+                    // 切到数学会卸载 PDF 输入框，已选文件随之丢失，计数与提示一起复位
+                    if (option.id !== "english") {
+                      setPdfCount(0);
+                      setPdfIssue("");
+                    }
+                  }}
                     style={styles.radio}
                   />
                   <span>
@@ -281,6 +290,7 @@ export default function HomeScreen({ initialSubject = "math", fromPaper }: HomeS
               <label className="wm-interactive wm-secondary" style={{ ...styles.ghost, position: "relative" }}>
                 选择 PDF
                 <input
+                  ref={pdfInputRef}
                   name="pdfs"
                   type="file"
                   accept="application/pdf"
