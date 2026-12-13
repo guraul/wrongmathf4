@@ -3,6 +3,8 @@ import { NextResponse } from "next/server";
 import { isSubjectId } from "@wrongmath/core";
 import {
   checkRequestContentLength,
+  checkUploadCounts,
+  readValidatedPdfs,
   readValidatedUploads,
   UPLOAD_LIMITS,
 } from "@wrongmath/core/upload";
@@ -43,30 +45,11 @@ export async function POST(request: Request) {
   }
 
   const files = form.getAll("images").filter((f): f is File => f instanceof File);
+  const pdfFiles = form.getAll("pdfs").filter((f): f is File => f instanceof File);
 
   if (files.length === 0) {
     return NextResponse.json({ error: "没有收到图片" }, { status: 400 });
   }
-
-  if (files.length > UPLOAD_LIMITS.maxFiles) {
-    return NextResponse.json(
-      { error: `一次最多 ${UPLOAD_LIMITS.maxFiles} 张，收到 ${files.length} 张` },
-      { status: 400 },
-    );
-  }
-
-  // MIME 只做快速预筛；真正的格式/损坏/像素校验交给 readValidatedUploads 解码判断。
-  const notImage = files.find((f) => !f.type.startsWith("image/"));
-  if (notImage !== undefined) {
-    return NextResponse.json({ error: `只支持图片，收到 ${notImage.name}（${notImage.type || "未知类型"}）` }, { status: 400 });
-  }
-
-  // 先按 file.size 拒绝超限文件，再逐张读取；避免把整批超限图先读进内存。
-  const validated = await readValidatedUploads(files);
-  if (!validated.ok) {
-    return NextResponse.json({ error: validated.error }, { status: 400 });
-  }
-  const images = validated.images.map(({ name, buffer }) => ({ name, buffer }));
 
   const rawMode = form.get("mode");
   const mode: BatchMode = rawMode === "ungraded" ? "ungraded" : "graded";
@@ -77,13 +60,55 @@ export async function POST(request: Request) {
   }
   const subject = rawSubject === null ? "math" : (String(rawSubject) as "math" | "english");
 
+  // 数量先算：原图 1–5 张，PDF 可选且必须与图片一一对应
+  const countError = checkUploadCounts(files.length, pdfFiles.length);
+  if (countError !== null) {
+    return NextResponse.json({ error: countError }, { status: 400 });
+  }
+  if (pdfFiles.length > 0 && subject !== "english") {
+    return NextResponse.json({ error: "只有英语批次可以上传擦除 PDF" }, { status: 400 });
+  }
+
+  // MIME 只做快速预筛；真正的格式/损坏/像素校验交给解码判断。
+  const notImage = files.find((f) => !f.type.startsWith("image/"));
+  if (notImage !== undefined) {
+    return NextResponse.json({ error: `只支持图片，收到 ${notImage.name}（${notImage.type || "未知类型"}）` }, { status: 400 });
+  }
+  const notPdf = pdfFiles.find((f) => f.type !== "application/pdf");
+  if (notPdf !== undefined) {
+    return NextResponse.json({ error: `只支持 PDF，收到 ${notPdf.name}（${notPdf.type || "未知类型"}）` }, { status: 400 });
+  }
+
+  // 先按 file.size 拒绝超限文件，再逐个读取；避免把整批超限文件先读进内存。
+  const validated = await readValidatedUploads(files);
+  if (!validated.ok) {
+    return NextResponse.json({ error: validated.error }, { status: 400 });
+  }
+  const images = validated.images.map(({ name, buffer }) => ({ name, buffer }));
+
+  const validatedPdfs = await readValidatedPdfs(pdfFiles);
+  if (!validatedPdfs.ok) {
+    return NextResponse.json({ error: validatedPdfs.error }, { status: 400 });
+  }
+  const pdfs = validatedPdfs.pdfs;
+
+  const totalBytes =
+    images.reduce((sum, image) => sum + image.buffer.byteLength, 0) +
+    pdfs.reduce((sum, pdf) => sum + pdf.buffer.byteLength, 0);
+  if (totalBytes > UPLOAD_LIMITS.maxTotalBytes) {
+    return NextResponse.json(
+      { error: `原图 + PDF 总大小超过 ${Math.round(UPLOAD_LIMITS.maxTotalBytes / (1024 * 1024))} MiB 上限` },
+      { status: 400 },
+    );
+  }
+
   const rawFromPaper = form.get("fromPaper");
   if (rawFromPaper !== null && !/^[\w-]{1,64}$/.test(String(rawFromPaper))) {
     return NextResponse.json({ error: "来源卷子 id 不合法" }, { status: 400 });
   }
   const fromPaper = rawFromPaper === null ? undefined : String(rawFromPaper);
 
-  const batch = await createBatch(images, mode, subject, fromPaper);
+  const batch = await createBatch(images, mode, subject, fromPaper, pdfs);
   enqueue(batch.id);
 
   return NextResponse.json({ id: batch.id }, { status: 201 });

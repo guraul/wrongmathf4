@@ -1,6 +1,6 @@
 # ARCHITECTURE.md — 管线与判定
 
-> 最后更新: 2026-12-12 | commit: `072d628`
+> 最后更新: 2026-12-13 | commit: `675ff88`
 > 覆盖路径: `packages/core/src/schema.ts`, `packages/core/src/ingest/**`, `packages/core/src/judge/**`, `packages/core/src/pipeline/**`, `packages/core/src/render/**`, `packages/core/src/vlm/**`, `packages/core/src/subject/**`, `packages/core/src/explain/**`, `packages/web/lib/worker.ts`, `packages/web/lib/bank-*.ts`
 
 ## 五段管线
@@ -237,10 +237,12 @@
 
 ### ingest 的具体口径
 
-- **上传先过三道闸**（`ingest/upload.ts` 的 `UPLOAD_LIMITS`）：一次 1–5 张；单张 >0 且 ≤20 MiB、整批
-  ≤50 MiB、像素 ≤6000 万；有 `Content-Length` 且请求体 >51 MiB（整批 50 MiB + 1 MiB multipart 余量）
+- **上传先过三道闸**（`ingest/upload.ts` 的 `UPLOAD_LIMITS`）：原图 1–5 张；可选擦除 PDF（仅英语），
+  每页一个、与图片数量一致，合计 ≤10 个文件；单张图片 / 单个 PDF >0 且 ≤30 MiB、整批 ≤80 MiB、
+  像素 ≤6000 万；有 `Content-Length` 且请求体 >81 MiB（整批 80 MiB + 1 MiB multipart 余量）
   在解析表单前直接 413。MIME 只做预筛，随后用 sharp 读真实元数据并解一次缩略图，只收
-  JPEG / PNG / WebP（HEIF 取决于 libvips 构建），伪造 MIME / 损坏 / 超像素一律 400。
+  JPEG / PNG / WebP（HEIF 取决于 libvips 构建），伪造 MIME / 损坏 / 超像素一律 400；PDF 只校验
+  `%PDF-` 魔数与大小，页数在批处理阶段核对。
 - **只放大不缩小**：默认 2.5×，长边上限 3000px。V1 反着来（压到 2000px 以内），小字就是那样糊掉的。
 - **先摆正再算尺寸**：手机照片带 EXIF 旋转，`sharp().rotate()` 之后拿到的宽高才是真实朝向。
 - **红笔阈值**：`r-g ≥ 22 && r-b ≥ 12 && r ≥ 90`。纸张偏黄会抬高 B，所以同时约束两个色差；`r ≥ 90` 挡掉阴影里的暗红。

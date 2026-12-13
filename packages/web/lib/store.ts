@@ -41,6 +41,8 @@ export interface BatchRecord {
   /** 回写题库时判定为做对的题库条目 id（页面提供「移出题库」） */
   passedBankIds?: string[];
   pages: PageRecord[];
+  /** 擦除 PDF 的文件名，与 pages 同序；没有 PDF 的批次不写 */
+  pdfPaths?: string[];
   wrong: WrongItem[];
   /** 每道错题的讲解，与 wrong 同序（生成失败的位置为 null）；只在网页看，不打印 */
   explanations?: Array<Explanation | null>;
@@ -222,6 +224,7 @@ export async function createBatch(
   mode: BatchMode = "graded",
   subject: SubjectId = "math",
   fromPaper?: string,
+  pdfs: Array<{ name: string; buffer: Buffer }> = [],
 ): Promise<BatchRecord> {
   const id = new Date().toISOString().replace(/[-:T]/g, "").slice(0, 14) + "-" + Math.random().toString(36).slice(2, 6);
   const dir = batchDir(id);
@@ -235,6 +238,16 @@ export async function createBatch(
     pages.push({ file: safe, name: file.name, status: "queued", wrong: 0, questions: 0 });
   }
 
+  const pdfPaths: string[] = [];
+  if (pdfs.length > 0) {
+    await mkdir(join(dir, "pdfs"), { recursive: true });
+    for (const [index, file] of pdfs.entries()) {
+      const safe = `${String(index + 1).padStart(2, "0")}-${file.name.replace(/[^\w.\-\u4e00-\u9fa5]/g, "_")}.pdf`;
+      await writeFile(join(dir, "pdfs", safe), file.buffer);
+      pdfPaths.push(safe);
+    }
+  }
+
   const record: BatchRecord = {
     id,
     createdAt: new Date().toISOString(),
@@ -243,9 +256,11 @@ export async function createBatch(
     mode,
     ...(fromPaper === undefined ? {} : { fromPaper }),
     pages,
+    ...(pdfPaths.length === 0 ? {} : { pdfPaths }),
     wrong: [],
     log: [
-      `创建批次，共 ${pages.length} 页（学科：${subject === "english" ? "英语" : "数学"}）`,
+      `创建批次，共 ${pages.length} 页（学科：${subject === "english" ? "英语" : "数学"}）` +
+        (pdfPaths.length === 0 ? "" : `，配 ${pdfPaths.length} 个擦除 PDF`),
       mode === "ungraded" ? "模式：未批改卷（系统先自动批改）" : "模式：老师已批改（找红叉错题）",
     ],
   };
