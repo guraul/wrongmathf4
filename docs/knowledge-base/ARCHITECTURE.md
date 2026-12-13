@@ -1,6 +1,6 @@
 # ARCHITECTURE.md — 管线与判定
 
-> 最后更新: 2026-12-13 | commit: `675ff88`
+> 最后更新: 2026-12-13 | commit: `0d25fda`
 > 覆盖路径: `packages/core/src/schema.ts`, `packages/core/src/ingest/**`, `packages/core/src/judge/**`, `packages/core/src/pipeline/**`, `packages/core/src/render/**`, `packages/core/src/vlm/**`, `packages/core/src/subject/**`, `packages/core/src/explain/**`, `packages/web/lib/worker.ts`, `packages/web/lib/bank-*.ts`
 
 ## 五段管线
@@ -94,6 +94,46 @@
 样张实测（对开双页、57 条转写结果）：
 - 排除 100% 听力/图片/写作题，判错从 20 道降到只剩老师真打叉的题
 - 提示词要求 section 与题干分离、红笔逐题记录、学生答案必读
+
+### 英语「原图 + 擦除 PDF」模板管线（#255）
+
+英语批次上传「每页原图 + 豆包爱学导出的擦除 PDF」时（批次记录 `pdfPaths`），worker 逐页走模板管线
+（`packages/core/src/subject/english-template.ts` 的 `gradePageWithTemplate`），不再整页转写：
+
+1. `pdftoppm -png -r 150` 把 PDF 页转成清洁页（`ingest/pdf.ts`）：豆包导出的 PDF 没有文字层（jsPDF 包图），
+   直接按页渲染；没装 poppler 时抛清晰错误（依赖与降级见 OPERATIONS「外部命令依赖」）。
+2. 清洁页**单轮**转写拿题干/题号：这页没有手写、没有红笔，题干和题号比原图整页转写准；
+   提示词按「红笔已擦除」下发，防止模型凭空补勾叉。
+3. 按题号回绕 + `section` 变化分大题（`groupQuestions`）：题号变小/重复即换大题；
+   同一 `section` 里的「任务一/任务二」各自从 1 编号不算新大题；section 变了则一定切。
+4. 大题定位（`locateSections`）：让模型只看清洁页，给出每个大题的纵向范围（归一化 top/bottom）；
+   边界再吸附到清洁页最近的文字行（`textBands`），消除模型粗定位的 ±20px 噪声。
+   不再用「模型逐题 pageBox」——逐题坐标每次跑都在漂（同一页 II 组窗口实测能差 400px）。
+5. 每个大题做局部对齐：`alignProfiles` 在缩放 1.2–1.7、有限偏移内做归一化相关搜索求纵向仿射；
+   第一组全范围搜，之后以上一组结果为初值只搜 ±60px（`CONTINUITY_OFFSET`），避免被行距周期性带偏。
+   `alignColumns` 求横向偏移；在原图上按**整组窗口**裁块（上下再留 160px，防止组尾的题被切掉）。
+   红笔口径：填空/改写类去红（`removeRedInk`）；判断题保留红笔——学生答案在括号里、可能是红笔，
+   括号外的字母是老师订正，括号上的红圈 = 老师判错。
+6. 逐块调 `VlmClient.gradeBlock`（≤6 题/块；提示词要求同时给 `studentAnswer` 和 `correctAnswer`）。
+   T/F 与选择题由代码比对答案；字符串规范化后完全一致直接判对；判对的题放大 1.6 倍复核，
+   判错的题再复核一次（答案一致才改判）。产出 `Question`：`verdict` 按判定给 right/wrong，
+   `studentAnswer` 照抄，`teacherMark: "none"`，`confidence: 0.8`，`evidence.mode = "template"`
+   （带块号与对齐参数）；学科规则命中的题（听力/作文/语音）仍标 unknown、不进错题。
+
+回退条件（只影响这一页，不整批失败；worker 记一行日志后改走原来的 `runPage`）：
+PDF 转图失败、清洁页转写/版面分析失败、纵向对齐相关度 < 0.5、横向相关度 < 0.3、块判定失败、照片是并排两页。
+**没有「整页一块」降级路径**：15–27 题一次判会让模型把答案和大题配错（实测），宁可回退旧链路。
+数学批次、没有 PDF 的英语批次完全走旧路径（按页路由是 `worker.ts` 的纯函数 `decideRoute`）。
+新增依赖：系统 `pdftoppm`（poppler），不引入 npm 包。
+
+实测口径（2026-12-13，第 1–3 页真实卷 + 对应擦除 PDF，`deepseek-v4.1-flash`）：
+局部对齐相关度 0.90–0.99；三页判出结果与人工错题表一致：
+
+| 页 | 人工错题表 | 管线判出 |
+|---|---|---|
+| 页 1 | II.1、II.5 | II.1、II.5（II.10 复核改判对） |
+| 页 2 | IV.1、IV.2、IV.6 | IV.1、IV.2、IV.6（另 I.3 待人工确认） |
+| 页 3 | II任务一 1/2/4、II任务二 2、III任务二 3 | 完全一致 |
 
 ### 转写要投票，不能只信一次
 

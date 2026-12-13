@@ -1,6 +1,6 @@
 # OPERATIONS.md — 运行、部署与踩坑
 
-> 最后更新: 2026-12-12 | commit: `072d628`
+> 最后更新: 2026-12-13 | commit: `0d25fda`
 > 覆盖路径: `package.json`, `packages/web/next.config.mjs`, `packages/web/lib/**`, `packages/web/app/**`, `pnpm-workspace.yaml`, `packages/core/src/ingest/**`, `packages/core/src/pipeline/run.ts`, `packages/core/src/pdf/render.ts`, `packages/core/src/util/limit.ts`, `test/setup.ts`
 
 ## 环境变量
@@ -74,6 +74,22 @@ pnpm render test/fixtures/2026-11-17/wrong.json test/screenshots/worksheet.html 
 3. 默认 registry 是 npmmirror（`registry.npmmirror.com`）。首次装 next 会慢（数十秒），之后走缓存。
 4. **sharp 是原生模块**（libvips 预编译），`packages/core` 依赖它做解码与缩放；不需要编译工具链，但换平台要重装。
 5. **CLI 用 tsx 跑 TypeScript**（根 devDependency），没有独立构建步骤。
+
+## 外部命令依赖（poppler / pdftoppm）
+
+英语「原图 + 擦除 PDF」模板管线（#255）要把豆包导出的擦除 PDF 按页转成 PNG，调用系统的 `pdftoppm`：
+
+```bash
+pdftoppm -png -r 150 -f <页号> -l <页号> -singlefile <pdf> <输出前缀>
+```
+
+- **服务器 / mi6 自带 poppler**，不用装；**macOS 默认没有**，本地验证前先 `brew install poppler`。
+- 找不到 `pdftoppm` 时该页抛「找不到 poppler」并回退整页识别（日志里能看到原因），**不整批失败**、
+  也不影响数学批次与没有 PDF 的英语批次。
+- 只依赖命令行，**不新增 npm 包**；不要为了这个把 poppler 打进 Node 依赖。
+- 150dpi 是关键参数：清洁页约 1240×1753，与手机照片（约 1700–1800 宽）的缩放 ≈1.4，
+  正好落在 `alignBlock` 的缩放搜索范围 1.2–1.7 内（`align.ts` 的 `AlignOptions.scaleMin/scaleMax`）；改 dpi 要同步改这个范围。
+- 单测不跑真实 `pdftoppm`（macOS 没装也能过）：`pdf.test.ts` 用假可执行文件验证参数与错误路径。
 
 ## 交付流程
 

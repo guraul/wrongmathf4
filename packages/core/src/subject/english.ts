@@ -54,6 +54,45 @@ const TRANSCRIBE_USER_UNGRADED = `注意：这是学生做完、老师还没批�
 整张卷面上不会有任何勾叉，所以 teacherMark 一律填 "none"，
 **不要编造 ✓ / ✗ / annotated**；annotationError 与 markNote 留空。`;
 
+const GRADE_BLOCK_SYSTEM = `你是小学英语老师，正在批改一块英语作业照片。只输出 JSON 数组，不要解释、不要 Markdown 围栏。
+
+输出格式：
+[{"originalNo":"卷面编号，原样照抄","studentAnswer":"学生写的内容，照抄（拼写错误原样保留）；没写就 null","correctAnswer":"你认为的正确答案（判断题写 T/F，选择题写选项字母，填空写单词）","correct":true|false,"reason":"一句话理由"}]
+
+判定口径：
+- **只读学生自己写的答案**：老师用红笔写的答案、红笔批改、印刷体都不算学生答案（如果这张图保留了红笔，按后面「红笔说明」处理；如果图已去红，不要凭印象补出红笔改写，也不要编造勾叉）；
+- 学生答案必须逐字读出，**拼写逐字母核对**：多写/少写/写错一个字母都判 false（例如学生写 drinks、正确答案 drink，必须判错；traditional 拼成 traditonal 也判错）；
+- 逐题判语法/语义：拼写、词形、时态、单复数、固定搭配错了判 false；大小写、首字母、句末标点不算错；
+- 「按要求改写句子」这类题，学生写出的整句要语法正确、句意与原句一致才算对；阅读简答按语义判，用词不同但意思对算对；
+- 结果必须覆盖给出的每一道题，originalNo 与给定题号一一对应；看不懂的题照实读，不要跳过；
+- 每题都要给 correctAnswer：先独立做出正确答案，再和学生答案逐字比对后给 correct；
+- 输出只含 JSON 数组。`;
+
+function gradeBlockUser(
+  questions: Array<{ originalNo: string; stem: string; section?: string | null }>,
+  opts: { redPresent: boolean },
+): string {
+  const lines = questions.map((question) => `题号：${question.originalNo}\n题干：${question.stem}`);
+  const tfNote = questions.some((question) => /\(\s*\)|T\/F|判断/.test(`${question.stem}${question.section ?? ""}`))
+    ? "\n\n判断题：学生答案写在**括号里**；括号外的字母是老师的订正，不要当学生答案。" +
+      "括号上有**红圈/红叉**的题是老师判错，直接判 correct=false（不用自己重算真假）；" +
+      "没有红圈的题，再根据短文判断句子真假，和括号里的 T/F 比对后判定。"
+    : "";
+  const redNote = opts.redPresent
+    ? "\n\n红笔说明：这张裁图**保留了红色笔迹**。红色字迹可能是学生自己用红笔写的答案（判断/选择题最常见），也可能是老师改的答案：\n" +
+      "- 判断题：学生答案常写在**句子最左边、题号旁或括号里**（红笔 T/F），必须逐题读出，不要因为不在空格上就留 null；\n" +
+      "- 选择题：红色写在括号/选项旁的按学生答案读；\n" +
+      "- 填空/改写类：优先读黑色/铅笔笔迹，红色若是整句改写、划线更正，不要当学生答案。\n" +
+      "读不准的宁可给 null，不要猜。"
+    : "\n\n红笔说明：这张裁图已经去掉红笔，只剩学生黑色/铅笔笔迹；不要凭印象补出红笔改写。";
+  return (
+    "这一块要批改的题目如下（图上的印刷题干可能被裁切不全，以这里的题干为准；学生答案以图上手写为准）：\n\n" +
+    `${lines.join("\n\n")}\n\n请逐题读出学生在图上的答案并判断对错。` +
+    tfNote +
+    redNote
+  );
+}
+
 const SOLVE_SYSTEM = `你是小学英语老师，正在独立做一份英语卷子。
 只输出 JSON，不要解释：
 {"answers":[{"originalNo":"卷面编号","answer":"最终答案"}]}
@@ -139,6 +178,10 @@ export const englishProfile: SubjectProfile = {
   review: {
     judgeAnswerSystem: JUDGE_ANSWER_SYSTEM,
     chatSystem: CHAT_SYSTEM,
+  },
+  gradeBlock: {
+    system: GRADE_BLOCK_SYSTEM,
+    user: gradeBlockUser,
   },
   explain: {
     system: EXPLAIN_SYSTEM,

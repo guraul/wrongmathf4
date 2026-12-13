@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { RawPage } from "../src/vlm/parse.js";
 
-import { extractJson, VlmClient } from "../src/vlm/client.js";
+import { extractJson, extractJsonArray, VlmClient } from "../src/vlm/client.js";
 
 describe("回包解析", () => {
   it("能剥掉 ```json 围栏", () => {
@@ -240,5 +240,54 @@ describe("RawPage 解析：section 容错", () => {
       ],
     });
     expect(page.questions[0]?.section).toBeNull();
+  });
+});
+
+describe("回包解析：JSON 数组", () => {
+  it("能抠出裸数组", () => {
+    expect(extractJsonArray('[{"originalNo":"1","correct":true}]')).toEqual([{ originalNo: "1", correct: true }]);
+  });
+
+  it("能剥掉围栏与寒暄", () => {
+    expect(extractJsonArray('好的：\n```json\n[{"q":1}]\n```\n以上')).toEqual([{ q: 1 }]);
+  });
+
+  it("模型把数组包进对象时也认", () => {
+    expect(extractJsonArray('{"results":[{"q":1}]}')).toEqual([{ q: 1 }]);
+  });
+
+  it("找不到数组就抛错", () => {
+    expect(() => extractJsonArray("抱歉，看不清")).toThrow(/JSON 数组/);
+  });
+});
+
+describe("按块批改 gradeBlock", () => {
+  it("把题目清单送进提示词、关掉 json_object、解析数组结果", async () => {
+    const fetchImpl = fakeFetch(
+      JSON.stringify([
+        { originalNo: "1", studentAnswer: "drinks", correct: "false", reason: "祈使句用原形" },
+        { originalNo: "2", studentAnswer: "to join", correct: true },
+      ]),
+    );
+    const client = new VlmClient({ apiKey: "k", fetchImpl });
+    const grades = await client.gradeBlock("data:image/png;base64,AAA", [
+      { originalNo: "1", kind: "fill", stem: "Jim, ____ (drink) more warm water." },
+    ]);
+
+    expect(grades).toEqual([
+      { originalNo: "1", studentAnswer: "drinks", correctAnswer: null, correct: false, reason: "祈使句用原形" },
+      { originalNo: "2", studentAnswer: "to join", correctAnswer: null, correct: true, reason: "" },
+    ]);
+    const body = requestBody(fetchImpl);
+    // 要数组，不能逼成 json_object
+    expect(body.response_format).toBeUndefined();
+    const userText = body.messages[1].content[0].text as string;
+    expect(userText).toContain("Jim, ____ (drink) more warm water.");
+  });
+
+  it("没有配置 gradeBlock 提示词的学科直接报错", async () => {
+    const client = new VlmClient({ apiKey: "k", fetchImpl: fakeFetch("[]") });
+    const { mathProfile } = await import("../src/subject/index.js");
+    await expect(client.gradeBlock("data:image/png;base64,AAA", [], mathProfile)).rejects.toThrow(/没有配置/);
   });
 });

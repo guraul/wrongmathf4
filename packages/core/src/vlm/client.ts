@@ -1,7 +1,7 @@
-import { normalizeQuestionNo, RawPage, SolverOutput, type RawQuestion } from "./parse.js";
+import { BlockGrade, normalizeQuestionNo, RawPage, SolverOutput, type RawQuestion } from "./parse.js";
 import type { BatchMode } from "../schema.js";
 import { PROVIDERS, type ProviderId } from "./providers.js";
-import { getSubjectProfile, type SubjectId, type SubjectProfile } from "../subject/index.js";
+import { getSubjectProfile, type BlockGradeQuestion, type SubjectId, type SubjectProfile } from "../subject/index.js";
 
 export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
@@ -45,6 +45,36 @@ export function extractJson(text: string): unknown {
   if (start === -1 || end <= start) throw new Error(`回包里找不到 JSON 对象: ${text.slice(0, 120)}`);
 
   return JSON.parse(body.slice(start, end + 1));
+}
+
+/**
+ * 从模型回包里抠 JSON 数组（按块批改要的是数组，不是对象）。
+ *
+ * 容忍 ```json 围栏与前后寒暄；模型偶尔把数组包成 {"results":[...]}，这里也认对象里的第一个数组。
+ */
+export function extractJsonArray(text: string): unknown {
+  const fenced = text.match(/```(?:json)?\s*([\s\S]*?)```/);
+  const body = fenced ? fenced[1] : text;
+  if (!body) throw new Error("模型回包为空");
+
+  const start = body.indexOf("[");
+  const end = body.lastIndexOf("]");
+  if (start !== -1 && end > start) return JSON.parse(body.slice(start, end + 1));
+
+  const parsed = (() => {
+    try {
+      return extractJson(body);
+    } catch {
+      return null;
+    }
+  })();
+  if (Array.isArray(parsed)) return parsed;
+  if (parsed !== null && typeof parsed === "object") {
+    for (const value of Object.values(parsed as Record<string, unknown>)) {
+      if (Array.isArray(value)) return value;
+    }
+  }
+  throw new Error(`回包里找不到 JSON 数组: ${text.slice(0, 120)}`);
 }
 
 /** 把各家的错误体压成一行：opencode go 是 {"error":{"message":...}}，DeepSeek 是 {"error":{"message":...}} 或纯文本 */
@@ -216,6 +246,112 @@ export class VlmClient {
     ]);
 
     return RawPage.parse(extractJson(text));
+  }
+
+  /**
+   * 按块批改：一张「原图裁块（已去红）」+ 这一块里的题目，读学生答案并逐题判对错。
+   *
+   * 「原图 + 擦除 PDF」模板管线（#255）专用：题干来自清洁页转写（没有手写干扰），
+   * 学生答案只在原图裁块里读，所以提示词要求只看黑色手写、不要把红笔痕迹当答案。
+   * 返回数组；解析不出来的条目丢弃，一条都没有时抛错让上层回退整页识别。
+   */
+  async gradeBlock(
+    cropDataUrl: string,
+    questions: BlockGradeQuestion[],
+    profile: SubjectProfile = getSubjectProfile("english"),
+    opts: { redPresent?: boolean } = {},
+  ): Promise<BlockGrade[]> {
+    const redPresent = opts.redPresent ?? false;
+    const prompts = profile.gradeBlock;
+    if (prompts === undefined) {
+      throw new Error(`学科「${profile.label}」没有配置按块批改提示词`);
+    }
+    const text = await this.complete(
+      [
+        { role: "system", content: prompts.system },
+        {
+          role: "user",
+          content: [
+            { type: "text", text: prompts.user(questions, { redPresent }) },
+            // detail: original 同转写：low 会把小字压糊
+            { type: "image_url", image_url: { url: cropDataUrl, detail: "original" } },
+          ],
+        },
+      ],
+      // 要的是数组，json_object 会逼模型把数组包进对象，这里关掉
+      { json: false },
+    );
+
+    const raw = extractJsonArray(text);
+    const results: BlockGrade[] = [];
+    for (const item of Array.isArray(raw) ? raw : []) {
+      const parsed = BlockGrade.safeParse(item);
+      if (parsed.success) {
+        results.push(parsed.data);
+      } else {
+        console.warn(`[vlm] 丢弃一条无法解析的块批改结果：${JSON.stringify(item).slice(0, 120)}`);
+      }
+    }
+    if (results.length === 0) {
+      throw new Error(`块批改回包里没有可用结果：${text.slice(0, 120)}`);
+    }
+    return results;
+  }
+
+  /**
+   * 版面分析：让模型给出清洁卷上每个大题的纵向范围（归一化）。
+   *
+   * 模板管线用它替代「手工框选大题」：大题标题是加粗大字，模型只需要粗定位，
+   * 后面的行投影相关会把边界校准到 3–8px。返回 null 表示模型没给出可用结果。
+   */
+  async locateSections(
+    imageDataUrl: string,
+    count: number,
+  ): Promise<Array<{ top: number; bottom: number }> | null> {
+    const text = await this.complete(
+      [
+      {
+        role: "system",
+        content:
+          "你是版面分析工具。只输出 JSON 数组，不要解释。数组每一项是一个大题的纵向范围：" +
+          '{"top":0.12,"bottom":0.31}，top/bottom 是相对整页高度的比例（0–1，原点在左上），' +
+          "top 指向该大题标题所在行，bottom 指向该大题最后一行。",
+      },
+      {
+        role: "user",
+        content: [
+          {
+            type: "text",
+            text:
+              `这张图是一页英语试卷（手写已擦除）。请从上到下找出 ${count} 个大题（I、II、III… 或 任务一、任务二），` +
+              `严格输出 ${count} 项，按从上到下的顺序，不要合并、不要遗漏。`,
+          },
+          { type: "image_url", image_url: { url: imageDataUrl, detail: "original" } },
+        ],
+      },
+      ],
+      { json: false },
+    );
+
+    if (process.env.WM_TEMPLATE_DEBUG !== undefined) {
+      console.log("  locateSections raw:", text.slice(0, 400));
+    }
+    try {
+      const parsed = extractJsonArray(text);
+      const ranges: Array<{ top: number; bottom: number }> = [];
+      for (const item of parsed as Array<Record<string, unknown>>) {
+        const top = Number(item.top);
+        const bottom = Number(item.bottom);
+        if (!Number.isFinite(top) || !Number.isFinite(bottom)) continue;
+        if (top < 0 || bottom > 1 || bottom - top < 0.01) continue;
+        ranges.push({ top: Math.min(top, bottom), bottom: Math.max(top, bottom) });
+      }
+      if (ranges.length !== count) return null;
+      ranges.sort((a, b) => a.top - b.top);
+      return ranges;
+    } catch {
+      return null;
+    }
   }
 
   /**

@@ -1,0 +1,276 @@
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import sharp from "sharp";
+import { describe, expect, it } from "vitest";
+
+import {
+  TemplateFallbackError,
+  chunkQuestions,
+  dedupeQuestions,
+  gradePageWithTemplate,
+  groupQuestions,
+  keepsRed,
+} from "../src/subject/english-template.js";
+import type { RawQuestion } from "../src/vlm/parse.js";
+import type { VlmClient } from "../src/vlm/client.js";
+
+function raw(
+  originalNo: string,
+  section: string,
+  stem = `题目 ${originalNo}`,
+  kind: RawQuestion["kind"] = "fill",
+): RawQuestion {
+  return {
+    originalNo,
+    section,
+    stem,
+    kind,
+    figures: [],
+    teacherMark: "none",
+    markBox: null,
+    studentAnswer: null,
+    annotationError: null,
+    markNote: "",
+    subjective: false,
+  };
+}
+
+describe("题号分组", () => {
+  it("题号回绕即新大题：I.1–I.3 之后出现 1", () => {
+    const questions = [raw("I.1", "I"), raw("I.2", "I"), raw("I.3", "I"), raw("II.1", "II"), raw("II.2", "II")];
+    const groups = groupQuestions(questions);
+    expect(groups.map((group) => group.length)).toEqual([3, 2]);
+    expect(groups[1]?.[0]?.originalNo).toBe("II.1");
+  });
+
+  it("同一大题里「任务一/任务二」各自从 1 编号：不算新大题", () => {
+    const questions = [
+      raw("任务一 1", "II. Read and finish the tasks"),
+      raw("任务一 2", "II. Read and finish the tasks"),
+      raw("任务二 1", "II. Read and finish the tasks"),
+      raw("任务二 2", "II. Read and finish the tasks"),
+    ];
+    const groups = groupQuestions(questions);
+    expect(groups.length).toBe(1);
+    expect(groups[0]?.length).toBe(4);
+  });
+
+  it("section 变了即使题号连续也切块", () => {
+    const questions = [raw("1", "I. Read and circle"), raw("2", "I. Read and circle"), raw("3", "II. Read and write")];
+    const groups = groupQuestions(questions);
+    expect(groups.map((group) => group.length)).toEqual([2, 1]);
+  });
+
+  it("section 为空时只认题号回绕", () => {
+    const questions = [raw("3", ""), raw("4", ""), raw("5", ""), raw("1", ""), raw("2", "")];
+    const groups = groupQuestions(questions);
+    expect(groups.map((group) => group.length)).toEqual([3, 2]);
+  });
+
+  it("没有数字题号时全部留在同一组", () => {
+    const groups = groupQuestions([raw("IV", "IV Writing"), raw("补充", "IV Writing")]);
+    expect(groups.length).toBe(1);
+  });
+});
+
+describe("去重", () => {
+  it("同题号 + 同题干只留一条，题号写法差异视为同一题号", () => {
+    const questions = [raw("1.", "I", "同一道题"), raw("1", "I", "同一道题"), raw("2", "I", "别的题")];
+    expect(dedupeQuestions(questions).map((question) => question.originalNo)).toEqual(["1.", "2"]);
+  });
+});
+
+describe("红笔策略", () => {
+  it("判断/选择类保留红笔（T/F 答案可能就是红笔）", () => {
+    expect(keepsRed(raw("1", "I. Read and choose", "选正确答案", "choice"))).toBe(true);
+    expect(keepsRed(raw("任务一 1", "II. Read and finish", "( )1. Liu Ming should go to school.", "fill"))).toBe(true);
+    expect(keepsRed(raw("1", "I. Read and circle（圈出含有该发音的单词）", "圈出 /ʃ/", "choice"))).toBe(true);
+  });
+
+  it("填空/改写类去红（避免把老师的红笔更正读成答案）", () => {
+    expect(keepsRed(raw("1", "II. Read and write（用所给单词的适当形式填空）", "He ____ (go) to school.", "fill"))).toBe(false);
+    expect(keepsRed(raw("IV.1", "IV.Rewrite the sentences", "You should take some medicine.", "short"))).toBe(false);
+  });
+
+  it("无空格、非改写的短答（判断 T/F）保留红笔", () => {
+    expect(keepsRed(raw("任务一 1", "II. Read and finish the tasks", "Li Ming should go to school.", "fill"))).toBe(true);
+  });
+});
+
+describe("按块切分", () => {
+  it("红笔策略不同的题不混在同一块", () => {
+    const questions = [
+      raw("1", "II", "判断", "choice"),
+      raw("2", "II", "判断", "choice"),
+      raw("3", "II", "填空", "fill"),
+    ];
+    const chunks = chunkQuestions(questions);
+    expect(chunks.map((chunk) => chunk.length)).toEqual([2, 1]);
+  });
+
+  it("同一策略超过 6 题时拆块，每块 ≤6 题", () => {
+    const questions = Array.from({ length: 17 }, (_, index) => raw(`${index + 1}`, "II", "填空", "fill"));
+    const chunks = chunkQuestions(questions);
+    expect(chunks.length).toBe(3);
+    expect(chunks.every((chunk) => chunk.length <= 6)).toBe(true);
+    expect(chunks.flat().length).toBe(17);
+  });
+});
+
+/** 合成一页：白底 + 若干条黑色横线，模拟印刷题目行 */
+async function synthPage(width: number, height: number, lines: number[]): Promise<Buffer> {
+  const rects = lines
+    .map((y) => `<rect x="${Math.round(width * 0.1)}" y="${y}" width="${Math.round(width * 0.8)}" height="6" fill="#111"/>`)
+    .join("");
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><rect width="100%" height="100%" fill="#fff"/>${rects}</svg>`;
+  return sharp(Buffer.from(svg)).png().toBuffer();
+}
+
+interface FakeCall {
+  redPresent: boolean;
+  count: number;
+}
+
+function fakeClient(
+  questions: RawQuestion[],
+  answers: Record<string, string | null>,
+  calls: FakeCall[] = [],
+): VlmClient {
+  return {
+    transcribe: async () => ({ questions }),
+    // 合成页没有真实版面：按组数均分，让模板管线拿到可用的段范围
+    locateSections: async (_dataUrl: string, count: number) =>
+      Array.from({ length: count }, (_, index) => ({
+        top: 0.04 + (index / count) * 0.9,
+        bottom: 0.04 + ((index + 1) / count) * 0.9,
+      })),
+    gradeBlock: async (
+      _dataUrl: string,
+      asked: RawQuestion[],
+      _profile: unknown,
+      opts: { redPresent?: boolean } = {},
+    ) => {
+      calls.push({ redPresent: opts.redPresent === true, count: asked.length });
+      return asked.map((question) => ({
+        originalNo: question.originalNo,
+        studentAnswer: answers[question.originalNo] ?? null,
+        correct: (answers[question.originalNo] ?? "x") !== "wrong",
+        reason: "合成测试",
+      }));
+    },
+  } as unknown as VlmClient;
+}
+
+describe("模板管线（合成小图 + 假模型）", () => {
+  it("按组裁块：产出与 Question 契约一致的结果", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "template-test-"));
+    try {
+      const cleanLines = [60, 100, 140, 180, 220, 260];
+      const clean = await synthPage(300, 600, cleanLines);
+      const photoPath = join(dir, "photo.png");
+      await writeFile(
+        photoPath,
+        await synthPage(420, 840, cleanLines.map((y) => Math.round(y * 1.4))),
+      );
+
+      const questions = [
+        raw("1", "II. Read and write", "题一"),
+        raw("2", "II. Read and write", "题二"),
+      ];
+      const result = await gradePageWithTemplate({
+        photoPath,
+        pdfPath: "unused.pdf",
+        rasterizePdf: async () => clean,
+        client: fakeClient(questions, { "1": "takes", "2": "wrong" }),
+      });
+
+      expect(result.map((question) => question.verdict)).toEqual(["right", "wrong"]);
+      expect(result.map((question) => question.sequence)).toEqual([1, 2]);
+      expect(result[0]).toMatchObject({
+        id: "q1",
+        originalNo: "1",
+        teacherMark: "none",
+        studentAnswer: "takes",
+        solverAnswer: null,
+        confidence: 0.8,
+      });
+      expect(result[0]?.evidence.mode).toBe("template");
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("判断类保留红笔、填空类去红，一次判 ≤6 题，判对的题二次复核", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "template-test-"));
+    try {
+      const cleanLines = [60, 100, 140, 180, 220, 260];
+      const clean = await synthPage(300, 600, cleanLines);
+      const photoPath = join(dir, "photo.png");
+      await writeFile(
+        photoPath,
+        await synthPage(420, 840, cleanLines.map((y) => Math.round(y * 1.4))),
+      );
+
+      const questions = [
+        raw("1", "II. Read and finish", "( )1. 判断一", "choice"),
+        raw("2", "II. Read and finish", "( )2. 判断二", "choice"),
+        raw("3", "II. Read and finish", "填空三"),
+      ];
+      const calls: FakeCall[] = [];
+      await gradePageWithTemplate({
+        photoPath,
+        pdfPath: "unused.pdf",
+        rasterizePdf: async () => clean,
+        client: fakeClient(questions, { "1": "T", "2": "F", "3": "go" }, calls),
+      });
+
+      // 每块至少一次首判；判对的题会放大复核、判错的题会再判一次，调用次数不固定
+      expect(calls.length).toBeGreaterThanOrEqual(3);
+      expect(calls.every((call) => call.count <= 6)).toBe(true);
+      expect(calls.map((call) => call.redPresent)).toContain(true);
+      expect(calls.map((call) => call.redPresent)).toContain(false);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("PDF 转图失败：抛 TemplateFallbackError（由 worker 回退旧路径）", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "template-test-"));
+    try {
+      const photoPath = join(dir, "photo.png");
+      await writeFile(photoPath, await synthPage(300, 600, [60, 120]));
+      await expect(
+        gradePageWithTemplate({
+          photoPath,
+          pdfPath: "unused.pdf",
+          rasterizePdf: async () => {
+            throw new Error("找不到 pdftoppm");
+          },
+          client: fakeClient([], {}),
+        }),
+      ).rejects.toBeInstanceOf(TemplateFallbackError);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("共页照片（对开）：直接回退，不硬按单页裁", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "template-test-"));
+    try {
+      const photoPath = join(dir, "spread.png");
+      await writeFile(photoPath, await synthPage(1200, 600, [60, 120]));
+      await expect(
+        gradePageWithTemplate({
+          photoPath,
+          pdfPath: "unused.pdf",
+          rasterizePdf: async () => synthPage(600, 500, [60, 120]),
+          client: fakeClient([], {}),
+        }),
+      ).rejects.toThrow(/并排两页/);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+});
