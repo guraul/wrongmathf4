@@ -367,6 +367,7 @@ function matchGrades(questions: readonly RawQuestion[], grades: readonly BlockGr
 interface BlockGradeLike {
   originalNo: string;
   studentAnswer: string | null;
+  correctAnswer?: string | null;
   correct: boolean;
   reason: string;
 }
@@ -567,6 +568,35 @@ export async function gradePageWithTemplate(opts: TemplatePageOptions): Promise<
         console.log("  grades:", JSON.stringify(grades.map((g) => ({ no: g.originalNo, ans: g.studentAnswer, ok: g.correct }))));
       }
       const matched = matchGrades(chunk, grades);
+
+      // 判「对」的题再过一遍：模型的漏判集中在两处——手写细节读错（drinks→drink）、
+      // 判断题自己算真假不稳。第二次只看这些题，任一判错就按错处理。
+      const rights = chunk.filter((question) => {
+        const grade = matched.get(question);
+        return grade !== undefined && grade.correct && grade.studentAnswer !== null;
+      });
+      if (rights.length > 0) {
+        try {
+          const second = await opts.client.gradeBlock(cropDataUrl, rights, profile, { redPresent });
+          const again = matchGrades(rights, second);
+          for (const question of rights) {
+            const first = matched.get(question)!;
+            const reread = again.get(question);
+            if (reread !== undefined && reread.correct === false && reread.studentAnswer !== null) {
+              matched.set(question, {
+                ...first,
+                correct: false,
+                studentAnswer: reread.studentAnswer,
+                reason: `复核：${reread.reason}`,
+              });
+              onProgress(`  复核改判：${question.originalNo}「${reread.studentAnswer}」`);
+            }
+          }
+        } catch {
+          // 复核失败保留第一次判定，不影响整页
+        }
+      }
+
       for (const question of chunk) {
         const grade = matched.get(question);
         if (grade !== undefined) {
@@ -653,6 +683,24 @@ function padBox(
   };
 }
 
+/** T/F 与选项字母用代码直接比对；其它题型仍以模型判定为准（语义等价没法字符串比） */
+function compareTfOrChoice(student: string | null, correct: string | null): boolean | null {
+  const tf = (value: string): "T" | "F" | null => {
+    const v = value.trim().toLowerCase();
+    if (/^(t|true|正确|对)$/.test(v)) return "T";
+    if (/^(f|false|错误|错)$/.test(v)) return "F";
+    return null;
+  };
+  if (student === null || correct === null) return null;
+  const a = tf(student);
+  const b = tf(correct);
+  if (a !== null || b !== null) return a !== null && b !== null ? a === b : null;
+  const sa = student.trim().toLowerCase();
+  const ca = correct.trim().toLowerCase();
+  if (/^[a-f]$/.test(sa) && /^[a-f]$/.test(ca)) return sa === ca;
+  return null;
+}
+
 function buildQuestion(
   raw: RawQuestion,
   grade: BlockGradeLike | undefined,
@@ -681,9 +729,15 @@ function buildQuestion(
     figures: [],
     teacherMark: "none",
     studentAnswer: grade?.studentAnswer ?? null,
-    solverAnswer: null,
+    solverAnswer: grade?.correctAnswer ?? null,
     verdict:
-      grade === undefined ? "unknown" : grade.correct ? "right" : grade.studentAnswer === null ? "unknown" : "wrong",
+      grade === undefined
+        ? "unknown"
+        : grade.studentAnswer === null
+          ? "unknown"
+          : (compareTfOrChoice(grade.studentAnswer, grade.correctAnswer ?? null) ?? grade.correct)
+            ? "right"
+            : "wrong",
     confidence: grade === undefined ? 0 : grade.studentAnswer === null ? 0.4 : 0.8,
     evidence,
   };

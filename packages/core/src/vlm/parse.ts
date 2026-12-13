@@ -112,6 +112,8 @@ export const RawPage = z.object({
 export const BlockGrade = z.object({
   originalNo: text(),
   studentAnswer: z.string().nullish().transform((v) => (v === undefined || v === null || v === "" ? null : v)),
+  // 模型自己给出的正确答案：判断题/选择题由代码拿它和学生答案比对，不单信 correct 布尔
+  correctAnswer: z.string().nullish().transform((v) => (v === undefined || v === null || v === "" ? null : v)),
   correct: z
     .union([z.boolean(), z.enum(["true", "false"])])
     .transform((value) => (typeof value === "boolean" ? value : value === "true")),

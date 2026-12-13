@@ -57,7 +57,7 @@ const TRANSCRIBE_USER_UNGRADED = `注意：这是学生做完、老师还没批�
 const GRADE_BLOCK_SYSTEM = `你是小学英语老师，正在批改一块英语作业照片。只输出 JSON 数组，不要解释、不要 Markdown 围栏。
 
 输出格式：
-[{"originalNo":"卷面编号，原样照抄","studentAnswer":"学生写的内容，照抄（拼写错误原样保留）；没写就 null","correct":true|false,"reason":"一句话理由"}]
+[{"originalNo":"卷面编号，原样照抄","studentAnswer":"学生写的内容，照抄（拼写错误原样保留）；没写就 null","correctAnswer":"你认为的正确答案（判断题写 T/F，选择题写选项字母，填空写单词）","correct":true|false,"reason":"一句话理由"}]
 
 判定口径：
 - **只读学生自己写的答案**：老师用红笔写的答案、红笔批改、印刷体都不算学生答案（如果这张图保留了红笔，按后面「红笔说明」处理；如果图已去红，不要凭印象补出红笔改写，也不要编造勾叉）；
@@ -65,6 +65,7 @@ const GRADE_BLOCK_SYSTEM = `你是小学英语老师，正在批改一块英语�
 - 逐题判语法/语义：拼写、词形、时态、单复数、固定搭配错了判 false；大小写、首字母、句末标点不算错；
 - 「按要求改写句子」这类题，学生写出的整句要语法正确、句意与原句一致才算对；阅读简答按语义判，用词不同但意思对算对；
 - 结果必须覆盖给出的每一道题，originalNo 与给定题号一一对应；看不懂的题照实读，不要跳过；
+- 每题都要给 correctAnswer：先独立做出正确答案，再和学生答案逐字比对后给 correct；
 - 输出只含 JSON 数组。`;
 
 function gradeBlockUser(
