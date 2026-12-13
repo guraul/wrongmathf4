@@ -19,7 +19,12 @@ export interface DeInked {
  *
  * 只用于「读学生答案」这一步；老师标记仍看原图（数学的红叉、英语的红圈都在原图上）。
  */
-export async function removeRedInk(input: string | Buffer): Promise<DeInked> {
+export interface RedRemovalOptions {
+  /** 用更激进的红笔阈值（裁块专用）：把浅红更正也清掉，见 `isRedInkLoose` */
+  loose?: boolean;
+}
+
+export async function removeRedInk(input: string | Buffer, opts: RedRemovalOptions = {}): Promise<DeInked> {
   // 传 Buffer 时直接当作已放大好的图（转写前那步会先放大到长边 3000，
   // 去红必须作用在放大后的图上，否则小字会重新变糊）
   const img =
@@ -35,7 +40,7 @@ export async function removeRedInk(input: string | Buffer): Promise<DeInked> {
             height: info.height,
             data: new Uint8ClampedArray(data),
           }));
-  const { mask } = redMask(img);
+  const { mask } = redMask(img, { loose: opts.loose === true });
   const data = new Uint8ClampedArray(img.data);
 
   for (let i = 0; i < mask.length; i++) {

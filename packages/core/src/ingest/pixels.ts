@@ -17,6 +17,17 @@ export function isRedInk(r: number, g: number, b: number): boolean {
   return r - g >= 22 && r - b >= 12 && r >= 90;
 }
 
+/**
+ * 更激进的红笔判定：裁块去红专用（`removeRedInk(buf, { loose: true })`）。
+ *
+ * 整页去红用保守阈值（避免误伤铅笔/印章/阴影），但裁块里压在答案上的浅红更正会留下淡粉，
+ * 模型仍可能把它读成学生答案（页 1 II.5 的 drink 就是这样漏判的）。
+ * 这组阈值来自人工核对时验证过的去红脚本：R-G≥15 && R-B≥10 && R≥70 && R≥1.15G && R≥1.1B。
+ */
+export function isRedInkLoose(r: number, g: number, b: number): boolean {
+  return r - g >= 15 && r - b >= 10 && r >= 70 && r >= g * 1.15 && r >= b * 1.1;
+}
+
 export interface MaskResult {
   /** 每像素 1 字节，1 = 红笔 */
   mask: Uint8Array;
@@ -26,17 +37,18 @@ export interface MaskResult {
   ratio: number;
 }
 
-export function redMask(img: RgbaImage): MaskResult {
+export function redMask(img: RgbaImage, opts: { loose?: boolean } = {}): MaskResult {
   const totalPixels = img.width * img.height;
   const mask = new Uint8Array(totalPixels);
   let redPixels = 0;
+  const isRed = opts.loose === true ? isRedInkLoose : isRedInk;
 
   for (let i = 0; i < totalPixels; i++) {
     const o = i * 4;
     const r = img.data[o] ?? 0;
     const g = img.data[o + 1] ?? 0;
     const b = img.data[o + 2] ?? 0;
-    if (isRedInk(r, g, b)) {
+    if (isRed(r, g, b)) {
       mask[i] = 1;
       redPixels += 1;
     }

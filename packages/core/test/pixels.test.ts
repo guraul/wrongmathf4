@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   isRedInk,
+  isRedInkLoose,
   redMask,
   targetSize,
   visualizeMask,
@@ -23,6 +24,21 @@ describe("红笔判定", () => {
   it("认得老师红笔的典型色", () => {
     expect(isRedInk(200, 60, 50)).toBe(true);
     expect(isRedInk(160, 120, 130)).toBe(true);
+  });
+
+  it("裁块用的宽松阈值能抓到保守阈值漏掉的浅红（压在答案上的淡粉更正）", () => {
+    // r-g=20：保守阈值（≥22）漏掉，宽松阈值（≥15）抓到
+    expect(isRedInk(150, 130, 125)).toBe(false);
+    expect(isRedInkLoose(150, 130, 125)).toBe(true);
+    const strict = redMask(makeImage([[150, 130, 125]]));
+    const loose = redMask(makeImage([[150, 130, 125]]), { loose: true });
+    expect(strict.redPixels).toBe(0);
+    expect(loose.redPixels).toBe(1);
+  });
+
+  it("宽松阈值仍不把灰纸/铅笔算成红", () => {
+    expect(isRedInkLoose(150, 150, 150)).toBe(false);
+    expect(isRedInkLoose(120, 110, 105)).toBe(false);
   });
 
   it("不把灰纸、铅笔、暗部算成红", () => {

@@ -259,7 +259,9 @@ export class VlmClient {
     cropDataUrl: string,
     questions: BlockGradeQuestion[],
     profile: SubjectProfile = getSubjectProfile("english"),
+    opts: { redPresent?: boolean } = {},
   ): Promise<BlockGrade[]> {
+    const redPresent = opts.redPresent ?? false;
     const prompts = profile.gradeBlock;
     if (prompts === undefined) {
       throw new Error(`学科「${profile.label}」没有配置按块批改提示词`);
@@ -270,7 +272,7 @@ export class VlmClient {
         {
           role: "user",
           content: [
-            { type: "text", text: prompts.user(questions) },
+            { type: "text", text: prompts.user(questions, { redPresent }) },
             // detail: original 同转写：low 会把小字压糊
             { type: "image_url", image_url: { url: cropDataUrl, detail: "original" } },
           ],
@@ -294,6 +296,62 @@ export class VlmClient {
       throw new Error(`块批改回包里没有可用结果：${text.slice(0, 120)}`);
     }
     return results;
+  }
+
+  /**
+   * 版面分析：让模型给出清洁卷上每个大题的纵向范围（归一化）。
+   *
+   * 模板管线用它替代「手工框选大题」：大题标题是加粗大字，模型只需要粗定位，
+   * 后面的行投影相关会把边界校准到 3–8px。返回 null 表示模型没给出可用结果。
+   */
+  async locateSections(
+    imageDataUrl: string,
+    count: number,
+  ): Promise<Array<{ top: number; bottom: number }> | null> {
+    const text = await this.complete(
+      [
+      {
+        role: "system",
+        content:
+          "你是版面分析工具。只输出 JSON 数组，不要解释。数组每一项是一个大题的纵向范围：" +
+          '{"top":0.12,"bottom":0.31}，top/bottom 是相对整页高度的比例（0–1，原点在左上），' +
+          "top 指向该大题标题所在行，bottom 指向该大题最后一行。",
+      },
+      {
+        role: "user",
+        content: [
+          {
+            type: "text",
+            text:
+              `这张图是一页英语试卷（手写已擦除）。请从上到下找出 ${count} 个大题（I、II、III… 或 任务一、任务二），` +
+              `严格输出 ${count} 项，按从上到下的顺序，不要合并、不要遗漏。`,
+          },
+          { type: "image_url", image_url: { url: imageDataUrl, detail: "original" } },
+        ],
+      },
+      ],
+      { json: false },
+    );
+
+    if (process.env.WM_TEMPLATE_DEBUG !== undefined) {
+      console.log("  locateSections raw:", text.slice(0, 400));
+    }
+    try {
+      const parsed = extractJsonArray(text);
+      const ranges: Array<{ top: number; bottom: number }> = [];
+      for (const item of parsed as Array<Record<string, unknown>>) {
+        const top = Number(item.top);
+        const bottom = Number(item.bottom);
+        if (!Number.isFinite(top) || !Number.isFinite(bottom)) continue;
+        if (top < 0 || bottom > 1 || bottom - top < 0.01) continue;
+        ranges.push({ top: Math.min(top, bottom), bottom: Math.max(top, bottom) });
+      }
+      if (ranges.length !== count) return null;
+      ranges.sort((a, b) => a.top - b.top);
+      return ranges;
+    } catch {
+      return null;
+    }
   }
 
   /**

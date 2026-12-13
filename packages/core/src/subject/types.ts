@@ -25,7 +25,7 @@ export type BlockGradeQuestion = Pick<RawQuestion, "originalNo" | "stem" | "kind
  */
 export interface BlockGradePrompts {
   system: string;
-  user: (questions: BlockGradeQuestion[]) => string;
+  user: (questions: BlockGradeQuestion[], opts: { redPresent: boolean }) => string;
 }
 
 /**

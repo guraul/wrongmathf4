@@ -212,6 +212,10 @@ export interface AlignOptions {
   scaleMax?: number;
   /** 偏移搜索范围（相对清洁页映射长度），默认 ±0.35 */
   offsetRatio?: number;
+  /** 绝对偏移下限（给「连续性约束」用：只在上一次映射 ±60px 内搜） */
+  offsetMin?: number;
+  /** 绝对偏移上限 */
+  offsetMax?: number;
   /** 至少要有多少比例的短边落在重叠区，默认 0.5 */
   minOverlap?: number;
 }
@@ -239,6 +243,8 @@ export function alignProfiles(clean: readonly number[], photo: readonly number[]
   const scaleMax = opts.scaleMax ?? 1.7;
   const offsetRatio = opts.offsetRatio ?? 0.35;
   const minOverlap = opts.minOverlap ?? 0.5;
+  const fixedOffsetMin = opts.offsetMin ?? Number.NEGATIVE_INFINITY;
+  const fixedOffsetMax = opts.offsetMax ?? Number.POSITIVE_INFINITY;
 
   const fallback: AlignResult = { scale: clampScale((scaleMin + scaleMax) / 2, scaleMin, scaleMax), offset: 0, score: 0 };
   if (clean.length < MIN_PROFILE_LENGTH || photo.length < MIN_PROFILE_LENGTH) return fallback;
@@ -249,8 +255,9 @@ export function alignProfiles(clean: readonly number[], photo: readonly number[]
     for (let scale = scaleFrom; scale <= scaleTo + 1e-9; scale += scaleStep) {
       const mapped = scale * clean.length;
       const overlapMin = minOverlap * Math.min(mapped, photo.length);
-      const minOffset = -mapped + overlapMin;
-      const maxOffset = photo.length - overlapMin;
+      const minOffset = Math.max(-mapped + overlapMin, fixedOffsetMin);
+      const maxOffset = Math.min(photo.length - overlapMin, fixedOffsetMax);
+      if (minOffset > maxOffset) continue;
       const offsetFrom = base === undefined ? minOffset : base.offset - offsetStep * 2;
       const offsetTo = base === undefined ? maxOffset : base.offset + offsetStep * 2;
       for (let offset = offsetFrom; offset <= offsetTo + 1e-9; offset += offsetStep) {

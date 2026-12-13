@@ -54,24 +54,40 @@ const TRANSCRIBE_USER_UNGRADED = `注意：这是学生做完、老师还没批�
 整张卷面上不会有任何勾叉，所以 teacherMark 一律填 "none"，
 **不要编造 ✓ / ✗ / annotated**；annotationError 与 markNote 留空。`;
 
-const GRADE_BLOCK_SYSTEM = `你是小学英语老师，正在批改一块英语作业照片。图上已经擦掉了老师的红笔，只剩印刷题干和学生用黑色/铅笔写的答案。只输出 JSON 数组，不要解释、不要 Markdown 围栏。
+const GRADE_BLOCK_SYSTEM = `你是小学英语老师，正在批改一块英语作业照片。只输出 JSON 数组，不要解释、不要 Markdown 围栏。
 
 输出格式：
 [{"originalNo":"卷面编号，原样照抄","studentAnswer":"学生写的内容，照抄（拼写错误原样保留）；没写就 null","correct":true|false,"reason":"一句话理由"}]
 
 判定口径：
-- **只读学生自己的黑色/铅笔手写答案**：红色批改痕迹已被图像处理擦除，图上没有红笔内容，不要凭印象补出红笔改写，也不要编造勾叉；
-- 学生答案必须逐字读出，错拼原样保留（错拼就是判错依据）；空着没写记 null；
+- **只读学生自己写的答案**：老师用红笔写的答案、红笔批改、印刷体都不算学生答案（如果这张图保留了红笔，按后面「红笔说明」处理；如果图已去红，不要凭印象补出红笔改写，也不要编造勾叉）；
+- 学生答案必须逐字读出，**拼写逐字母核对**：多写/少写/写错一个字母都判 false（例如学生写 drinks、正确答案 drink，必须判错；traditional 拼成 traditonal 也判错）；
 - 逐题判语法/语义：拼写、词形、时态、单复数、固定搭配错了判 false；大小写、首字母、句末标点不算错；
 - 「按要求改写句子」这类题，学生写出的整句要语法正确、句意与原句一致才算对；阅读简答按语义判，用词不同但意思对算对；
 - 结果必须覆盖给出的每一道题，originalNo 与给定题号一一对应；看不懂的题照实读，不要跳过；
 - 输出只含 JSON 数组。`;
 
-function gradeBlockUser(questions: Array<{ originalNo: string; stem: string }>): string {
+function gradeBlockUser(
+  questions: Array<{ originalNo: string; stem: string; section?: string | null }>,
+  opts: { redPresent: boolean },
+): string {
   const lines = questions.map((question) => `题号：${question.originalNo}\n题干：${question.stem}`);
+  const tfNote = questions.some((question) => /\(\s*\)|T\/F|判断/.test(`${question.stem}${question.section ?? ""}`))
+    ? "\n\n判断题：先根据裁图里的短文判断每个句子本身是 T 还是 F，再读学生在括号里写的 T/F；只有两者不一致才判错。" +
+      "注意：题号左边的字母/勾叉是老师写的正确答案或批改，**不要当学生答案**；学生答案只读括号里的手写内容（红笔也算学生答案）。"
+    : "";
+  const redNote = opts.redPresent
+    ? "\n\n红笔说明：这张裁图**保留了红色笔迹**。红色字迹可能是学生自己用红笔写的答案（判断/选择题最常见），也可能是老师改的答案：\n" +
+      "- 判断题：学生答案常写在**句子最左边、题号旁或括号里**（红笔 T/F），必须逐题读出，不要因为不在空格上就留 null；\n" +
+      "- 选择题：红色写在括号/选项旁的按学生答案读；\n" +
+      "- 填空/改写类：优先读黑色/铅笔笔迹，红色若是整句改写、划线更正，不要当学生答案。\n" +
+      "读不准的宁可给 null，不要猜。"
+    : "\n\n红笔说明：这张裁图已经去掉红笔，只剩学生黑色/铅笔笔迹；不要凭印象补出红笔改写。";
   return (
     "这一块要批改的题目如下（图上的印刷题干可能被裁切不全，以这里的题干为准；学生答案以图上手写为准）：\n\n" +
-    `${lines.join("\n\n")}\n\n请逐题读出学生在图上的答案并判断对错。`
+    `${lines.join("\n\n")}\n\n请逐题读出学生在图上的答案并判断对错。` +
+    tfNote +
+    redNote
   );
 }
 

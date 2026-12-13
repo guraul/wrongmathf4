@@ -7,23 +7,34 @@ import { describe, expect, it } from "vitest";
 
 import {
   TemplateFallbackError,
+  chunkQuestions,
   dedupeQuestions,
   gradePageWithTemplate,
   groupQuestions,
-  pairBlocks,
+  keepsRed,
+  planGroupWindows,
 } from "../src/subject/english-template.js";
 import type { RawQuestion } from "../src/vlm/parse.js";
 import type { VlmClient } from "../src/vlm/client.js";
 
-function raw(originalNo: string, section: string, stem = `题目 ${originalNo}`): RawQuestion {
+type Box = [number, number, number, number];
+
+function raw(
+  originalNo: string,
+  section: string,
+  stem = `题目 ${originalNo}`,
+  pageBox: Box | null = null,
+  kind: RawQuestion["kind"] = "fill",
+): RawQuestion {
   return {
     originalNo,
     section,
     stem,
-    kind: "fill",
+    kind,
     figures: [],
     teacherMark: "none",
     markBox: null,
+    pageBox,
     studentAnswer: null,
     annotationError: null,
     markNote: "",
@@ -76,31 +87,70 @@ describe("去重", () => {
   });
 });
 
-describe("块配对", () => {
-  const blocks = [
-    { start: 0, end: 100 },
-    { start: 120, end: 220 },
-    { start: 240, end: 340 },
-  ];
-  const groups = [[raw("1", "I")], [raw("1", "II")], [raw("1", "III")], [raw("1", "IV")]];
-
-  it("数量一致时按顺序配对", () => {
-    const pairing = pairBlocks(blocks, blocks, groups.slice(0, 3));
-    expect(pairing.fallback).toBeNull();
-    expect(pairing.pairs.map((pair) => pair.questions[0]?.section)).toEqual(["I", "II", "III"]);
+describe("红笔策略", () => {
+  it("判断/选择类保留红笔（T/F 答案可能就是红笔）", () => {
+    expect(keepsRed(raw("1", "I. Read and choose", "选正确答案", null, "choice"))).toBe(true);
+    expect(keepsRed(raw("任务一 1", "II. Read and finish", "( )1. Liu Ming should go to school.", null, "fill"))).toBe(true);
+    expect(keepsRed(raw("1", "I. Read and circle（圈出含有该发音的单词）", "圈出 /ʃ/", null, "choice"))).toBe(true);
   });
 
-  it("清洁页与原图块数不一致：降级整页（给出原因）", () => {
-    const pairing = pairBlocks(blocks, blocks.slice(0, 2), groups.slice(0, 3));
-    expect(pairing.pairs).toEqual([]);
-    expect(pairing.fallback).toContain("3 块");
-    expect(pairing.fallback).toContain("2 块");
+  it("填空/改写类去红（避免把老师的红笔更正读成答案）", () => {
+    expect(keepsRed(raw("1", "II. Read and write（用所给单词的适当形式填空）", "He ____ (go) to school.", null, "fill"))).toBe(false);
+    expect(keepsRed(raw("IV.1", "IV.Rewrite the sentences", "You should take some medicine.", null, "short"))).toBe(false);
   });
 
-  it("块数与题号分组数不一致：同样降级", () => {
-    const pairing = pairBlocks(blocks, blocks, groups);
-    expect(pairing.pairs).toEqual([]);
-    expect(pairing.fallback).toContain("4 组");
+  it("无空格、非改写的短答（判断 T/F）保留红笔", () => {
+    expect(keepsRed(raw("任务一 1", "II. Read and finish the tasks", "Li Ming should go to school.", null, "fill"))).toBe(true);
+  });
+});
+
+describe("按块切分", () => {
+  it("红笔策略不同的题不混在同一块", () => {
+    const questions = [
+      raw("1", "II", "判断", null, "choice"),
+      raw("2", "II", "判断", null, "choice"),
+      raw("3", "II", "填空", null, "fill"),
+    ];
+    const chunks = chunkQuestions(questions);
+    expect(chunks.map((chunk) => chunk.length)).toEqual([2, 1]);
+  });
+
+  it("同一策略超过 8 题时拆块，每块 ≤8 题", () => {
+    const questions = Array.from({ length: 17 }, (_, index) => raw(`${index + 1}`, "II", "填空", null, "fill"));
+    const chunks = chunkQuestions(questions);
+    expect(chunks.length).toBe(3);
+    expect(chunks.every((chunk) => chunk.length <= 8)).toBe(true);
+    expect(chunks.flat().length).toBe(17);
+  });
+});
+
+describe("清洁页行窗口", () => {
+  it("组窗口取组内 pageBox 的并集", () => {
+    const groups = [
+      [raw("1", "I", "a", [0.1, 0.1, 0.9, 0.14]), raw("2", "I", "b", [0.1, 0.16, 0.9, 0.2])],
+      [raw("1", "II", "c", [0.1, 0.4, 0.9, 0.45])],
+    ];
+    const windows = planGroupWindows(groups, 1000);
+    expect(windows.map((window) => window.window)).toEqual([
+      { top: 100, bottom: 200 },
+      { top: 400, bottom: 450 },
+    ]);
+  });
+
+  it("缺 pageBox 的组用相邻组边界补位", () => {
+    const groups = [
+      [raw("1", "I", "a", [0.1, 0.1, 0.9, 0.15])],
+      [raw("1", "II", "b"), raw("2", "II", "c")],
+      [raw("1", "III", "d", [0.1, 0.6, 0.9, 0.65])],
+    ];
+    const windows = planGroupWindows(groups, 1000);
+    expect(windows[1]?.window.top).toBeGreaterThanOrEqual(146);
+    expect(windows[1]?.window.bottom).toBeLessThanOrEqual(650);
+    expect(windows[1]!.window.bottom).toBeGreaterThan(windows[1]!.window.top);
+  });
+
+  it("pageBox 全缺时抛回退错误（不退回整页一块）", () => {
+    expect(() => planGroupWindows([[raw("1", "I", "a")]], 1000)).toThrow(TemplateFallbackError);
   });
 });
 
@@ -113,31 +163,57 @@ async function synthPage(width: number, height: number, lines: number[]): Promis
   return sharp(Buffer.from(svg)).png().toBuffer();
 }
 
-function fakeClient(questions: RawQuestion[], answers: Record<string, string | null>): VlmClient {
+interface FakeCall {
+  redPresent: boolean;
+  count: number;
+}
+
+function fakeClient(
+  questions: RawQuestion[],
+  answers: Record<string, string | null>,
+  calls: FakeCall[] = [],
+): VlmClient {
   return {
     transcribe: async () => ({ questions }),
-    gradeBlock: async (_dataUrl: string, asked: RawQuestion[]) =>
-      asked.map((question) => ({
+    // 合成页没有真实版面：按组数均分，让模板管线拿到可用的段范围
+    locateSections: async (_dataUrl: string, count: number) =>
+      Array.from({ length: count }, (_, index) => ({
+        top: 0.04 + (index / count) * 0.9,
+        bottom: 0.04 + ((index + 1) / count) * 0.9,
+      })),
+    gradeBlock: async (
+      _dataUrl: string,
+      asked: RawQuestion[],
+      _profile: unknown,
+      opts: { redPresent?: boolean } = {},
+    ) => {
+      calls.push({ redPresent: opts.redPresent === true, count: asked.length });
+      return asked.map((question) => ({
         originalNo: question.originalNo,
         studentAnswer: answers[question.originalNo] ?? null,
         correct: (answers[question.originalNo] ?? "x") !== "wrong",
         reason: "合成测试",
-      })),
+      }));
+    },
   } as unknown as VlmClient;
 }
 
 describe("模板管线（合成小图 + 假模型）", () => {
-  it("整页一块：产出与 Question 契约一致的结果", async () => {
+  it("按组裁块：产出与 Question 契约一致的结果", async () => {
     const dir = await mkdtemp(join(tmpdir(), "template-test-"));
     try {
-      const cleanLines = [60, 120, 180, 240, 300, 360];
+      const cleanLines = [60, 100, 140, 180, 220, 260];
       const clean = await synthPage(300, 600, cleanLines);
       const photoPath = join(dir, "photo.png");
-      // 原图比清洁页大 1.4 倍（缩放落在 1.2–1.7 的搜索范围里）
-      const photo = await synthPage(Math.round(300 * 1.4), Math.round(600 * 1.4), cleanLines.map((y) => Math.round(y * 1.4)));
-      await writeFile(photoPath, photo);
+      await writeFile(
+        photoPath,
+        await synthPage(420, 840, cleanLines.map((y) => Math.round(y * 1.4))),
+      );
 
-      const questions = [raw("1", "I. Read"), raw("2", "I. Read")];
+      const questions = [
+        raw("1", "II. Read and write", "题一", [0.1, 0.09, 0.9, 0.13]),
+        raw("2", "II. Read and write", "题二", [0.1, 0.2, 0.9, 0.24]),
+      ];
       const result = await gradePageWithTemplate({
         photoPath,
         pdfPath: "unused.pdf",
@@ -156,6 +232,39 @@ describe("模板管线（合成小图 + 假模型）", () => {
         confidence: 0.8,
       });
       expect(result[0]?.evidence.mode).toBe("template");
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("判断类保留红笔、填空类去红，一次判 ≤8 题", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "template-test-"));
+    try {
+      const cleanLines = [60, 100, 140, 180, 220, 260];
+      const clean = await synthPage(300, 600, cleanLines);
+      const photoPath = join(dir, "photo.png");
+      await writeFile(
+        photoPath,
+        await synthPage(420, 840, cleanLines.map((y) => Math.round(y * 1.4))),
+      );
+
+      const questions = [
+        raw("1", "II. Read and finish", "( )1. 判断一", [0.1, 0.09, 0.9, 0.13], "choice"),
+        raw("2", "II. Read and finish", "( )2. 判断二", [0.1, 0.19, 0.9, 0.23], "choice"),
+        raw("3", "II. Read and finish", "填空三", [0.1, 0.29, 0.9, 0.33]),
+      ];
+      const calls: FakeCall[] = [];
+      await gradePageWithTemplate({
+        photoPath,
+        pdfPath: "unused.pdf",
+        rasterizePdf: async () => clean,
+        client: fakeClient(questions, { "1": "T", "2": "F", "3": "go" }, calls),
+      });
+
+      expect(calls).toEqual([
+        { redPresent: true, count: 2 },
+        { redPresent: false, count: 1 },
+      ]);
     } finally {
       await rm(dir, { recursive: true, force: true });
     }

@@ -63,6 +63,23 @@ export const RawQuestion = z.object({
     .tuple([z.number(), z.number(), z.number(), z.number()])
     .nullish()
     .transform((v) => v ?? null),
+  /**
+   * 这道题在整页上的近似范围 [x0, y0, x1, y1]（0–1，原点左上）。
+   *
+   * 只有「原图 + 擦除 PDF」模板管线会在提示词里额外要求它：清洁页转写时顺便给出每题的
+   * 纵向位置，用来把题号分组映射成原图上的裁块窗口（见 `english-template.ts`）。
+   * 普通整页转写不要求，解析不到就是 null。
+   */
+  pageBox: z
+    .tuple([z.number(), z.number(), z.number(), z.number()])
+    .nullish()
+    .transform((v) => v ?? null)
+    .optional(),
+  /**
+   * 这道题**印刷题号**中心的纵向位置（0–1，原点顶部）。模板管线用它切题目行窗口：
+   * 第 i 题的范围 = 本题题号 y 到下一题题号 y，比 pageBox 稳（见 `english-template.ts`）。
+   */
+  numberY: z.number().nullish().transform((v) => v ?? null).optional(),
   /** 学生写在这道题的答案；没作答留 null */
   studentAnswer: z.string().nullable().default(null),
   /**
