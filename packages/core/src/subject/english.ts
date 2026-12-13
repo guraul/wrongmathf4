@@ -74,8 +74,9 @@ function gradeBlockUser(
 ): string {
   const lines = questions.map((question) => `题号：${question.originalNo}\n题干：${question.stem}`);
   const tfNote = questions.some((question) => /\(\s*\)|T\/F|判断/.test(`${question.stem}${question.section ?? ""}`))
-    ? "\n\n判断题：先根据裁图里的短文判断每个句子本身是 T 还是 F，再读学生在括号里写的 T/F；只有两者不一致才判错。" +
-      "注意：题号左边的字母/勾叉是老师写的正确答案或批改，**不要当学生答案**；学生答案只读括号里的手写内容（红笔也算学生答案）。"
+    ? "\n\n判断题：学生答案写在**括号里**；括号外的字母是老师的订正，不要当学生答案。" +
+      "括号上有**红圈/红叉**的题是老师判错，直接判 correct=false（不用自己重算真假）；" +
+      "没有红圈的题，再根据短文判断句子真假，和括号里的 T/F 比对后判定。"
     : "";
   const redNote = opts.redPresent
     ? "\n\n红笔说明：这张裁图**保留了红色笔迹**。红色字迹可能是学生自己用红笔写的答案（判断/选择题最常见），也可能是老师改的答案：\n" +

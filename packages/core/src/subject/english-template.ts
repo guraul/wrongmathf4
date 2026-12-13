@@ -45,7 +45,7 @@ export const CROP_SCALE = 1.1;
  * 裁块窗口上下额外留多少清洁页像素：模型给的 pageBox 会有 1–3 行的偏差，
  * 留足余量才能把答案行包进来（页 3 实测偏差约 50px）。
  */
-export const WINDOW_MARGIN = 70;
+export const WINDOW_MARGIN = 160;
 /** 连续性约束：下一组的偏移只在上一次映射 ±60px 内搜 */
 export const CONTINUITY_OFFSET = 60;
 /** 连续性约束：缩放只在上一次结果 ±0.03 内微调（同一页透视变化很小） */
@@ -575,7 +575,7 @@ export async function gradePageWithTemplate(opts: TemplatePageOptions): Promise<
         const grade = matched.get(question);
         return grade !== undefined && grade.correct && grade.studentAnswer !== null;
       });
-      if (rights.length > 0) {
+      if (!isTfChunk(chunk) && rights.length > 0) {
         try {
           // 判对的题放大 1.6 倍再看：手写细节（drinks 末尾的 s）在原尺寸下容易读丢
           const zoom = await sharp(Buffer.from(cropDataUrl.split(",")[1]!, "base64"))
@@ -608,7 +608,7 @@ export async function gradePageWithTemplate(opts: TemplatePageOptions): Promise<
         const grade = matched.get(question);
         return grade !== undefined && !grade.correct && grade.studentAnswer !== null;
       });
-      if (wrongs.length > 0) {
+      if (!isTfChunk(chunk) && wrongs.length > 0) {
         try {
           const third = await opts.client.gradeBlock(cropDataUrl, wrongs, profile, { redPresent });
           const again = matchGrades(wrongs, third);
@@ -718,6 +718,11 @@ function padBox(
     width: Math.max(1, Math.min(imageWidth - x, Math.round(width))),
     height: Math.max(1, Math.min(imageHeight - y, Math.round(height))),
   };
+}
+
+/** 判断题块：答案在括号里，老师用红圈标错；这类题不做二次复核，避免模型反复改判 */
+function isTfChunk(chunk: readonly RawQuestion[]): boolean {
+  return chunk.some((question) => /\(\s*\)/.test(question.stem));
 }
 
 /** T/F 与选项字母用代码直接比对；其它题型仍以模型判定为准（语义等价没法字符串比） */
