@@ -275,8 +275,8 @@ describe("按块批改 gradeBlock", () => {
     ]);
 
     expect(grades).toEqual([
-      { originalNo: "1", studentAnswer: "drinks", correct: false, reason: "祈使句用原形" },
-      { originalNo: "2", studentAnswer: "to join", correct: true, reason: "" },
+      { originalNo: "1", studentAnswer: "drinks", correctAnswer: null, correct: false, reason: "祈使句用原形" },
+      { originalNo: "2", studentAnswer: "to join", correctAnswer: null, correct: true, reason: "" },
     ]);
     const body = requestBody(fetchImpl);
     // 要数组，不能逼成 json_object

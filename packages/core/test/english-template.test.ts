@@ -237,7 +237,7 @@ describe("模板管线（合成小图 + 假模型）", () => {
     }
   });
 
-  it("判断类保留红笔、填空类去红，一次判 ≤8 题", async () => {
+  it("判断类保留红笔、填空类去红，一次判 ≤6 题，判对的题二次复核", async () => {
     const dir = await mkdtemp(join(tmpdir(), "template-test-"));
     try {
       const cleanLines = [60, 100, 140, 180, 220, 260];
@@ -263,6 +263,8 @@ describe("模板管线（合成小图 + 假模型）", () => {
 
       expect(calls).toEqual([
         { redPresent: true, count: 2 },
+        { redPresent: true, count: 2 },
+        { redPresent: false, count: 1 },
         { redPresent: false, count: 1 },
       ]);
     } finally {
