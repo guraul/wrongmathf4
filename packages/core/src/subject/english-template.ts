@@ -16,6 +16,7 @@ import { englishProfile, isWritingSection } from "./english.js";
 import type { SubjectProfile } from "./types.js";
 import { normalizeQuestionNo, type RawQuestion } from "../vlm/parse.js";
 import type { VlmClient } from "../vlm/client.js";
+import type { BlockRecheck } from "../vlm/codebuddy.js";
 import type { BatchMode, Question } from "../schema.js";
 
 /**
@@ -72,6 +73,8 @@ export interface TemplatePageOptions {
   profile?: SubjectProfile;
   /** 注入用：测试里替换 pdftoppm（默认走 `rasterizePdfToPng`） */
   rasterizePdf?: (pdfPath: string, pageIndex: number) => Promise<Buffer>;
+  /** 复核模型（判对放大、判错复核）；缺省用主模型，worker 会传 CodeBuddy 桥 */
+  recheck?: BlockRecheck;
   onProgress?: (message: string) => void;
 }
 
@@ -469,7 +472,7 @@ export async function gradePageWithTemplate(opts: TemplatePageOptions): Promise<
 
       if (!isTfChunk(chunk) && rights.length > 0) {
         try {
-          const second = await opts.client.gradeBlock(await zoomed(), rights, profile, { redPresent });
+          const second = await runRecheck(opts, await zoomed(), rights, profile, redPresent);
           const again = matchGrades(rights, second);
           for (const question of rights) {
             const first = matched.get(question)!;
@@ -496,7 +499,7 @@ export async function gradePageWithTemplate(opts: TemplatePageOptions): Promise<
       });
       if (!isTfChunk(chunk) && wrongs.length > 0) {
         try {
-          const third = await opts.client.gradeBlock(await zoomed(), wrongs, profile, { redPresent });
+          const third = await runRecheck(opts, await zoomed(), wrongs, profile, redPresent);
           const again = matchGrades(wrongs, third);
           for (const question of wrongs) {
             const first = matched.get(question)!;
@@ -603,6 +606,24 @@ function padBox(
 /** 判断题块：答案在括号里，老师用红圈标错；这类题不做二次复核，避免模型反复改判 */
 function isTfChunk(chunk: readonly RawQuestion[]): boolean {
   return chunk.some((question) => /\(\s*\)/.test(question.stem));
+}
+
+/** 复核调用：优先走注入的复核模型（CodeBuddy），失败回退主模型 */
+async function runRecheck(
+  opts: TemplatePageOptions,
+  imageDataUrl: string,
+  questions: readonly RawQuestion[],
+  profile: SubjectProfile,
+  redPresent: boolean,
+): Promise<BlockGradeLike[]> {
+  if (opts.recheck !== undefined) {
+    try {
+      return await opts.recheck(imageDataUrl, questions, profile, { redPresent });
+    } catch {
+      // 复核通道失败不阻塞批次，回退主模型
+    }
+  }
+  return opts.client.gradeBlock(imageDataUrl, [...questions], profile, { redPresent });
 }
 
 /** T/F 与选项字母用代码直接比对；其它题型仍以模型判定为准（语义等价没法字符串比） */

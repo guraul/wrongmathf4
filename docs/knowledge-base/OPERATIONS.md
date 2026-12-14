@@ -85,6 +85,9 @@ pdftoppm -png -r 150 -f <页号> -l <页号> -singlefile <pdf> <输出前缀>
 ```
 
 - **服务器 / mi6 自带 poppler**，不用装；**macOS 默认没有**，本地验证前先 `brew install poppler`。
+- **CodeBuddy CLI**：英语模板管线的复核用 `codebuddy`（`mimo-v2.6-pro` + `ViewImage`），
+  mi6 已安装并登录；本机没有时复核自动回退主模型。`WM_RECHECK=off` 关闭复核，
+  `WM_CODEBUDDY_BIN` / `WM_CODEBUDDY_MODEL` 可覆盖。单次约 40s、13k 输入 token。
 - 找不到 `pdftoppm` 时该页抛「找不到 poppler」并回退整页识别（日志里能看到原因），**不整批失败**、
   也不影响数学批次与没有 PDF 的英语批次。
 - 只依赖命令行，**不新增 npm 包**；不要为了这个把 poppler 打进 Node 依赖。
