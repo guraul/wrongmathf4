@@ -121,7 +121,10 @@
    则保留模型判定（不把模型因红圈判的错翻回对）。判对的题放大 1.6 倍复核（复核读到答案且判错就改判）；
    判错的题也用同一张放大图再复核一次，只有复核判对且复核答案与 `correctAnswer` 规范化后一致才改判
    （拼写误读被复核读对也算，接受拼写更正），改判后采用复核给的参考答案；
-   判断题块（题干含 `()`）两轮复核都跳过，避免反复改判。产出 `Question`：
+   判断题块（题干含 `()`）两轮复核都跳过，避免反复改判。
+   这两次复核默认用主模型；英语批次里 worker 会传入 **CodeBuddy（mimo-v2.6-pro）** 复核桥
+   （`vlm/codebuddy.ts`，CLI + `ViewImage`，单次约 40s、13k 输入 token），复核失败自动回退主模型，
+   `WM_RECHECK=off` 可关闭。产出 `Question`：
    `verdict` 按判定给 right/wrong，`studentAnswer` 照抄，`teacherMark: "none"`，`confidence` 有答案 0.8 /
    没读到答案 0.4 / 无判定 0，`evidence.mode = "template"`（带块号与对齐参数）；`templateSkipReason` 命中的
    听力/作文/语音/纯图片题标 unknown、不进错题——模板管线不复用整页的 `excludeReason`，改写句在这里可以判。
@@ -133,7 +136,7 @@ PDF 转图失败、清洁页转写/版面分析失败、纵向对齐相关度 < 
 **没有「整页一块」降级路径**：15–27 题一次判会让模型把答案和大题配错（实测），宁可回退旧链路。
 数学批次、没有 PDF 的英语批次完全走旧路径（按页路由是 `worker.ts` 的纯函数 `decideRoute`：
 `subject === "english"` 且该页 `pdfPaths` 非空才走模板）。
-新增依赖：系统 `pdftoppm`（poppler），不引入 npm 包。
+新增依赖：系统 `pdftoppm`（poppler）与可选的 CodeBuddy CLI（复核，mi6 已装），不引入 npm 包。
 
 实测口径（2026-12-13，第 1–3 页真实卷 + 对应擦除 PDF，`deepseek-v4.1-flash`）：
 局部对齐相关度 0.90–0.99；三页判出结果与人工错题表一致：

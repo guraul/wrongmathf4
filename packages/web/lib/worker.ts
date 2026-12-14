@@ -2,6 +2,7 @@ import { join } from "node:path";
 
 import { VlmClient, generateExplanations, getSubjectProfile } from "@wrongmath/core";
 import { TemplateFallbackError, gradePageWithTemplate } from "@wrongmath/core/template";
+import { createCodebuddyRecheck } from "@wrongmath/core/codebuddy";
 import { renderBatch, runPage } from "@wrongmath/core/pipeline";
 import { resolveProvider } from "@wrongmath/core";
 
@@ -294,6 +295,14 @@ async function runBatchBody(
   const adjudicator = needsAdjudicator ? createAdjudicator() : null;
   if (adjudicator !== null) push(record, `仲裁模型：${adjudicator.label}`);
 
+  // 模板管线的复核（判对放大 / 判错复核）走 CodeBuddy mimo-v2.6-pro：
+  // 首判仍用主模型，复核只处理少量题，失败自动回退主模型。WM_RECHECK=off 可关。
+  const recheck =
+    subjectProfile.id === "english" && process.env.WM_RECHECK !== "off"
+      ? createCodebuddyRecheck()
+      : undefined;
+  if (recheck !== undefined) push(record, "复核模型：CodeBuddy（mimo-v2.6-pro）");
+
   const allWrong: BatchRecord["wrong"] = [];
   const allExcluded: BatchRecord["excluded"] = [];
   /** 本批次所有判定过的题（含做对的），题库回写要按题干匹配 */
@@ -330,6 +339,7 @@ async function runBatchBody(
             client,
             mode: record.mode ?? "graded",
             profile: subjectProfile,
+            ...(recheck === undefined ? {} : { recheck }),
             onProgress: runOptions.onProgress,
           });
           push(record, `  页 ${index + 1}：PDF 模板管线完成（${questions.length} 题）`);

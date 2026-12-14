@@ -9,7 +9,8 @@
     "./env": "./src/env.ts",
     "./pdf": "./src/pdf/render.ts",
     "./upload": "./src/ingest/upload.ts",
-    "./template": "./src/subject/english-template.ts"
+    "./template": "./src/subject/english-template.ts",
+    "./codebuddy": "./src/vlm/codebuddy.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
