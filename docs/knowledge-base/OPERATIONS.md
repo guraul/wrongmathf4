@@ -217,7 +217,8 @@ pending 也不在 processing」的批次当卡住——`processing` 集合就是
   `pdftoppm`、PDF 转图 / 清洁页转写 / 版面分析失败、照片是并排两页、纵向对齐相关度 <0.5、
   横向 <0.3、块判定失败。先确认批次学科是英语、每张原图都配了 PDF（`pdfPaths` 与 `pages` 同序），
   且 PDF 每个只用第 1 页。设 `WM_TEMPLATE_DEBUG=<已存在的可写目录>` 可落裁块图与定位原文；
-  非 `TemplateFallbackError` 的异常会让批次 `failed`，按日志正文查根因。
+  非 `TemplateFallbackError` 的异常只把该页标 `failed`（异常上抛给按页 catch）；只有所有页都失败才把批次
+  标 `failed`，按日志正文查根因。
 - **429 是提供方限流，不是批次坏了**：转写、裁图复核、讲解、表格抽取各自一个限流器，默认并发 2；
   新调用撞 429 / rate limit 后该限流器把并发临时降到 1（冷却 10s，窗口内连续成功 3 次提前恢复），
   已在跑的调用不中断，重试与退避仍由 `VlmClient` 负责。持续 429 时先保证一次只跑一个批次，必要时

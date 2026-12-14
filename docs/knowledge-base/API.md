@@ -112,7 +112,8 @@ Next.js App Router 的 API 路由共 12 个文件（`packages/web/app/api/` 下�
   上传只校验数量、大小与 `%PDF-` 魔数，不解析 PDF 内部页数；文件名写入批次 `pdfPaths`（与 `pages` 同序）。
 - **英语模板管线**：worker 对「英语且该页有 `pdfPaths`」的页走 `gradePageWithTemplate`
   （`packages/core/src/subject/english-template.ts`）：`pdftoppm -png -r 150` 转清洁页 → 单轮转写题干 →
-  按题号 / 大题分组并对齐原图 → 裁块（判断题保留红笔、其余去红）→ 逐块判对错。转图失败、对齐相关度不足或版面不可信
+  按题号 / 大题分组并对齐原图 → 按 `keepsRed` 逐题定红笔策略后裁块（判断/选择/无横线短答保留红笔，
+  填空/改写/带横线才去红）→ 逐块判对错。转图失败、对齐相关度不足或版面不可信
   （`TemplateFallbackError`）时该页回退整页 `runPage`，`log` 记一行，批次不失败；依赖系统 poppler（`pdftoppm`），
   没装即回退。数学批次、没配 PDF 的英语批次照旧。
 - 不做鉴权：只在家里局域网跑。需要外网再在反向代理层加 Basic Auth。
