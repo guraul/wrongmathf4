@@ -236,6 +236,57 @@ describe("模板管线（合成小图 + 假模型）", () => {
     }
   });
 
+  it("判断题块不触发可疑单题复核（红圈规则优先）", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "template-test-"));
+    try {
+      const cleanLines = [60, 100, 140, 180];
+      const clean = await synthPage(300, 600, cleanLines);
+      const photoPath = join(dir, "photo.png");
+      await writeFile(
+        photoPath,
+        await synthPage(420, 840, cleanLines.map((y) => Math.round(y * 1.4))),
+      );
+
+      const questions = [
+        raw("1", "II. Read and finish", "( )1. 判断一", "choice"),
+        raw("2", "II. Read and finish", "( )2. 判断二", "choice"),
+      ];
+      const client = {
+        transcribe: async () => ({ questions }),
+        locateSections: async (_dataUrl: string, count: number) =>
+          Array.from({ length: count }, (_, index) => ({
+            top: 0.04 + (index / count) * 0.9,
+            bottom: 0.04 + ((index + 1) / count) * 0.9,
+          })),
+        gradeBlock: async (_dataUrl: string, asked: RawQuestion[]) =>
+          asked.map((question) => ({
+            originalNo: question.originalNo,
+            studentAnswer: "T",
+            correctAnswer: "true",
+            correct: true,
+            reason: "合成测试",
+          })),
+      } as unknown as VlmClient;
+
+      let verifyCalls = 0;
+      const result = await gradePageWithTemplate({
+        photoPath,
+        pdfPath: "unused.pdf",
+        rasterizePdf: async () => clean,
+        client,
+        verifyOne: async () => {
+          verifyCalls += 1;
+          return null;
+        },
+      });
+
+      expect(verifyCalls).toBe(0);
+      expect(result.map((question) => question.verdict)).toEqual(["right", "right"]);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
   it("PDF 转图失败：抛 TemplateFallbackError（由 worker 回退旧路径）", async () => {
     const dir = await mkdtemp(join(tmpdir(), "template-test-"));
     try {

@@ -166,7 +166,10 @@ export function createCodebuddyVerifyOne(options: CodebuddyRecheckOptions = {}):
       await writeFile(imagePath, Buffer.from(base64, "base64"));
       const stdout = await runCodebuddy(bin, buildVerifyPrompt(imagePath, question, opts), model, timeoutMs, dir);
       const grades = parseCodebuddyGrades(extractCodebuddyResult(stdout));
-      return grades[0] ?? null;
+      const grade = grades[0];
+      // 模型可能输出别的题号：对不上就放弃，避免把别题的结果安到当前题
+      if (grade === undefined || grade.originalNo.trim() !== question.originalNo.trim()) return null;
+      return grade;
     } finally {
       await rm(dir, { recursive: true, force: true });
     }

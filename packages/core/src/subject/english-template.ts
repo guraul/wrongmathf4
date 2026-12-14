@@ -467,10 +467,15 @@ export async function gradePageWithTemplate(opts: TemplatePageOptions): Promise<
 
       // 可疑单题复核：只在两类题上调用 CodeBuddy（单题、逐字照抄）。
       // 整块复核实测会把学生答案「补全成正确形式」，反而把真错题翻成对，所以不再整块复核。
-      const suspicious = chunk.filter((question) => {
-        const grade = matched.get(question);
-        return grade !== undefined && needsVerify(grade);
-      });
+      // 判断题块跳过：答案在括号里、红圈是老师批改，交给 compareTfOrChoice 与红圈规则，
+      // 不让复核把老师的结论翻掉（与文档「判断题块两轮复核都跳过」一致）。
+      const suspicious = isTfChunk(chunk)
+        ? []
+        : chunk.filter((question) => {
+            const grade = matched.get(question);
+            return grade !== undefined && needsVerify(grade);
+          });
+      // 每块最多 3 次：单次约 40s，避免个别页面把复核拖成十几分钟
       for (const question of suspicious.slice(0, 3)) {
         try {
           const verified = await opts.verifyOne?.(await zoomed(), question, profile, { redPresent });
@@ -482,14 +487,20 @@ export async function gradePageWithTemplate(opts: TemplatePageOptions): Promise<
             correct: verified.correct,
             studentAnswer: verified.studentAnswer ?? first.studentAnswer,
             correctAnswer: verified.correctAnswer ?? first.correctAnswer,
+            ...(flipped
+              ? { reason: `单题复核（CodeBuddy）改判${verified.correct ? "对" : "错"}：${verified.studentAnswer ?? "?"}` }
+              : {}),
           });
           if (flipped) {
             onProgress(
               `  单题复核：${question.originalNo} 改判${verified.correct ? "对" : "错"}（${verified.studentAnswer ?? "?"}）`,
             );
           }
-        } catch {
-          // 单题复核失败保持首判，不阻塞批次
+        } catch (error) {
+          // 单题复核失败保持首判，不阻塞批次；日志留痕便于排查
+          onProgress(
+            `  单题复核失败：${question.originalNo}，保持首判（${error instanceof Error ? error.message.slice(0, 120) : String(error)}）`,
+          );
         }
       }
 
