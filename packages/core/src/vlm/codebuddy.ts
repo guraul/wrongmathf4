@@ -9,12 +9,11 @@ import type { BlockGradeQuestion, SubjectProfile } from "../subject/index.js";
 /**
  * CodeBuddy CLI 复核桥（issue #263）。
  *
- * 模板管线首判用主模型；两次复核（判对放大、判错复核）改用 CodeBuddy 的
- * `mimo-v2.6-pro`：它的 `ViewImage` 能看清手写细节，实测把 `take → are taking`
- * 判错、`traditional` 不再误读成 `traditinal`。
+ * 只用于「可疑单题」复核：主模型判对但答案串对不上（漏判），或判错但只差一两个字母（疑误读）。
+ * 整块多题复核实测会把学生答案补全成正确形式、反而翻错，已弃用。
  *
- * 每次调用约 40 秒、13k 输入 token（CodeBuddy 会注入系统提示与记忆），所以**只用于复核**。
- * 复核失败时调用方回退主模型，不阻塞批次。
+ * 单次调用约 40 秒、13k 输入 token（CodeBuddy 会注入系统提示与记忆），所以触发面必须小。
+ * 复核失败时调用方保持首判，不阻塞批次。
  */
 
 export interface CodebuddyRecheckOptions {
@@ -28,14 +27,7 @@ export interface CodebuddyRecheckOptions {
 
 export type RecheckQuestion = BlockGradeQuestion;
 
-export type BlockRecheck = (
-  cropDataUrl: string,
-  questions: readonly RecheckQuestion[],
-  profile: SubjectProfile,
-  opts?: { redPresent?: boolean },
-) => Promise<BlockGradeValue[]>;
-
-/** 从 data URL 里取出 base64；不是 data URL 时原样返回 */
+/** 从 data URL 里取出 base64；不是 data URL 时抛错 */
 function dataUrlPayload(dataUrl: string): { base64: string } {
   const comma = dataUrl.indexOf(",");
   if (!dataUrl.startsWith("data:") || comma < 0) throw new Error("复核图片不是 data URL");
@@ -75,44 +67,6 @@ export function parseCodebuddyGrades(text: string): BlockGradeValue[] {
   }
   if (grades.length === 0) throw new Error("复核结果里没有可解析的题目");
   return grades;
-}
-
-/** 把学科提示词 + 题目清单拼成 CLI 的一整段提示词 */
-export function buildCodebuddyPrompt(
-  imagePath: string,
-  questions: readonly RecheckQuestion[],
-  profile: SubjectProfile,
-  opts: { redPresent?: boolean } = {},
-): string {
-  const prompts = profile.gradeBlock;
-  if (prompts === undefined) throw new Error(`学科「${profile.label}」没有配置按块批改提示词`);
-  return (
-    `${prompts.system}\n\n` +
-    `图片路径：${imagePath}\n` +
-    "请先用 ViewImage 工具查看这张图，再按要求批改；只输出 JSON 数组。\n\n" +
-    prompts.user([...questions], { redPresent: opts.redPresent === true })
-  );
-}
-
-/** 创建复核函数；调用方负责在失败时回退主模型 */
-export function createCodebuddyRecheck(options: CodebuddyRecheckOptions = {}): BlockRecheck {
-  const bin = options.bin ?? process.env.WM_CODEBUDDY_BIN ?? "codebuddy";
-  const model = options.model ?? process.env.WM_CODEBUDDY_MODEL ?? "mimo-v2.6-pro";
-  const timeoutMs = options.timeoutMs ?? 240_000;
-
-  return async (cropDataUrl, questions, profile, opts = {}) => {
-    const { base64 } = dataUrlPayload(cropDataUrl);
-    const dir = await mkdtemp(join(tmpdir(), "wrongmath-recheck-"));
-    const imagePath = join(dir, "crop.png");
-    try {
-      await writeFile(imagePath, Buffer.from(base64, "base64"));
-      const prompt = buildCodebuddyPrompt(imagePath, questions, profile, opts);
-      const stdout = await runCodebuddy(bin, prompt, model, timeoutMs, dir);
-      return parseCodebuddyGrades(extractCodebuddyResult(stdout));
-    } finally {
-      await rm(dir, { recursive: true, force: true });
-    }
-  };
 }
 
 function runCodebuddy(
@@ -166,4 +120,58 @@ function runCodebuddy(
       resolve(Buffer.concat(stdout).toString("utf8"));
     });
   });
+}
+
+/** 单题复核：只在「主模型判对但答案串对不上」或「判错但只差一两个字母」时调用 */
+export type VerifyOne = (
+  cropDataUrl: string,
+  question: BlockGradeQuestion,
+  profile: SubjectProfile,
+  opts?: { redPresent?: boolean },
+) => Promise<BlockGradeValue | null>;
+
+/** 单题复核提示词：只抄这一题、先做正确答案再比对，避免整块多题时把答案“补全成正确形式” */
+export function buildVerifyPrompt(
+  imagePath: string,
+  question: BlockGradeQuestion,
+  opts: { redPresent?: boolean } = {},
+): string {
+  const redNote = opts.redPresent
+    ? "红笔可能是学生答案，也可能是老师批改；题号左边/括号外的字母是老师订正，不要当学生答案。"
+    : "这张图已经去掉红笔，只剩学生黑色/铅笔笔迹。";
+  return (
+    "你是英语作业批改工具。只批一道题，只输出 JSON 数组。\n\n" +
+    `图片路径：${imagePath}\n` +
+    "请先用 ViewImage 工具查看这张图，只处理下面这一道题；其他题一概不要输出。\n\n" +
+    `题号：${question.originalNo}\n题干：${question.stem}\n\n` +
+    "要求：\n" +
+    "1. 学生答案**逐字母照抄**图上的手写内容，拼写错误原样保留，不要补全成正确形式；\n" +
+    "2. 自己独立做出正确答案（注意时态线索：Look!/Listen!/now = 现在进行时）；\n" +
+    "3. 两者逐字比对后给 correct；\n" +
+    `4. ${redNote}\n\n` +
+    '只输出：[{"originalNo":"...","studentAnswer":"...","correctAnswer":"...","correct":true|false}]'
+  );
+}
+
+export function createCodebuddyVerifyOne(options: CodebuddyRecheckOptions = {}): VerifyOne {
+  const bin = options.bin ?? process.env.WM_CODEBUDDY_BIN ?? "codebuddy";
+  const model = options.model ?? process.env.WM_CODEBUDDY_MODEL ?? "mimo-v2.6-pro";
+  const timeoutMs = options.timeoutMs ?? 240_000;
+
+  return async (cropDataUrl, question, _profile, opts = {}) => {
+    const { base64 } = dataUrlPayload(cropDataUrl);
+    const dir = await mkdtemp(join(tmpdir(), "wrongmath-verify-"));
+    const imagePath = join(dir, "crop.png");
+    try {
+      await writeFile(imagePath, Buffer.from(base64, "base64"));
+      const stdout = await runCodebuddy(bin, buildVerifyPrompt(imagePath, question, opts), model, timeoutMs, dir);
+      const grades = parseCodebuddyGrades(extractCodebuddyResult(stdout));
+      const grade = grades[0];
+      // 模型可能输出别的题号：对不上就放弃，避免把别题的结果安到当前题
+      if (grade === undefined || grade.originalNo.trim() !== question.originalNo.trim()) return null;
+      return grade;
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  };
 }

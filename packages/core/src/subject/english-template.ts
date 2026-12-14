@@ -16,7 +16,7 @@ import { englishProfile, isWritingSection } from "./english.js";
 import type { SubjectProfile } from "./types.js";
 import { normalizeQuestionNo, type RawQuestion } from "../vlm/parse.js";
 import type { VlmClient } from "../vlm/client.js";
-import type { BlockRecheck } from "../vlm/codebuddy.js";
+import type { VerifyOne } from "../vlm/codebuddy.js";
 import type { BatchMode, Question } from "../schema.js";
 
 /**
@@ -73,8 +73,8 @@ export interface TemplatePageOptions {
   profile?: SubjectProfile;
   /** 注入用：测试里替换 pdftoppm（默认走 `rasterizePdfToPng`） */
   rasterizePdf?: (pdfPath: string, pageIndex: number) => Promise<Buffer>;
-  /** 复核模型（判对放大、判错复核）；缺省用主模型，worker 会传 CodeBuddy 桥 */
-  recheck?: BlockRecheck;
+  /** 可疑单题复核（CodeBuddy 单题逐字读）；缺省不启用 */
+  verifyOne?: VerifyOne;
   onProgress?: (message: string) => void;
 }
 
@@ -452,12 +452,6 @@ export async function gradePageWithTemplate(opts: TemplatePageOptions): Promise<
       }
       const matched = matchGrades(chunk, grades);
 
-      // 判「对」的题再过一遍：模型的漏判集中在两处——手写细节读错（drinks→drink）、
-      // 判断题自己算真假不稳。第二次只看这些题，任一判错就按错处理。
-      const rights = chunk.filter((question) => {
-        const grade = matched.get(question);
-        return grade !== undefined && grade.correct && grade.studentAnswer !== null;
-      });
       let zoomUrl: string | null = null;
       const zoomed = async (): Promise<string> => {
         if (zoomUrl === null) {
@@ -470,9 +464,59 @@ export async function gradePageWithTemplate(opts: TemplatePageOptions): Promise<
         return zoomUrl;
       };
 
+
+      // 可疑单题复核：只在两类题上调用 CodeBuddy（单题、逐字照抄）。
+      // 整块复核实测会把学生答案「补全成正确形式」，反而把真错题翻成对，所以不再整块复核。
+      // 判断题块跳过：答案在括号里、红圈是老师批改，交给 compareTfOrChoice 与红圈规则，
+      // 不让复核把老师的结论翻掉（与文档「判断题块两轮复核都跳过」一致）。
+      const suspicious = isTfChunk(chunk)
+        ? []
+        : chunk.filter((question) => {
+            const grade = matched.get(question);
+            return grade !== undefined && needsVerify(grade);
+          });
+      // 每块最多 3 次：单次约 40s，避免个别页面把复核拖成十几分钟
+      const settled = new Set<RawQuestion>();
+      if (suspicious.length > 3) {
+        onProgress(`  可疑单题复核：${suspicious.length} 题，只复核前 3 题`);
+      }
+      for (const question of suspicious.slice(0, 3)) {
+        try {
+          const verified = await opts.verifyOne?.(await zoomed(), question, profile, { redPresent });
+          if (verified === undefined || verified === null) continue;
+          // 单题复核已定的题不再进后面两轮整块复核，避免主模型把 CodeBuddy 的改判翻回去
+          settled.add(question);
+          const first = matched.get(question)!;
+          const flipped = first.correct !== verified.correct;
+          matched.set(question, {
+            ...first,
+            correct: verified.correct,
+            studentAnswer: verified.studentAnswer ?? first.studentAnswer,
+            correctAnswer: verified.correctAnswer ?? first.correctAnswer,
+            reason: `单题复核（CodeBuddy）${flipped ? `改判${verified.correct ? "对" : "错"}` : "确认"}：${verified.studentAnswer ?? "?"}`,
+          });
+          if (flipped) {
+            onProgress(
+              `  单题复核：${question.originalNo} 改判${verified.correct ? "对" : "错"}（${verified.studentAnswer ?? "?"}）`,
+            );
+          }
+        } catch (error) {
+          // 单题复核失败保持首判，不阻塞批次；日志留痕便于排查
+          onProgress(
+            `  单题复核失败：${question.originalNo}，保持首判（${error instanceof Error ? error.message.slice(0, 120) : String(error)}）`,
+          );
+        }
+      }
+
+      // 判「对」的题再过一遍：模型的漏判集中在两处——手写细节读错（drinks→drink）、
+      // 判断题自己算真假不稳。第二次只看这些题，任一判错就按错处理。
+      const rights = chunk.filter((question) => {
+        const grade = matched.get(question);
+        return grade !== undefined && grade.correct && grade.studentAnswer !== null && !settled.has(question);
+      });
       if (!isTfChunk(chunk) && rights.length > 0) {
         try {
-          const second = await runRecheck(opts, await zoomed(), rights, profile, redPresent);
+          const second = await opts.client.gradeBlock(await zoomed(), rights, profile, { redPresent });
           const again = matchGrades(rights, second);
           for (const question of rights) {
             const first = matched.get(question)!;
@@ -495,11 +539,11 @@ export async function gradePageWithTemplate(opts: TemplatePageOptions): Promise<
       // 判错的题再复核一次：防模型把对的判错（will go 这类）
       const wrongs = chunk.filter((question) => {
         const grade = matched.get(question);
-        return grade !== undefined && !grade.correct && grade.studentAnswer !== null;
+        return grade !== undefined && !grade.correct && grade.studentAnswer !== null && !settled.has(question);
       });
       if (!isTfChunk(chunk) && wrongs.length > 0) {
         try {
-          const third = await runRecheck(opts, await zoomed(), wrongs, profile, redPresent);
+          const third = await opts.client.gradeBlock(await zoomed(), wrongs, profile, { redPresent });
           const again = matchGrades(wrongs, third);
           for (const question of wrongs) {
             const first = matched.get(question)!;
@@ -608,22 +652,34 @@ function isTfChunk(chunk: readonly RawQuestion[]): boolean {
   return chunk.some((question) => /\(\s*\)/.test(question.stem));
 }
 
-/** 复核调用：优先走注入的复核模型（CodeBuddy），失败回退主模型 */
-async function runRecheck(
-  opts: TemplatePageOptions,
-  imageDataUrl: string,
-  questions: readonly RawQuestion[],
-  profile: SubjectProfile,
-  redPresent: boolean,
-): Promise<BlockGradeLike[]> {
-  if (opts.recheck !== undefined) {
-    try {
-      return await opts.recheck(imageDataUrl, questions, profile, { redPresent });
-    } catch {
-      // 复核通道失败不阻塞批次，回退主模型
+/** 答案规范化：小写、去标点、压空白 */
+function normAnswer(value: string): string {
+  return value.toLowerCase().replace(/[.,!?;:'"“”‘’]/g, "").replace(/\s+/g, " ").trim();
+}
+
+/** 编辑距离（只用于判断「只差一两个字母」的疑似误读） */
+function editDistance(a: string, b: string): number {
+  let prev = Array.from({ length: b.length + 1 }, (_, index) => index);
+  for (let i = 1; i <= a.length; i += 1) {
+    const cur = [i];
+    for (let j = 1; j <= b.length; j += 1) {
+      cur[j] = Math.min(prev[j]! + 1, cur[j - 1]! + 1, prev[j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1));
     }
+    prev = cur;
   }
-  return opts.client.gradeBlock(imageDataUrl, [...questions], profile, { redPresent });
+  return prev[b.length]!;
+}
+
+/** 只有两类题值得单题复核：判对但答案串对不上（漏判）、判错但只差一两个字母（疑误读） */
+function needsVerify(grade: BlockGradeLike): boolean {
+  if (grade.studentAnswer === null) return false;
+  const correct = grade.correctAnswer;
+  if (correct === null || correct === undefined) return false;
+  const student = normAnswer(grade.studentAnswer);
+  const expected = normAnswer(correct);
+  if (student === expected) return false;
+  if (grade.correct) return true;
+  return editDistance(student, expected) <= 1;
 }
 
 /** T/F 与选项字母用代码直接比对；其它题型仍以模型判定为准（语义等价没法字符串比） */

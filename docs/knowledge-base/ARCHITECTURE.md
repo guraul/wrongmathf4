@@ -122,9 +122,10 @@
    判错的题也用同一张放大图再复核一次，只有复核判对且复核答案与 `correctAnswer` 规范化后一致才改判
    （拼写误读被复核读对也算，接受拼写更正），改判后采用复核给的参考答案；
    判断题块（题干含 `()`）两轮复核都跳过，避免反复改判。
-   这两次复核默认用主模型；英语批次里 worker 会传入 **CodeBuddy（mimo-v2.6-pro）** 复核桥
-   （`vlm/codebuddy.ts`，CLI + `ViewImage`，单次约 40s、13k 输入 token），复核失败自动回退主模型，
-   `WM_RECHECK=off` 可关闭。产出 `Question`：
+   这两次复核默认用主模型；另有**可疑单题复核**：主模型判对但学生答案与参考答案串对不上（漏判），
+   或判错但只差一两个字母（疑误读）时，worker 会用 **CodeBuddy（mimo-v2.6-pro）** 单题复核
+   （`vlm/codebuddy.ts`，CLI + `ViewImage`，逐字母照抄，单次约 40s、13k 输入 token）。
+   整块多题复核已弃用（会把学生答案补全成正确形式、反而翻错）。复核失败保持首判，`WM_RECHECK=off` 可关闭。产出 `Question`：
    `verdict` 按判定给 right/wrong，`studentAnswer` 照抄，`teacherMark: "none"`，`confidence` 有答案 0.8 /
    没读到答案 0.4 / 无判定 0，`evidence.mode = "template"`（带块号与对齐参数）；`templateSkipReason` 命中的
    听力/作文/语音/纯图片题标 unknown、不进错题——模板管线不复用整页的 `excludeReason`，改写句在这里可以判。
