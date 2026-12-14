@@ -455,15 +455,21 @@ export async function gradePageWithTemplate(opts: TemplatePageOptions): Promise<
         const grade = matched.get(question);
         return grade !== undefined && grade.correct && grade.studentAnswer !== null;
       });
-      if (!isTfChunk(chunk) && rights.length > 0) {
-        try {
-          // 判对的题放大 1.6 倍再看：手写细节（drinks 末尾的 s）在原尺寸下容易读丢
+      let zoomUrl: string | null = null;
+      const zoomed = async (): Promise<string> => {
+        if (zoomUrl === null) {
           const zoom = await sharp(Buffer.from(cropDataUrl.split(",")[1]!, "base64"))
             .resize({ width: Math.round(crop.width * 1.6) })
             .png()
             .toBuffer();
-          const zoomUrl = `data:image/png;base64,${zoom.toString("base64")}`;
-          const second = await opts.client.gradeBlock(zoomUrl, rights, profile, { redPresent });
+          zoomUrl = `data:image/png;base64,${zoom.toString("base64")}`;
+        }
+        return zoomUrl;
+      };
+
+      if (!isTfChunk(chunk) && rights.length > 0) {
+        try {
+          const second = await opts.client.gradeBlock(await zoomed(), rights, profile, { redPresent });
           const again = matchGrades(rights, second);
           for (const question of rights) {
             const first = matched.get(question)!;
@@ -490,16 +496,22 @@ export async function gradePageWithTemplate(opts: TemplatePageOptions): Promise<
       });
       if (!isTfChunk(chunk) && wrongs.length > 0) {
         try {
-          const third = await opts.client.gradeBlock(cropDataUrl, wrongs, profile, { redPresent });
+          const third = await opts.client.gradeBlock(await zoomed(), wrongs, profile, { redPresent });
           const again = matchGrades(wrongs, third);
           for (const question of wrongs) {
             const first = matched.get(question)!;
             const reread = again.get(question);
-            const sameAnswer =
+            const norm = (value: string): string =>
+              value.toLowerCase().replace(/[.,!?;:'"“”‘’]/g, "").replace(/\s+/g, " ").trim();
+            // 拼写误读（traditional→traditinal）时两次读数不一致，但复核读出的答案
+            // 如果正好等于正确答案，就应按「读对了、学生没错」处理。
+            const rereadMatchesCorrect =
               reread !== undefined &&
               reread.studentAnswer !== null &&
-              reread.studentAnswer.trim().toLowerCase() === (first.studentAnswer ?? "").trim().toLowerCase();
-            if (reread !== undefined && reread.correct && sameAnswer) {
+              first.correctAnswer !== null &&
+              first.correctAnswer !== undefined &&
+              norm(reread.studentAnswer) === norm(first.correctAnswer);
+            if (reread !== undefined && reread.correct && rereadMatchesCorrect) {
               matched.set(question, {
                 ...first,
                 correct: true,
