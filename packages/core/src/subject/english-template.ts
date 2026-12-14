@@ -476,10 +476,16 @@ export async function gradePageWithTemplate(opts: TemplatePageOptions): Promise<
             return grade !== undefined && needsVerify(grade);
           });
       // 每块最多 3 次：单次约 40s，避免个别页面把复核拖成十几分钟
+      const settled = new Set<RawQuestion>();
+      if (suspicious.length > 3) {
+        onProgress(`  可疑单题复核：${suspicious.length} 题，只复核前 3 题`);
+      }
       for (const question of suspicious.slice(0, 3)) {
         try {
           const verified = await opts.verifyOne?.(await zoomed(), question, profile, { redPresent });
           if (verified === undefined || verified === null) continue;
+          // 单题复核已定的题不再进后面两轮整块复核，避免主模型把 CodeBuddy 的改判翻回去
+          settled.add(question);
           const first = matched.get(question)!;
           const flipped = first.correct !== verified.correct;
           matched.set(question, {
@@ -487,9 +493,7 @@ export async function gradePageWithTemplate(opts: TemplatePageOptions): Promise<
             correct: verified.correct,
             studentAnswer: verified.studentAnswer ?? first.studentAnswer,
             correctAnswer: verified.correctAnswer ?? first.correctAnswer,
-            ...(flipped
-              ? { reason: `单题复核（CodeBuddy）改判${verified.correct ? "对" : "错"}：${verified.studentAnswer ?? "?"}` }
-              : {}),
+            reason: `单题复核（CodeBuddy）${flipped ? `改判${verified.correct ? "对" : "错"}` : "确认"}：${verified.studentAnswer ?? "?"}`,
           });
           if (flipped) {
             onProgress(
@@ -508,7 +512,7 @@ export async function gradePageWithTemplate(opts: TemplatePageOptions): Promise<
       // 判断题自己算真假不稳。第二次只看这些题，任一判错就按错处理。
       const rights = chunk.filter((question) => {
         const grade = matched.get(question);
-        return grade !== undefined && grade.correct && grade.studentAnswer !== null;
+        return grade !== undefined && grade.correct && grade.studentAnswer !== null && !settled.has(question);
       });
       if (!isTfChunk(chunk) && rights.length > 0) {
         try {
@@ -535,7 +539,7 @@ export async function gradePageWithTemplate(opts: TemplatePageOptions): Promise<
       // 判错的题再复核一次：防模型把对的判错（will go 这类）
       const wrongs = chunk.filter((question) => {
         const grade = matched.get(question);
-        return grade !== undefined && !grade.correct && grade.studentAnswer !== null;
+        return grade !== undefined && !grade.correct && grade.studentAnswer !== null && !settled.has(question);
       });
       if (!isTfChunk(chunk) && wrongs.length > 0) {
         try {
