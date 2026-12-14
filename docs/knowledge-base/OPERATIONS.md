@@ -1,6 +1,6 @@
 # OPERATIONS.md — 运行、部署与踩坑
 
-> 最后更新: 2026-12-13 | commit: `0d25fda`
+> 最后更新: 2026-12-14 | commit: `9500ba9`
 > 覆盖路径: `package.json`, `packages/web/next.config.mjs`, `packages/web/lib/**`, `packages/web/app/**`, `pnpm-workspace.yaml`, `packages/core/src/ingest/**`, `packages/core/src/pipeline/run.ts`, `packages/core/src/pdf/render.ts`, `packages/core/src/util/limit.ts`, `test/setup.ts`
 
 ## 环境变量
@@ -14,6 +14,7 @@
 | `WRONGMATH_DATA_DIR` | 仓根 `data/` | 上传件与产物根目录（`packages/web/lib/store.ts` 读它） |
 | `WM_VLM_TIMEOUT_MS` | `600000`（600s） | 单次模型调用超时；只接受 60s–1h 之间的值，越界回落缺省（`packages/web/lib/worker.ts` 的 `readTimeoutMs()`） |
 | `WM_ADJUDICATOR_MODEL` | `hy4-flash` | **仲裁**（换模型复核判错题）用的模型（`packages/web/lib/worker.ts` 的 `createAdjudicator()`）：未批改卷全量复核 + 英语「求解兜底判出的错题」复核；仅 `opencode-go` 提供方下有缺省值，与主模型相同或为空则不建仲裁 |
+| `WM_TEMPLATE_DEBUG` | 无 | 英语「原图 + PDF」模板管线排查：设成**已存在的可写目录**时，每块裁图落 `block-<n>[-red].png`，并打印版面定位 / 块判定的模型原文；目录不可写会让该块回退整页识别 |
 | `RUN_LIVE_GOLDEN` | 无 | 仅从 shell 读：`1` 时放行真实网络与 golden；**不要写进 `.env`**，否则默认测试入口会被误开 |
 
 模型提供方与 key 的对应关系：
@@ -205,10 +206,19 @@ pending 也不在 processing」的批次当卡住——`processing` 集合就是
 ## 已知陷阱
 
 - **多页合并**：一个批次产出恰好一份复刻卷，不同作业要分开上传。
-- **上传 413 / 400 先分清是哪道闸**：有 `Content-Length` 且请求体 >51 MiB（整批 50 MiB + 1 MiB
+- **上传 413 / 400 先分清是哪道闸**：有 `Content-Length` 且请求体 >81 MiB（整批 80 MiB + 1 MiB
   multipart 余量）→ **413**，在 `formData()` 之前直接拒绝，不会把整份请求读进内存；chunked 请求没有
-  长度，只能回落到逐文件校验（已知边界）。**400** 常见于：0 张、超过 5 张、单张 >20 MiB、整批 >50 MiB、
-  解码后 >6000 万像素、MIME 不是 `image/*`、真实内容不是 JPEG / PNG / WebP（HEIF 取决于 sharp 构建）。
+  长度，只能回落到逐文件校验（已知边界）。**400** 常见于：0 张、原图超过 5 张、PDF 超过 5 个、
+  原图 + PDF 合计超过 10 个文件、PDF 与图片数量不等、单张图 / 单个 PDF >30 MiB、图片 + PDF 合计
+  >80 MiB、解码后 >6000 万像素、MIME 不是 `image/*`、PDF 不是 `application/pdf`、真实内容不是
+  JPEG / PNG / WebP（HEIF 取决于 sharp 构建）、PDF 非英语学科或文件头不是 `%PDF-`。
+- **英语「原图 + PDF」模板管线回退不是批次失败**：日志出现「PDF 模板管线回退整页识别（原因）」
+  表示这一页改走整页转写，批次继续；成功时是「PDF 模板管线完成（N 题）」。常见原因：没装
+  `pdftoppm`、PDF 转图 / 清洁页转写 / 版面分析失败、照片是并排两页、纵向对齐相关度 <0.5、
+  横向 <0.3、块判定失败。先确认批次学科是英语、每张原图都配了 PDF（`pdfPaths` 与 `pages` 同序），
+  且 PDF 每个只用第 1 页。设 `WM_TEMPLATE_DEBUG=<已存在的可写目录>` 可落裁块图与定位原文；
+  非 `TemplateFallbackError` 的异常只把该页标 `failed`（异常上抛给按页 catch）；所有页都失败才把批次
+  标 `failed`。页面处理异常之外，`createClient` 失败或关键进度写失败也会让批次 `failed`，按日志正文查根因。
 - **429 是提供方限流，不是批次坏了**：转写、裁图复核、讲解、表格抽取各自一个限流器，默认并发 2；
   新调用撞 429 / rate limit 后该限流器把并发临时降到 1（冷却 10s，窗口内连续成功 3 次提前恢复），
   已在跑的调用不中断，重试与退避仍由 `VlmClient` 负责。持续 429 时先保证一次只跑一个批次，必要时

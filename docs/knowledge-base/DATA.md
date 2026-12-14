@@ -1,6 +1,6 @@
 # DATA.md — 数据与文件
 
-> 最后更新: 2026-12-13 | commit: `0d25fda`
+> 最后更新: 2026-12-14 | commit: `9500ba9`
 > 覆盖路径: `packages/core/src/schema.ts`, `packages/web/lib/store.ts`, `packages/web/lib/bank.ts`, `packages/web/lib/bank-paper.ts`, `packages/web/lib/bank-writeback.ts`, `packages/web/lib/include.ts`, `packages/web/app/api/bank/papers/route.ts`
 
 ## 数据模型
@@ -70,6 +70,10 @@
 - `verdict` 三值，`unknown` 一律按 `wrong` 处理（宁可多报）。
 - 转写投票的每轮结果可以在 `mergeRuns` 的返回值里拿到（`votes`），排查「为什么这题被判 none」时看它。
 - `evidence` 存三票原始结论，**不进复刻卷**：`reason`、`rulesFailed`、`suspicious`（老师打勾但规则算不通）、`presenceMismatch`（模型说有标记但掩膜没找到）。
+- 英语模板管线的 `evidence` 另带 `mode: "template"`、`block`（裁块序号，从 1 起，0 = 没判）与
+  `align: { scale, offset, score }`（清洁页 → 原图的块级仿射与相关度），随 `batch.json` 持久化；
+  `teacherMark` 固定 `"none"`，`confidence` 读到学生答案 0.8 / 没读到 0.4 / 无判定 0，
+  `solverAnswer` 取自模型给出的 `correctAnswer`（代码用它和学生答案比对），不是独立求解票。
 - `image` 图型的 `src`（裁好的 data URL）是可选字段，放在 schema 里而不是临时挂属性——否则 JSON 往返（存库 → 读库 → 渲染）会被剥掉，图全退化成「图略」。
 
 ## 数据库（目标，M5 引入）
@@ -94,14 +98,14 @@ data/
 ├── bank/
 │   └── bank.json      # 错题库：{ items: BankItem[] }，按学科 + 题干 + 答案去重
 └── batches/<id>/
-    ├── batch.json     # 批次记录：subject / mode / kind / fromPaper / passedBankIds / pages / wrong / excluded / explanations / animations / log
+    ├── batch.json     # 批次记录：subject / mode / kind / fromPaper / passedBankIds / pages / pdfPaths / wrong / excluded / explanations / animations / log
     ├── images/        # 原始上传件（每页一张）
     ├── pdfs/          # 擦除 PDF（英语「原图 + PDF」批次，与 images 同序；没有 PDF 的批次不建）
     └── worksheet.html # 复刻卷产物（组卷批次也落这份，便于直接打印）
 ```
 
-批次字段是**追加式**的：`subject` / `mode` / `kind` / `fromPaper` / `passedBankIds` / `excluded` 都可选，
-老批次缺省按 `math` / `graded` / `upload` / 无 / 空数组 / 空数组处理，无数据迁移。
+批次字段是**追加式**的：`subject` / `mode` / `kind` / `fromPaper` / `passedBankIds` / `pdfPaths` / `excluded` 都可选，
+老批次缺省按 `math` / `graded` / `upload` / 无 / 空数组 / 无 / 空数组处理，无数据迁移。
 
 ## 写入与并发
 
@@ -112,6 +116,8 @@ data/
   避免旧数组覆盖并发结果。
 - worker 整批持有批次锁，进度落盘**不能**再走 `updateBatch`（同一把锁会死锁）；由 `progress-save.ts`
   节流（默认 5s）直接 `saveBatch`，页开始 / 页结束 / 失败用 `saveNow` 立即写，关键写入失败上抛让批次标 `failed`。
+- 批次目录**先写 `images/`、再写 `pdfs/`，最后原子写 `batch.json`**：列表/详情只在 `batch.json` 出现后看到批次，
+  不会读到「记录已在、原图或 PDF 还缺」的半成品；进度落盘只重写 `batch.json`，不再动这些源文件。
 - `bank.json` 同样走 `writeFileAtomic`；`loadBank` 读到损坏 JSON 会抛错而不是当空库，防止下次写入把整库覆盖。
 
 ## 保留策略
@@ -127,4 +133,4 @@ golden 测试只断言结构化数据（错题集合、题干文字、图形参�
 ## 删除批次
 
 `deleteBatch(id)` 直接删整个 `batches/<id>/` 目录。因为批次是自包含的，
-删目录等于原图、复刻卷、讲解一起删——不可恢复，接口层要求前端二次确认。
+删目录等于原图、擦除 PDF、复刻卷、讲解一起删——不可恢复，接口层要求前端二次确认。

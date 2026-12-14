@@ -1,6 +1,6 @@
 # CONVENTIONS.md — 编码约定与红线
 
-> 最后更新: 2026-12-12 | commit: `072d628`
+> 最后更新: 2026-12-14 | commit: `9500ba9`
 > 覆盖路径: `tsconfig.base.json`, `vitest.config.ts`, `package.json`, `packages/core/src/ingest/pixels.ts`, `packages/core/src/pdf/render.ts`, `packages/core/src/render/english.ts`, `packages/core/test/english-render.test.ts`
 
 ## 代码

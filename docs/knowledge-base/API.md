@@ -1,6 +1,6 @@
 # API.md — 接口清单
 
-> 最后更新: 2026-12-13 | commit: `675ff88`
+> 最后更新: 2026-12-14 | commit: `9500ba9`
 > 覆盖路径: `packages/web/app/api/**`, `packages/web/app/home-screen.tsx`, `packages/web/app/batches/**`, `packages/web/app/bank/**`, `packages/web/lib/store.ts`, `packages/web/lib/include.ts`, `packages/web/lib/bank.ts`, `packages/web/lib/bank-paper.ts`, `packages/web/lib/bank-writeback.ts`
 
 ## 状态
@@ -12,9 +12,9 @@ Next.js App Router 的 API 路由共 12 个文件（`packages/web/app/api/` 下�
 
 | 方法 | 路径 | 入参 | 出参 |
 |---|---|---|---|
-| POST | `/api/batches` | multipart：`images`（1–5 张；单张 >0 且 ≤30 MiB、整批 ≤80 MiB、像素 ≤6000 万；真实内容只收 JPEG / PNG / WebP，HEIF 取决于 sharp 构建，MIME 仅预筛；有 `Content-Length` 且请求体 >81 MiB → 413）+ 可选 `pdfs`（擦除 PDF，0–5 个，仅英语，必须与 `images` 一一对应；单文件 ≤30 MiB、`%PDF-` 魔数；页数与页序的核对接在 #255 的批处理管线里，本 PR 不校验）+ 可选 `mode`（`graded` 默认 / `ungraded`）+ 可选 `subject`（`math` 默认 / `english`）+ 可选 `fromPaper`（来源组卷批次 id，`[\w-]{1,64}`，见「题库回写」） | `{ id }`（201） |
+| POST | `/api/batches` | multipart：`images`（1–5 张；单张 >0 且 ≤30 MiB、像素 ≤6000 万；真实内容只收 JPEG / PNG / WebP，HEIF 取决于 sharp 构建，MIME 仅预筛）+ 可选 `pdfs`（擦除 PDF，0–5 个，仅英语，数量必须与 `images` 相等、每页一个；单文件 ≤30 MiB、`%PDF-` 魔数）+ 可选 `mode`（`graded` 默认 / `ungraded`）+ 可选 `subject`（`math` 默认 / `english`）+ 可选 `fromPaper`（来源组卷批次 id，`[\w-]{1,64}`，见「题库回写」）；原图 + PDF 合计 ≤10 个文件、总字节 ≤80 MiB；有 `Content-Length` 且请求体 >81 MiB → 413 | `{ id }`（201） |
 | GET | `/api/batches` | 可选 `?subject=math\|english`：只列该学科的批次（老批次没有 `subject` 字段按 math 算）；未知学科 → 400 | `{ batches }`（摘要列表，字段按代码实际），按时间倒序 |
-| GET | `/api/batches/:id` | — | `{ batch: Batch }`（含 `kind` / `fromPaper` / `passedBankIds`） |
+| GET | `/api/batches/:id` | — | `{ batch: Batch }`（含 `kind` / `fromPaper` / `passedBankIds`；配了 PDF 时含 `pdfPaths`，与 `pages` 同序） |
 | DELETE | `/api/batches/:id` | — | `{ ok: true }`；批次在 `queued` / `processing` → **409** |
 | GET | `/api/batches/:id/download` | 可选 `?inline=1`（`Content-Disposition: inline`，浏览器直接渲染）、`?embed=1`（去掉打印按钮与脚本，给 iframe 预览用） | 复刻卷 HTML，**按当前代码实时渲染**；缺省 `attachment` 下载 |
 | GET | `/api/batches/:id/pdf` | — | 复刻卷 PDF 字节（`application/pdf`）；没有错题 → 409 |
@@ -43,9 +43,10 @@ Next.js App Router 的 API 路由共 12 个文件（`packages/web/app/api/` 下�
 - 一律 `{ error: string }`，HTTP 状态码与文案对应：非法 id / 非法入参 → 400；批次或资源不存在 → 404；
   批次正在被 worker 写（`queued` / `processing`）或组卷勾选里有已删除 / 学科不符的条目 → **409**；
   上游模型失败 → 502。
-- 上传：非 multipart → 400；无文件 → 400；超过 5 张 → 400；非图片 MIME → 400；超单张 / 超整批大小 →
-  400；像素超限 → 400；伪造 MIME、损坏图片、不支持的格式（只收 JPEG / PNG / WebP，HEIF 取决于 sharp 构建）
-  → 400；未知学科 → 400；`fromPaper` 不合法 → 400「来源卷子 id 不合法」。
+- 上传：非 multipart → 400；无图 → 400；原图 >5 张 / PDF >5 个 / 原图 + PDF >10 个 / PDF 与图片数量不等
+  → 400；非图片 MIME / PDF 非 `application/pdf` → 400；超单张 / 原图 + PDF 合计超 80 MiB → 400；
+  像素超限 → 400；伪造 MIME、损坏图片、不支持的格式（只收 JPEG / PNG / WebP，HEIF 取决于 sharp 构建）
+  → 400；PDF 非英语学科 / 非 `%PDF-` → 400；未知学科 → 400；`fromPaper` 不合法 → 400「来源卷子 id 不合法」。
 - **题库 / 组卷**：请求体非法 JSON、`batchId` 不合 `[\w-]{1,64}`、`indices` 非数组或下标非法、
   `action` 非 `remove` / `restore`、`ids` 非数组或为空 / 超 60 / 含非字符串 / 一道都不可用 → 400；
   条目或批次不存在 → 404；组卷仅部分条目不可用 → **409**（需刷新重试）。
@@ -55,11 +56,11 @@ Next.js App Router 的 API 路由共 12 个文件（`packages/web/app/api/` 下�
   `mode` / `subject` / `fromPaper` 等小字段（10 个文件合计通常只有几 KB），正常手机拍照上传不受影响。
   没有 `Content-Length`（chunked）的请求仍走现有流程——这是**已知边界**，不能靠请求头预检，真正的
   流式 multipart 解析未做。
-- 上传限制集中在 `packages/core/src/ingest/upload.ts` 的 `UPLOAD_LIMITS`：图片单张 30 MiB、PDF 单个 30 MiB、整批 80 MiB、
-  6000 万像素（取值理由见该文件注释）。注意：限制的是「入队前的二次拷贝 / 解码内存」以及「有
-  `Content-Length` 时的请求体大小」，**不是绝对不缓冲**——`request.formData()` 本身仍会把整个
-  multipart 请求体读进内存（现在最多约 81 MiB）。随后先用 multipart 的 `file.size` 拒绝超限，再逐张
-  `arrayBuffer()`；不会把整批超限图二次读入内存或解码放大。最后用 sharp 读真实元数据并解码缩略图，
+- 上传限制集中在 `packages/core/src/ingest/upload.ts` 的 `UPLOAD_LIMITS`：原图 5 张、PDF 5 个、合计 10 个文件，
+  图片 / PDF 单文件各 30 MiB、整批 80 MiB、6000 万像素（取值理由见该文件注释）。注意：限制的是「入队前的
+  二次拷贝 / 解码内存」以及「有 `Content-Length` 时的请求体大小」，**不是绝对不缓冲**——`request.formData()`
+  本身仍会把整个 multipart 请求体读进内存（现在最多约 81 MiB）。随后先按 `images` + `pdfs` 的 `file.size`
+  合计拒绝超限，再逐张 `arrayBuffer()`；不会把整批超限图二次读入内存或解码放大。最后用 sharp 读真实元数据并解码缩略图，
   `file.type` 只做快速预筛，不能决定放行。
 
 ## 约定
@@ -107,11 +108,17 @@ Next.js App Router 的 API 路由共 12 个文件（`packages/web/app/api/` 下�
 - 动画接口是**按需生成**：批次处理时不预生成，点开才调（12–20 秒），已生成的直接回 `cached: true`。
 - `chat` 上下文 = 题目 + 讲解 + 最近 20 条历史（每条 content 截 2000 字符），120s 超时、不落盘，
   刷新即丢；对话失败返回 502 与 `error`。
-- **不支持 PDF 上传**：前端 `accept="image/*"`，服务端按真实内容校验，只收 JPEG / PNG / WebP（HEIF 取决于
-  sharp 构建）；PDF 只做出参（`/pdf` 导出）。
+- **擦除 PDF 上传**（2026-12-13 起）：英语批次可传 `pdfs`（前端单独 `accept="application/pdf"`），每个图片页配一个。
+  上传只校验数量、大小与 `%PDF-` 魔数，不解析 PDF 内部页数；文件名写入批次 `pdfPaths`（与 `pages` 同序）。
+- **英语模板管线**：worker 对「英语且该页有 `pdfPaths`」的页走 `gradePageWithTemplate`
+  （`packages/core/src/subject/english-template.ts`）：`pdftoppm -png -r 150` 转清洁页 → 单轮转写题干 →
+  按题号 / 大题分组并对齐原图 → 按 `keepsRed` 逐题定红笔策略后裁块（判断/选择/无横线短答保留红笔，
+  填空/改写/带横线才去红）→ 逐块判对错。转图失败、对齐相关度不足或版面不可信
+  （`TemplateFallbackError`）时该页回退整页 `runPage`，`log` 记一行，批次不失败；依赖系统 poppler（`pdftoppm`），
+  没装即回退。数学批次、没配 PDF 的英语批次照旧。
 - 不做鉴权：只在家里局域网跑。需要外网再在反向代理层加 Basic Auth。
-- 删除批次：递归删除该批次目录（`batch.json`、`images/`、`worksheet.html`），原图、复刻卷、答案与讲解
-  一起删，不可恢复；前端必须先二次确认。删批次不影响已复制的题库条目。
+- 删除批次：递归删除该批次目录（`batch.json`、`images/`、`pdfs/`、`worksheet.html`），原图、擦除 PDF、
+  复刻卷、答案与讲解一起删，不可恢复；前端必须先二次确认。删批次不影响已复制的题库条目。
 
 ## 计划中的路由（未实现）
 
