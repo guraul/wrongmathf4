@@ -1,6 +1,6 @@
 # ARCHITECTURE.md — 管线与判定
 
-> 最后更新: 2026-12-14 | commit: `9500ba9`
+> 最后更新: 2026-12-14 | commit: `74bb207`
 > 覆盖路径: `packages/core/src/schema.ts`, `packages/core/src/ingest/**`, `packages/core/src/judge/**`, `packages/core/src/pipeline/**`, `packages/core/src/render/**`, `packages/core/src/vlm/**`, `packages/core/src/subject/**`, `packages/core/src/explain/**`, `packages/web/lib/worker.ts`, `packages/web/lib/bank-*.ts`
 
 ## 五段管线
@@ -118,8 +118,10 @@
    `chunkQuestions` 先按 `keepsRed` 切段，红笔策略不同的题不进同一块。
 6. 逐块调 `VlmClient.gradeBlock`（≤6 题/块；提示词要求同时给 `studentAnswer` 和 `correctAnswer`）。
    T/F、选项字母与去标点空白后完全一致的答案由代码比对：代码判不同时把模型判对降级为错，判同或无法判断
-   则保留模型判定（不把模型因红圈判的错翻回对）。判对的题放大 1.6 倍复核（复核读到答案且判错就改判），
-   判错的题再复核一次（学生答案一致且判对才改判）；判断题块（题干含 `()`）两轮复核都跳过，避免反复改判。产出 `Question`：
+   则保留模型判定（不把模型因红圈判的错翻回对）。判对的题放大 1.6 倍复核（复核读到答案且判错就改判）；
+   判错的题也用同一张放大图再复核一次，只有复核判对且复核答案与 `correctAnswer` 规范化后一致才改判
+   （拼写误读被复核读对也算，接受拼写更正），改判后采用复核给的参考答案；
+   判断题块（题干含 `()`）两轮复核都跳过，避免反复改判。产出 `Question`：
    `verdict` 按判定给 right/wrong，`studentAnswer` 照抄，`teacherMark: "none"`，`confidence` 有答案 0.8 /
    没读到答案 0.4 / 无判定 0，`evidence.mode = "template"`（带块号与对齐参数）；`templateSkipReason` 命中的
    听力/作文/语音/纯图片题标 unknown、不进错题——模板管线不复用整页的 `excludeReason`，改写句在这里可以判。
