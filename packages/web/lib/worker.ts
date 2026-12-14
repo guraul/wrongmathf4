@@ -2,7 +2,7 @@ import { join } from "node:path";
 
 import { VlmClient, generateExplanations, getSubjectProfile } from "@wrongmath/core";
 import { TemplateFallbackError, gradePageWithTemplate } from "@wrongmath/core/template";
-import { createCodebuddyRecheck } from "@wrongmath/core/codebuddy";
+import { createCodebuddyVerifyOne } from "@wrongmath/core/codebuddy";
 import { renderBatch, runPage } from "@wrongmath/core/pipeline";
 import { resolveProvider } from "@wrongmath/core";
 
@@ -295,13 +295,13 @@ async function runBatchBody(
   const adjudicator = needsAdjudicator ? createAdjudicator() : null;
   if (adjudicator !== null) push(record, `仲裁模型：${adjudicator.label}`);
 
-  // 模板管线的复核（判对放大 / 判错复核）走 CodeBuddy mimo-v2.6-pro：
-  // 首判仍用主模型，复核只处理少量题，失败自动回退主模型。WM_RECHECK=off 可关。
-  const recheck =
+  // 可疑单题复核走 CodeBuddy mimo-v2.6-pro：只在「主模型判对但答案串对不上」或
+  // 「判错但只差一两个字母」时触发单题逐字复核；首判仍用主模型，失败保持首判。WM_RECHECK=off 可关。
+  const verifyOne =
     subjectProfile.id === "english" && process.env.WM_RECHECK !== "off"
-      ? createCodebuddyRecheck()
+      ? createCodebuddyVerifyOne()
       : undefined;
-  if (recheck !== undefined) push(record, "复核模型：CodeBuddy（mimo-v2.6-pro）");
+  if (verifyOne !== undefined) push(record, "单题复核：CodeBuddy（mimo-v2.6-pro，可疑题）");
 
   const allWrong: BatchRecord["wrong"] = [];
   const allExcluded: BatchRecord["excluded"] = [];
@@ -339,7 +339,7 @@ async function runBatchBody(
             client,
             mode: record.mode ?? "graded",
             profile: subjectProfile,
-            ...(recheck === undefined ? {} : { recheck }),
+            ...(verifyOne === undefined ? {} : { verifyOne }),
             onProgress: runOptions.onProgress,
           });
           push(record, `  页 ${index + 1}：PDF 模板管线完成（${questions.length} 题）`);
