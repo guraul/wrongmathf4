@@ -1,6 +1,6 @@
 # ARCHITECTURE.md — 管线与判定
 
-> 最后更新: 2026-12-13 | commit: `0d25fda`
+> 最后更新: 2026-12-14 | commit: `9500ba9`
 > 覆盖路径: `packages/core/src/schema.ts`, `packages/core/src/ingest/**`, `packages/core/src/judge/**`, `packages/core/src/pipeline/**`, `packages/core/src/render/**`, `packages/core/src/vlm/**`, `packages/core/src/subject/**`, `packages/core/src/explain/**`, `packages/web/lib/worker.ts`, `packages/web/lib/bank-*.ts`
 
 ## 五段管线
@@ -25,6 +25,7 @@
 - `compareAnswers`：答案比对——数学带单位换算、量词剥离、小数精度；英语做大小写与标点归一。
   `runPage` 把它注入 `buildQuestions` → `decide`，判分不再直接引用数学函数
 - `review`：未批改卷复核（`judgeAnswer`）与答案页追问的口吻
+- `gradeBlock`：按块批改的 system / user（「原图 + 擦除 PDF」模板管线用；不配置的学科不走模板，数学没有）
 - `animation` / `figures`：英语首版不做动画、不开几何图
 
 `getSubjectProfile(id)` 是唯一入口，缺省数学；学科没接入时**显式抛错**，
@@ -109,21 +110,26 @@
 4. 大题定位（`locateSections`）：让模型只看清洁页，给出每个大题的纵向范围（归一化 top/bottom）；
    边界再吸附到清洁页最近的文字行（`textBands`），消除模型粗定位的 ±20px 噪声。
    不再用「模型逐题 pageBox」——逐题坐标每次跑都在漂（同一页 II 组窗口实测能差 400px）。
-5. 每个大题做局部对齐：`alignProfiles` 在缩放 1.2–1.7、有限偏移内做归一化相关搜索求纵向仿射；
+5. 每个大题做局部对齐（`ingest/align.ts`）：`alignProfiles` 在缩放 1.2–1.7、有限偏移内做归一化相关搜索求纵向仿射；
    第一组全范围搜，之后以上一组结果为初值只搜 ±60px（`CONTINUITY_OFFSET`），避免被行距周期性带偏。
    `alignColumns` 求横向偏移；在原图上按**整组窗口**裁块（上下再留 160px，防止组尾的题被切掉）。
-   红笔口径：填空/改写类去红（`removeRedInk`）；判断题保留红笔——学生答案在括号里、可能是红笔，
-   括号外的字母是老师订正，括号上的红圈 = 老师判错。
+   红笔口径由 `keepsRed` 逐题定：填空/改写/带横线题去红（`removeRedInk` 的 loose 阈值）；
+   判断/选择等答案可能直接写在括号或行首的题保留红笔——括号外字母是老师订正，括号上的红圈 = 老师判错；
+   `chunkQuestions` 先按 `keepsRed` 切段，红笔策略不同的题不进同一块。
 6. 逐块调 `VlmClient.gradeBlock`（≤6 题/块；提示词要求同时给 `studentAnswer` 和 `correctAnswer`）。
-   T/F 与选择题由代码比对答案；字符串规范化后完全一致直接判对；判对的题放大 1.6 倍复核，
-   判错的题再复核一次（答案一致才改判）。产出 `Question`：`verdict` 按判定给 right/wrong，
-   `studentAnswer` 照抄，`teacherMark: "none"`，`confidence: 0.8`，`evidence.mode = "template"`
-   （带块号与对齐参数）；学科规则命中的题（听力/作文/语音）仍标 unknown、不进错题。
+   T/F、选项字母与去标点空白后完全一致的答案由代码比对：代码判不同时把模型判对降级为错，判同或无法判断
+   则保留模型判定（不把模型因红圈判的错翻回对）。判对的题放大 1.6 倍复核（复核读到答案且判错就改判），
+   判错的题再复核一次（学生答案一致且判对才改判）；判断题块（题干含 `()`）两轮复核都跳过，避免反复改判。产出 `Question`：
+   `verdict` 按判定给 right/wrong，`studentAnswer` 照抄，`teacherMark: "none"`，`confidence` 有答案 0.8 /
+   没读到答案 0.4 / 无判定 0，`evidence.mode = "template"`（带块号与对齐参数）；`templateSkipReason` 命中的
+   听力/作文/语音/纯图片题标 unknown、不进错题——模板管线不复用整页的 `excludeReason`，改写句在这里可以判。
 
-回退条件（只影响这一页，不整批失败；worker 记一行日志后改走原来的 `runPage`）：
+回退条件（只有 `TemplateFallbackError` 才回退；该页记一行日志后改走原来的 `runPage`，不整批失败）：
 PDF 转图失败、清洁页转写/版面分析失败、纵向对齐相关度 < 0.5、横向相关度 < 0.3、块判定失败、照片是并排两页。
+其它异常（解码崩溃等）照常上抛让批次失败，不静默降级，否则排查时看不出根因。
 **没有「整页一块」降级路径**：15–27 题一次判会让模型把答案和大题配错（实测），宁可回退旧链路。
-数学批次、没有 PDF 的英语批次完全走旧路径（按页路由是 `worker.ts` 的纯函数 `decideRoute`）。
+数学批次、没有 PDF 的英语批次完全走旧路径（按页路由是 `worker.ts` 的纯函数 `decideRoute`：
+`subject === "english"` 且该页 `pdfPaths` 非空才走模板）。
 新增依赖：系统 `pdftoppm`（poppler），不引入 npm 包。
 
 实测口径（2026-12-13，第 1–3 页真实卷 + 对应擦除 PDF，`deepseek-v4.1-flash`）：
@@ -205,6 +211,12 @@ PDF 转图失败、清洁页转写/版面分析失败、纵向对齐相关度 < 
 `chat` 默认**不带** `response_format: json_object`（追问要的是一段人话，强制 JSON 会让前端显示 `{"answer": …}` 原文）；
 要结构化的调用方显式传 `{ json: true }`。对外失败一律抛出、不静默降级——判定宁可停，不可拿错结果继续。
 
+「原图 + 擦除 PDF」模板管线另有两类结构化调用，都走同一客户端与限流器：`gradeBlock(裁块, 题目)`
+（`detail: "original"`、关掉 `json_object`；`extractJsonArray` 容忍围栏与对象包数组，单条解析失败丢弃，
+整包无可用结果才抛错让该页回退）与 `locateSections(清洁页, 大题数)`（归一化 top/bottom，数量对不上返回 null）。
+回包结构在 `vlm/parse.ts` 的 `BlockGrade`：`studentAnswer` / `correctAnswer` 可空，`correct` 接受布尔或
+`"true"` / `"false"` 字符串。
+
 网络层对**连接类错误**（ECONNRESET / 超时等）与 HTTP 429 / 5xx 重试 3 次（间隔 2s / 4s），
 4xx（鉴权、参数错）不重试——重试也不会变好；`AbortError`（超时主动中止）也不重试。
 
@@ -282,7 +294,16 @@ PDF 转图失败、清洁页转写/版面分析失败、纵向对齐相关度 < 
   像素 ≤6000 万；有 `Content-Length` 且请求体 >81 MiB（整批 80 MiB + 1 MiB multipart 余量）
   在解析表单前直接 413。MIME 只做预筛，随后用 sharp 读真实元数据并解一次缩略图，只收
   JPEG / PNG / WebP（HEIF 取决于 libvips 构建），伪造 MIME / 损坏 / 超像素一律 400；PDF 只校验
-  `%PDF-` 魔数与大小；页数与页序的核对接在 #255 的批处理管线里，本 PR 不校验。
+  `%PDF-` 魔数与大小；每页一个、数量与图片一致，不解析 PDF 内部页数（模板管线固定渲染每个 PDF 的第 1 页）。
+- **PDF 转页**（`ingest/pdf.ts` 的 `rasterizePdfToPng`）：`pdftoppm -png -r 150 -f N -l N -singlefile` 渲到临时目录
+  再读回 Buffer，页号从 1 开始，成功失败都清临时目录；找不到 `pdftoppm`（poppler）抛清晰错误，由模板管线回退。
+- **对齐用的墨迹投影**（`ingest/align.ts`，纯函数、不读盘）：`buildInkMask` 按「比 21px 局部均值暗 30」判墨迹
+  （不用整页固定阈值，手机照片曝光不足时不会把半张纸算成暗像素）；`detectBlocks` 用空白段长度中位数 ×1.8 切大题；
+  `alignProfiles` 在缩放 1.2–1.7 + 有限偏移内做归一化相关搜索，`alignColumns` 只搜横向偏移，`mapRow` 换算行坐标。
+- **去红两档阈值**（`ingest/pixels.ts`）：整页转写用保守 `isRedInk`（R-G≥22、R-B≥12、R≥90）；裁块去红用
+  `removeRedInk(..., { loose: true })` 的 `isRedInkLoose`（R-G≥15、R-B≥10、R≥70、R≥1.15G、R≥1.1B），把压在答案上的
+  浅红更正也清掉。`ingest/io.ts` 另有 `loadImageBuffer` / `prepareBufferForModel`，内存里的清洁页不必再落盘，
+  也能按同一放大口径送模型。
 - **只放大不缩小**：默认 2.5×，长边上限 3000px。V1 反着来（压到 2000px 以内），小字就是那样糊掉的。
 - **先摆正再算尺寸**：手机照片带 EXIF 旋转，`sharp().rotate()` 之后拿到的宽高才是真实朝向。
 - **红笔阈值**：`r-g ≥ 22 && r-b ≥ 12 && r ≥ 90`。纸张偏黄会抬高 B，所以同时约束两个色差；`r ≥ 90` 挡掉阴影里的暗红。
