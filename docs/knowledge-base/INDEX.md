@@ -1,6 +1,6 @@
 # INDEX.md — 项目知识库索引总览
 
-> 最后更新: 2026-12-14 | commit: `74bb207`
+> 最后更新: 2026-12-15 | commit: `c3fda0a`
 > 覆盖路径: `package.json`, `pnpm-workspace.yaml`, `packages/core/src/schema.ts`, `packages/core/src/ingest/**`, `packages/core/src/vlm/**`, `packages/core/src/subject/**`, `packages/core/src/anim/**`, `packages/core/src/pdf/**`, `packages/web/app/**`, `packages/web/lib/**`
 
 ## 使用说明
@@ -34,7 +34,7 @@
 | 批次/页面/题目/图形契约（含 `polygon` / `panels` / `BatchMode`） | 现行（`packages/core/src/schema.ts`） |
 | 学科配置：提示词 / 判分 / 能力开关按学科隔离（数学与英语两个 profile） | 现行（`packages/core/src/subject/`） |
 | 英语卷：可重做题筛选、去红笔转写、对开切页、求解兜底 + 换模型仲裁、复刻卷英文排版（阅读材料分块、按题型给答题行） | 现行（`packages/core/src/subject/english.ts`、`judge/english.ts`、`render/english.ts`） |
-| 英语「原图 + 擦除 PDF」模板批改：清洁页单轮转写、大题定位 + 局部对齐、按块判定（T/F/选项代码比对、判对/判错均放大 1.6 倍复核并接受拼写更正）、不可信按页回退整页识别 | 现行（`packages/core/src/subject/english-template.ts`、`packages/core/src/ingest/align.ts`、`packages/core/src/ingest/pdf.ts`） |
+| 英语「原图 + 擦除 PDF」模板批改：清洁页单轮转写、大题定位 + 局部对齐、按块判定（T/F/选项代码比对、判对/判错均放大 1.6 倍用主模型复核并接受拼写更正）、可疑单题复核（漏判/编辑距离≤1 触发，CodeBuddy `mimo-v2.6-pro` 逐字复核，失败保持首判，`WM_RECHECK=off` 可关）、不可信按页回退整页识别 | 现行（`packages/core/src/subject/english-template.ts`、`packages/core/src/vlm/codebuddy.ts`、`packages/core/src/ingest/align.ts`、`packages/core/src/ingest/pdf.ts`） |
 | 图片放大、红笔掩膜、去红笔、对开切页、PDF 转清洁页、对齐用墨迹投影 | 现行（`packages/core/src/ingest/`） |
 | 上传校验：原图 1–5 张 + 可选擦除 PDF（每页一个，合计 ≤10 个文件）、单张/PDF ≤30 MiB、整批 ≤80 MiB、≤6000 万像素、真实图片格式、请求体预检 413 | 现行（`packages/core/src/ingest/upload.ts`、`packages/web/app/api/batches/route.ts`） |
 | 模型调用统一小并发（默认 2；429 时新调用降到 1，冷却或连续成功后回升） | 现行（`packages/core/src/util/limit.ts`） |
@@ -94,10 +94,10 @@ wrongmathf4/
 |---|---|---|
 | 契约 | `packages/core/src/schema.ts` | 五类数据的 zod 定义与类型导出 |
 | 学科 | `packages/core/src/subject/` | `SubjectProfile` 注册表：数学 / 英语的提示词、判分规则、能力开关（`getSubjectProfile()` 是唯一入口） |
-| 模板管线 | `packages/core/src/subject/english-template.ts` | 英语「原图 + 擦除 PDF」：清洁页单轮转写 → 大题定位 → 块级对齐裁块 → `gradeBlock` 逐块判对错；`TemplateFallbackError` 按页回退 |
+| 模板管线 | `packages/core/src/subject/english-template.ts` | 英语「原图 + 擦除 PDF」：清洁页单轮转写 → 大题定位 → 块级对齐裁块 → `gradeBlock` 逐块判对错 → 主模型整块复核 + 可疑单题复核（注入 `verifyOne`）；`TemplateFallbackError` 按页回退 |
 | 限流 | `packages/core/src/util/limit.ts` | 统一并发上限（默认 2）；429 时新调用降到 1，冷却窗口结束或连续成功 3 次后回升 |
 | 图像输入 | `packages/core/src/ingest/` | 摆正、放大、红笔掩膜；去红笔（英语转写前刷白）、对开切页；PDF 转页（`pdftoppm` 150dpi）与对齐用局部反差墨迹投影（`align.ts`） |
-| 识别 | `packages/core/src/vlm/` | 图片 → 结构化题目（转写两轮并行、独立求解）；`chat()` 供讲解/追问复用；模板管线用 `gradeBlock()` / `locateSections()` |
+| 识别 | `packages/core/src/vlm/` | 图片 → 结构化题目（转写两轮并行、独立求解）；`chat()` 供讲解/追问复用；模板管线用 `gradeBlock()` / `locateSections()`；`codebuddy.ts` 为可疑单题复核桥（CodeBuddy CLI，默认 `mimo-v2.6-pro`） |
 | 管线编排 | `packages/core/src/pipeline/` | 单页链路：切页 → 预处理 → 转写投票 → 求解 → 判定 → 裁图复核；`run.ts` 也放未批改卷的双解与仲裁、学科排除 |
 | 批次执行 | `packages/web/lib/worker.ts` | 进程内串行队列与恢复；英语有 PDF 的页按 `decideRoute` 走模板管线，`TemplateFallbackError` 按页回退整页识别 |
 | 判定 | `packages/core/src/judge/` | 三票收敛、圈注语义复核、答案比对（按学科注入）、掩膜聚类与对账、表格抽回 |
@@ -124,7 +124,7 @@ wrongmathf4/
 | 跑判定报告 | `pnpm judge <图片> [--mask <图片>]`（需 `OPENCODE_GO_API_KEY`） |
 | 离线复算判定 | `pnpm judge --replay <RawPage.json> --mask <图片>` |
 | 渲染复刻卷 | `pnpm render <questions.json> <输出.html>`（CLI 不传学科，出的是数学版） |
-| 英语模板批改排查 | 系统装 poppler（macOS `brew install poppler`）；`WM_TEMPLATE_DEBUG=<目录> pnpm dev` 落裁块图，见 OPERATIONS「外部命令依赖」 |
+| 英语模板批改排查 | 系统装 poppler（macOS `brew install poppler`）；`WM_RECHECK=off` 关闭可疑单题复核，`WM_CODEBUDDY_MODEL` / `WM_CODEBUDDY_BIN` 覆盖复核模型与可执行文件；`WM_TEMPLATE_DEBUG=<目录> pnpm dev` 落裁块图，见 OPERATIONS「外部命令依赖」 |
 | 起界面 | `pnpm dev`（http://localhost:19238） |
 | 导出复刻卷 PDF | 网页「下载 PDF（可打印）」，见 OPERATIONS |
 | 错题库组卷 / 批改回写 | `/bank?subject=math` 勾选 → 生成卷子；批完在首页带 `?fromPaper=<批次id>` 上传，见 `packages/web/lib/bank*.ts` |

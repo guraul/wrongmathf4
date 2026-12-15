@@ -1,6 +1,6 @@
 # OPERATIONS.md — 运行、部署与踩坑
 
-> 最后更新: 2026-12-14 | commit: `9500ba9`
+> 最后更新: 2026-12-15 | commit: `c3fda0a`
 > 覆盖路径: `package.json`, `packages/web/next.config.mjs`, `packages/web/lib/**`, `packages/web/app/**`, `pnpm-workspace.yaml`, `packages/core/src/ingest/**`, `packages/core/src/pipeline/run.ts`, `packages/core/src/pdf/render.ts`, `packages/core/src/util/limit.ts`, `test/setup.ts`
 
 ## 环境变量
@@ -15,6 +15,9 @@
 | `WM_VLM_TIMEOUT_MS` | `600000`（600s） | 单次模型调用超时；只接受 60s–1h 之间的值，越界回落缺省（`packages/web/lib/worker.ts` 的 `readTimeoutMs()`） |
 | `WM_ADJUDICATOR_MODEL` | `hy4-flash` | **仲裁**（换模型复核判错题）用的模型（`packages/web/lib/worker.ts` 的 `createAdjudicator()`）：未批改卷全量复核 + 英语「求解兜底判出的错题」复核；仅 `opencode-go` 提供方下有缺省值，与主模型相同或为空则不建仲裁 |
 | `WM_TEMPLATE_DEBUG` | 无 | 英语「原图 + PDF」模板管线排查：设成**已存在的可写目录**时，每块裁图落 `block-<n>[-red].png`，并打印版面定位 / 块判定的模型原文；目录不可写会让该块回退整页识别 |
+| `WM_RECHECK` | 未设置（启用） | 英语批次可疑单题复核开关：`off` 时不创建 `verifyOne`，模板管线不做 CodeBuddy 单题复核（主模型整块复核不受影响） |
+| `WM_CODEBUDDY_MODEL` | `mimo-v2.6-pro` | 可疑单题复核用的 CodeBuddy 模型（`packages/core/src/vlm/codebuddy.ts`） |
+| `WM_CODEBUDDY_BIN` | `codebuddy` | CodeBuddy CLI 可执行文件名或路径；找不到时单题复核失败并保持首判 |
 | `RUN_LIVE_GOLDEN` | 无 | 仅从 shell 读：`1` 时放行真实网络与 golden；**不要写进 `.env`**，否则默认测试入口会被误开 |
 
 模型提供方与 key 的对应关系：
@@ -85,10 +88,16 @@ pdftoppm -png -r 150 -f <页号> -l <页号> -singlefile <pdf> <输出前缀>
 ```
 
 - **服务器 / mi6 自带 poppler**，不用装；**macOS 默认没有**，本地验证前先 `brew install poppler`。
-- **CodeBuddy CLI**：英语模板管线的「可疑单题复核」用 `codebuddy`（`mimo-v2.6-pro` + `ViewImage`），
-  只在主模型判对但答案串对不上、或判错但只差一两个字母时触发；mi6 已安装并登录，
-  本机没有时保持首判。`WM_RECHECK=off` 关闭，`WM_CODEBUDDY_BIN` / `WM_CODEBUDDY_MODEL` 可覆盖。
-  单次约 40s、13k 输入 token。
+- **CodeBuddy CLI**（不新增 npm 包，可选）：只在英语模板管线的「可疑单题复核」调用 `codebuddy`
+  （默认 `mimo-v2.6-pro`，`WM_CODEBUDDY_MODEL` / `WM_CODEBUDDY_BIN` 可覆盖），走 `ViewImage` 逐字母照抄。
+  触发条件：主模型 `studentAnswer` 与 `correctAnswer` 规范化后不同，且判对（漏判）或判错但编辑距离 ≤1；
+  判断题块跳过，每块最多复核前 3 题。worker 仅在英语批次且 `WM_RECHECK !== "off"` 时注入，
+  批次日志记「单题复核：CodeBuddy（mimo-v2.6-pro，可疑题）」。默认超时 240s（超时报「CodeBuddy 复核超时（240s）」）；
+  按 `codebuddy.ts` 顶部注释的量级，单次约 40s、13k 输入 token。
+  **失败不阻塞批次、保持首判，不再回退主模型**：
+  日志记「单题复核失败：<题号>，保持首判（…）」；改判时记「单题复核：<题号> 改判对/错（答案）」，
+  复核过的题不再进后续主模型整块复核。需在主机安装并登录 CodeBuddy CLI；未安装/未登录/超时都只记失败日志并保持首判，不阻塞批次。
+  排障先看批次日志里是否出现上述单题复核行；完全不想用可设 `WM_RECHECK=off`。
 - 找不到 `pdftoppm` 时该页抛「找不到 poppler」并回退整页识别（日志里能看到原因），**不整批失败**、
   也不影响数学批次与没有 PDF 的英语批次。
 - 只依赖命令行，**不新增 npm 包**；不要为了这个把 poppler 打进 Node 依赖。

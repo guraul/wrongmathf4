@@ -1,6 +1,6 @@
 # ARCHITECTURE.md — 管线与判定
 
-> 最后更新: 2026-12-14 | commit: `74bb207`
+> 最后更新: 2026-12-15 | commit: `c3fda0a`
 > 覆盖路径: `packages/core/src/schema.ts`, `packages/core/src/ingest/**`, `packages/core/src/judge/**`, `packages/core/src/pipeline/**`, `packages/core/src/render/**`, `packages/core/src/vlm/**`, `packages/core/src/subject/**`, `packages/core/src/explain/**`, `packages/web/lib/worker.ts`, `packages/web/lib/bank-*.ts`
 
 ## 五段管线
@@ -122,10 +122,19 @@
    判错的题也用同一张放大图再复核一次，只有复核判对且复核答案与 `correctAnswer` 规范化后一致才改判
    （拼写误读被复核读对也算，接受拼写更正），改判后采用复核给的参考答案；
    判断题块（题干含 `()`）两轮复核都跳过，避免反复改判。
-   这两次复核默认用主模型；另有**可疑单题复核**：主模型判对但学生答案与参考答案串对不上（漏判），
-   或判错但只差一两个字母（疑误读）时，worker 会用 **CodeBuddy（mimo-v2.6-pro）** 单题复核
-   （`vlm/codebuddy.ts`，CLI + `ViewImage`，逐字母照抄，单次约 40s、13k 输入 token）。
-   整块多题复核已弃用（会把学生答案补全成正确形式、反而翻错）。复核失败保持首判，`WM_RECHECK=off` 可关闭。产出 `Question`：
+   这两轮整块复核仍用主模型（`opts.client.gradeBlock`）；CodeBuddy 不参与整块多题复核
+   （整块多题复核已弃用：会把学生答案补全成正确形式、反而翻错）。
+   另有**可疑单题复核**：只在主模型有 `studentAnswer` 与 `correctAnswer`、规范化（小写、去标点、压空白）
+   后两者不同，且满足其一——判对但答案串对不上（漏判），或判错但编辑距离 ≤ 1（疑误读）——时触发；
+   判断题块（`isTfChunk`）跳过，每块最多复核前 3 题（超出打进度日志）。worker 在英语批次且
+   `WM_RECHECK !== "off"` 时注入 CodeBuddy 复核桥（`vlm/codebuddy.ts` 的 `createCodebuddyVerifyOne`：
+   调 `codebuddy` CLI + `ViewImage`，默认模型 `mimo-v2.6-pro`，`WM_CODEBUDDY_MODEL` / `WM_CODEBUDDY_BIN`
+   可覆盖，超时 240s，按 `codebuddy.ts` 顶部注释量级单次约 40s、13k 输入 token），逐字母照抄学生答案并独立做题后比对；
+   返回题号对不上当前题则放弃。单题复核有结论的题记入 `settled`，不再进后面两轮整块复核，
+   避免主模型把改判翻回；复核结果更新 `studentAnswer` / `correctAnswer` 并写 reason。
+   复核失败或抛错保持首判（不阻塞批次，日志记「单题复核失败：…保持首判」），整条链路可用
+   `WM_RECHECK=off` 关闭；worker 日志记「单题复核：CodeBuddy（mimo-v2.6-pro，可疑题）」。
+   产出 `Question`：
    `verdict` 按判定给 right/wrong，`studentAnswer` 照抄，`teacherMark: "none"`，`confidence` 有答案 0.8 /
    没读到答案 0.4 / 无判定 0，`evidence.mode = "template"`（带块号与对齐参数）；`templateSkipReason` 命中的
    听力/作文/语音/纯图片题标 unknown、不进错题——模板管线不复用整页的 `excludeReason`，改写句在这里可以判。
@@ -137,7 +146,7 @@ PDF 转图失败、清洁页转写/版面分析失败、纵向对齐相关度 < 
 **没有「整页一块」降级路径**：15–27 题一次判会让模型把答案和大题配错（实测），宁可回退旧链路。
 数学批次、没有 PDF 的英语批次完全走旧路径（按页路由是 `worker.ts` 的纯函数 `decideRoute`：
 `subject === "english"` 且该页 `pdfPaths` 非空才走模板）。
-新增依赖：系统 `pdftoppm`（poppler）与可选的 CodeBuddy CLI（复核，mi6 已装），不引入 npm 包。
+新增依赖：系统 `pdftoppm`（poppler）与可选的 CodeBuddy CLI（复核，需主机装并登录 CodeBuddy CLI），不引入 npm 包。
 
 实测口径（2026-12-13，第 1–3 页真实卷 + 对应擦除 PDF，`deepseek-v4.1-flash`）：
 局部对齐相关度 0.90–0.99；三页判出结果与人工错题表一致：
