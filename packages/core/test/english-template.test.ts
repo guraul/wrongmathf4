@@ -290,6 +290,97 @@ describe("模板管线（合成小图 + 假模型）", () => {
     }
   });
 
+  it("判错复核把老师订正句读成学生答案时，不翻回对", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "template-test-"));
+    try {
+      const cleanLines = [60, 100, 140, 180];
+      const clean = await synthPage(300, 600, cleanLines);
+      const photoPath = join(dir, "photo.png");
+      await writeFile(
+        photoPath,
+        await synthPage(420, 840, cleanLines.map((y) => Math.round(y * 1.4))),
+      );
+
+      const questions = [raw("3", "III. Read and finish", "____ always helps Alex with his lessons.")];
+      let gradeCalls = 0;
+      const client = {
+        transcribe: async () => ({ questions }),
+        locateSections: async (_dataUrl: string, count: number) =>
+          Array.from({ length: count }, (_, index) => ({
+            top: 0.04 + (index / count) * 0.9,
+            bottom: 0.04 + ((index + 1) / count) * 0.9,
+          })),
+        gradeBlock: async (_dataUrl: string, asked: RawQuestion[]) => {
+          gradeCalls += 1;
+          return asked.map((question) => ({
+            originalNo: question.originalNo,
+            studentAnswer: gradeCalls === 1 ? "The music teacher" : "His teacher and classmates",
+            correctAnswer: "His teacher and classmates",
+            correct: gradeCalls !== 1,
+            reason: "合成测试",
+          }));
+        },
+      } as unknown as VlmClient;
+
+      const result = await gradePageWithTemplate({
+        photoPath,
+        pdfPath: "unused.pdf",
+        rasterizePdf: async () => clean,
+        client,
+      });
+
+      expect(result[0]?.verdict).toBe("wrong");
+      expect(result[0]?.studentAnswer).toBe("The music teacher");
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("拼写误读（traditinal→traditional）仍能被复核改判对", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "template-test-"));
+    try {
+      const cleanLines = [60, 100, 140, 180];
+      const clean = await synthPage(300, 600, cleanLines);
+      const photoPath = join(dir, "photo.png");
+      await writeFile(
+        photoPath,
+        await synthPage(420, 840, cleanLines.map((y) => Math.round(y * 1.4))),
+      );
+
+      const questions = [raw("8", "II. Read and write", "about ____ (tradition) Chinese festivals.")];
+      let gradeCalls = 0;
+      const client = {
+        transcribe: async () => ({ questions }),
+        locateSections: async (_dataUrl: string, count: number) =>
+          Array.from({ length: count }, (_, index) => ({
+            top: 0.04 + (index / count) * 0.9,
+            bottom: 0.04 + ((index + 1) / count) * 0.9,
+          })),
+        gradeBlock: async (_dataUrl: string, asked: RawQuestion[]) => {
+          gradeCalls += 1;
+          return asked.map((question) => ({
+            originalNo: question.originalNo,
+            studentAnswer: gradeCalls === 1 ? "traditinal" : "traditional",
+            correctAnswer: "traditional",
+            correct: gradeCalls !== 1,
+            reason: "合成测试",
+          }));
+        },
+      } as unknown as VlmClient;
+
+      const result = await gradePageWithTemplate({
+        photoPath,
+        pdfPath: "unused.pdf",
+        rasterizePdf: async () => clean,
+        client,
+      });
+
+      expect(result[0]?.verdict).toBe("right");
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
   it("判断题块不触发可疑单题复核（红圈规则优先）", async () => {
     const dir = await mkdtemp(join(tmpdir(), "template-test-"));
     try {

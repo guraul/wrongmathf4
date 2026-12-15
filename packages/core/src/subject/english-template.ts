@@ -552,13 +552,20 @@ export async function gradePageWithTemplate(opts: TemplatePageOptions): Promise<
               value.toLowerCase().replace(/[.,!?;:'"“”‘’]/g, "").replace(/\s+/g, " ").trim();
             // 拼写误读（traditional→traditinal）时两次读数不一致，但复核读出的答案
             // 如果正好等于正确答案，就应按「读对了、学生没错」处理。
+            // 但只接受「和首判读数只差一两个字母」的拼写更正：裁图里常有老师用深色笔写的
+            // 订正句（His teacher and classmates），整句替换会被误当成学生答案（issue #269）。
             const rereadMatchesCorrect =
               reread !== undefined &&
               reread.studentAnswer !== null &&
               first.correctAnswer !== null &&
               first.correctAnswer !== undefined &&
               norm(reread.studentAnswer) === norm(first.correctAnswer);
-            if (reread !== undefined && reread.correct && rereadMatchesCorrect) {
+            const sameRead =
+              reread !== undefined &&
+              reread.studentAnswer !== null &&
+              first.studentAnswer !== null &&
+              editDistance(norm(reread.studentAnswer), norm(first.studentAnswer)) <= 2;
+            if (reread !== undefined && reread.correct && rereadMatchesCorrect && sameRead) {
               matched.set(question, {
                 ...first,
                 correct: true,
