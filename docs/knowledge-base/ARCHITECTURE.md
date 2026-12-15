@@ -129,7 +129,7 @@
    判断题块（`isTfChunk`）跳过，每块最多复核前 3 题（超出打进度日志）。worker 在英语批次且
    `WM_RECHECK !== "off"` 时注入 CodeBuddy 复核桥（`vlm/codebuddy.ts` 的 `createCodebuddyVerifyOne`：
    调 `codebuddy` CLI + `ViewImage`，默认模型 `mimo-v2.6-pro`，`WM_CODEBUDDY_MODEL` / `WM_CODEBUDDY_BIN`
-   可覆盖，超时 240s，单次约 40s、13k 输入 token），逐字母照抄学生答案并独立做题后比对；
+   可覆盖，超时 240s，按 `codebuddy.ts` 顶部注释量级单次约 40s、13k 输入 token），逐字母照抄学生答案并独立做题后比对；
    返回题号对不上当前题则放弃。单题复核有结论的题记入 `settled`，不再进后面两轮整块复核，
    避免主模型把改判翻回；复核结果更新 `studentAnswer` / `correctAnswer` 并写 reason。
    复核失败或抛错保持首判（不阻塞批次，日志记「单题复核失败：…保持首判」），整条链路可用
@@ -146,7 +146,7 @@ PDF 转图失败、清洁页转写/版面分析失败、纵向对齐相关度 < 
 **没有「整页一块」降级路径**：15–27 题一次判会让模型把答案和大题配错（实测），宁可回退旧链路。
 数学批次、没有 PDF 的英语批次完全走旧路径（按页路由是 `worker.ts` 的纯函数 `decideRoute`：
 `subject === "english"` 且该页 `pdfPaths` 非空才走模板）。
-新增依赖：系统 `pdftoppm`（poppler）与可选的 CodeBuddy CLI（复核，mi6 已装），不引入 npm 包。
+新增依赖：系统 `pdftoppm`（poppler）与可选的 CodeBuddy CLI（复核，需主机装并登录 CodeBuddy CLI），不引入 npm 包。
 
 实测口径（2026-12-13，第 1–3 页真实卷 + 对应擦除 PDF，`deepseek-v4.1-flash`）：
 局部对齐相关度 0.90–0.99；三页判出结果与人工错题表一致：
