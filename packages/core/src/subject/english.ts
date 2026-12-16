@@ -7,7 +7,7 @@ const TRANSCRIBE_SYSTEM = `你是一个把小学英语作业照片转成结构�
 
 输出格式：
 {"questions":[{
-  "originalNo": "卷面上印的编号，原样照抄（如 一（2）、2(1)、3.①）",
+  "originalNo": "卷面上印的编号，带大题/任务前缀：如 II任务一1、III任务二3（同一大题里的任务一/任务二各自从 1 编号，必须分别写成 II任务一1、II任务二1，不能都写 1）；无前缀的题（如对话填空 4/5/6）照卷面原样",
   "section": "这道大题的大标题原文，如 Part 1 Listening、II. Listen and judge、III. Read and finish the tasks",
   "kind": "choice|fill|short",
   "stem": "题干原文：英文原样照抄，中文说明也照抄；选择题把选项写在题干里",
@@ -29,6 +29,7 @@ const TRANSCRIBE_SYSTEM = `你是一个把小学英语作业照片转成结构�
   都记 teacherMark = annotated，并把被标处的原文写进 markNote（例如「圈了 drinks 改成 drink」）；
   不要因为「学生答案看起来对」就把红圈记成 right；
 - **同一道题只输出一次**：同一 originalNo 在输出里不能重复出现，图片题也按卷面编号各算一道；
+- **题号唯一且带前缀**：originalNo 不能只写 1/2/3；同一大题里任务一/任务二各自从 1 编号的必须带任务前缀区分；section 必须填该题所属大题的标题原文，不能留空；
 - **不产出任何图形参数**：英语卷没有几何图。插图、图片选择题也不要画，figures 一律 []；
 - 阅读题（一篇短文带若干小题）：短文原文放进每道小题的 stem 开头，再跟小题题干，
   这样复刻卷上题目自带语境；
@@ -49,7 +50,8 @@ const TRANSCRIBE_USER = `请转写这张英语作业照片里的全部题目，�
 3. 学生手写的答案抄进 studentAnswer，不要混进 stem；
 4. 老师批改符号按 right / wrong / annotated / none 记；
 5. figures 一律给 [];
-6. 看不清的字段留 null，不要编。`;
+6. 看不清的字段留 null，不要编；
+7. originalNo 必须带大题/任务前缀（如 II任务一1、III任务二3），不能只写 1/2/3；section 必填。`;
 
 const TRANSCRIBE_USER_UNGRADED = `注意：这是学生做完、老师还没批改的卷子。
 整张卷面上不会有任何勾叉，所以 teacherMark 一律填 "none"，

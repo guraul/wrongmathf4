@@ -134,6 +134,53 @@ export function groupQuestions(questions: readonly RawQuestion[]): RawQuestion[]
   return groups;
 }
 
+const BARE_NO = /^\d+\s*[.)、]?$/;
+
+/** 从大题标题取短前缀（「II. Read and finish」→ II）；中文标题或无编号返回空 */
+function sectionPrefix(section: string | null | undefined): string {
+  const match = (section ?? "").trim().match(/^([IVX]+|\d+|[A-Za-z])(?=[.\s、)）]|$)/);
+  return match === null ? "" : match[1]!.toUpperCase();
+}
+
+/**
+ * 转写题号兜底（issue #277）：模型偶尔把「II任务一1」写成裸号「1」，
+ * 跨大题撞号后按题号配对/分组会串题。只在检测到撞号时动手，正常题号原样保留：
+ * - 裸号且撞号（不同大题/任务都写 1）→ 按 section 大题前缀补成 `II-1`，仍撞号则后面的题追加 `·2`；
+ * - 已带前缀且不重复的题不动。
+ */
+export function ensureUniqueQuestionNos(questions: readonly RawQuestion[]): RawQuestion[] {
+  const signature = (no: string): string => {
+    const trimmed = no.trim();
+    return BARE_NO.test(trimmed) ? `#${trimmed.replace(/[.)、]+$/, "").trim()}` : normalizeQuestionNo(trimmed);
+  };
+  const counts = new Map<string, number>();
+  for (const question of questions) {
+    const key = signature(question.originalNo);
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  const used = new Set<string>();
+  return questions.map((question) => {
+    let no = question.originalNo.trim();
+    if (BARE_NO.test(no) && (counts.get(signature(no)) ?? 0) > 1) {
+      const prefix = sectionPrefix(question.section);
+      if (prefix !== "") no = `${prefix}-${no.replace(/[.)、]+$/, "").trim()}`;
+    }
+    let key = normalizeQuestionNo(no);
+    if (used.has(key)) {
+      let suffix = 2;
+      let candidate = `${no}·${suffix}`;
+      while (used.has(normalizeQuestionNo(candidate))) {
+        suffix += 1;
+        candidate = `${no}·${suffix}`;
+      }
+      no = candidate;
+      key = normalizeQuestionNo(no);
+    }
+    used.add(key);
+    return { ...question, originalNo: no };
+  });
+}
+
 /** 去掉完全重复的题（同题号 + 同题干）；清洁页没有学生答案，重复基本是模型抄重 */
 export function dedupeQuestions(questions: readonly RawQuestion[]): RawQuestion[] {
   const seen = new Set<string>();
@@ -291,8 +338,10 @@ export async function gradePageWithTemplate(opts: TemplatePageOptions): Promise<
     throw new TemplateFallbackError(`清洁页转写失败：${error instanceof Error ? error.message : String(error)}`);
   }
 
-  const questions = dedupeQuestions(
-    transcribed.filter((question) => question.originalNo.trim() !== "" && question.stem.trim() !== ""),
+  const questions = ensureUniqueQuestionNos(
+    dedupeQuestions(
+      transcribed.filter((question) => question.originalNo.trim() !== "" && question.stem.trim() !== ""),
+    ),
   );
   if (questions.length === 0) throw new TemplateFallbackError("清洁页没转写出可批改的题目");
   onProgress(`清洁页转写 ${questions.length} 题（单轮）`);
