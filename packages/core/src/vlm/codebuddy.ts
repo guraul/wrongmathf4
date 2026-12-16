@@ -137,7 +137,7 @@ export function buildVerifyPrompt(
   opts: { redPresent?: boolean } = {},
 ): string {
   const redNote = opts.redPresent
-    ? "红笔可能是学生答案，也可能是老师批改；题号左边/括号外的字母是老师订正，不要当学生答案。"
+    ? "红笔可能是学生答案，也可能是老师批改；括号外的字母是订正、不是原始作答，深色整句是学生自己的订正，都不要当学生答案。"
     : "这张图已经去掉红笔，只剩学生黑色/铅笔笔迹。";
   return (
     "你是英语作业批改工具。只批一道题，只输出 JSON 数组。\n\n" +
