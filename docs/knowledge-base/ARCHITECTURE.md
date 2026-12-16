@@ -1,6 +1,6 @@
 # ARCHITECTURE.md — 管线与判定
 
-> 最后更新: 2026-12-15 | commit: `c3fda0a`
+> 最后更新: 2026-12-16 | commit: `6772dc7`
 > 覆盖路径: `packages/core/src/schema.ts`, `packages/core/src/ingest/**`, `packages/core/src/judge/**`, `packages/core/src/pipeline/**`, `packages/core/src/render/**`, `packages/core/src/vlm/**`, `packages/core/src/subject/**`, `packages/core/src/explain/**`, `packages/web/lib/worker.ts`, `packages/web/lib/bank-*.ts`
 
 ## 五段管线
@@ -120,7 +120,8 @@
    T/F、选项字母与去标点空白后完全一致的答案由代码比对：代码判不同时把模型判对降级为错，判同或无法判断
    则保留模型判定（不把模型因红圈判的错翻回对）。判对的题放大 1.6 倍复核（复核读到答案且判错就改判）；
    判错的题也用同一张放大图再复核一次，只有复核判对且复核答案与 `correctAnswer` 规范化后一致才改判
-   （拼写误读被复核读对也算，接受拼写更正），改判后采用复核给的参考答案；
+   （拼写误读被复核读对也算，但仅接受复核 `studentAnswer` 与首判读数编辑距离 ≤2 的拼写更正，
+   不把裁图里老师用深色笔写的订正句当学生答案），改判后采用复核给的参考答案；
    判断题块（题干含 `()`）两轮复核都跳过，避免反复改判。
    这两轮整块复核仍用主模型（`opts.client.gradeBlock`）；CodeBuddy 不参与整块多题复核
    （整块多题复核已弃用：会把学生答案补全成正确形式、反而翻错）。
