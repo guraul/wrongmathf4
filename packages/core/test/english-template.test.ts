@@ -13,6 +13,7 @@ import {
   gradePageWithTemplate,
   groupQuestions,
   keepsRed,
+  missingOptionsReason,
 } from "../src/subject/english-template.js";
 import type { RawQuestion } from "../src/vlm/parse.js";
 import type { VlmClient } from "../src/vlm/client.js";
@@ -195,6 +196,33 @@ function fakeClient(
     },
   } as unknown as VlmClient;
 }
+
+describe("跨页续题缺选项（#279）", () => {
+  const dialogue = (no: string, stem: string) => raw(no, "Part 3 Reading and writing", stem);
+
+  it("本组题干没有选项、学生填的是单字母：标 unknown（p3 页首对话填空 4/5/6）", () => {
+    const stem4 = "Sally: What did you do to change? Minmin: 4. ____";
+    expect(missingOptionsReason(dialogue("4", stem4), "d", false)).toContain("选项不在本页");
+    // 手写 d 被读成 A 也一样：没有选项，对错都不可信
+    expect(missingOptionsReason(dialogue("4", stem4), "A", false)).not.toBeNull();
+    expect(missingOptionsReason(dialogue("5", "Minmin: And Miss Li always tells me, 5. \"____\"."), "e", false)).not.toBeNull();
+    expect(missingOptionsReason(dialogue("6", "Sally: She is right. 6. ____."), "(f)", false)).not.toBeNull();
+  });
+
+  it("选项在本页（同组任一题干带选项文本）或学生填的不是选项字母：照常判", () => {
+    const stem4 = "Sally: What did you do to change? Minmin: 4. ____";
+    expect(missingOptionsReason(dialogue("4", stem4), "d", true)).toBeNull();
+    expect(missingOptionsReason(dialogue("4", "He ____ (go) to school by bike."), "go", false)).toBeNull();
+    expect(missingOptionsReason(dialogue("4", stem4), null, false)).toBeNull();
+    // 没有横线的题不按缺选项处理
+    expect(missingOptionsReason(dialogue("4", "Uncle Liu should help his friend."), "b", false)).toBeNull();
+  });
+
+  it("判断题的 F 是「错」，不是选项 f：不受影响", () => {
+    expect(missingOptionsReason(dialogue("4", "( ) 4. Uncle Liu should help his friend."), "F", false)).toBeNull();
+    expect(missingOptionsReason(dialogue("4", "(T/F) Uncle Liu has a backache."), "f", false)).toBeNull();
+  });
+});
 
 describe("模板管线（合成小图 + 假模型）", () => {
   it("按组裁块：产出与 Question 契约一致的结果", async () => {
@@ -460,6 +488,88 @@ describe("模板管线（合成小图 + 假模型）", () => {
 
       expect(verifyCalls).toBe(0);
       expect(result.map((question) => question.verdict)).toEqual(["right", "right"]);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("页首跨页对话填空 4/5/6（选项在上一页）不进错题，同页其它题照常判（#279）", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "template-test-"));
+    try {
+      const cleanLines = [60, 100, 140, 180, 300, 340, 380, 420];
+      const clean = await synthPage(300, 600, cleanLines);
+      const photoPath = join(dir, "photo.png");
+      await writeFile(
+        photoPath,
+        await synthPage(420, 840, cleanLines.map((y) => Math.round(y * 1.4))),
+      );
+
+      const questions = [
+        raw("4", "", "Sally: What did you do to change? Minmin: 4. ____"),
+        raw("5", "", "Minmin: And Miss Li always tells me, 5. \"____\"."),
+        raw("6", "", "Sally: She is right. 6. ____."),
+        raw("任务一 1", "II. Read and finish the tasks", "( )1. Li Ming should go to school.", "fill"),
+        raw("任务二 2", "II. Read and finish the tasks", "What should Grandma Zhang eat less? 2. ____"),
+      ];
+      const seen = new Set<string>();
+      const client = {
+        transcribe: async () => ({ questions }),
+        locateSections: async (_dataUrl: string, count: number) =>
+          Array.from({ length: count }, (_, index) => ({
+            top: 0.04 + (index / count) * 0.9,
+            bottom: 0.04 + ((index + 1) / count) * 0.9,
+          })),
+        // 首判把 4 读成 A 并把 4/5/6 全判错；复核则改口，用来确认缺选项的题不再进复核
+        gradeBlock: async (_dataUrl: string, asked: RawQuestion[]) => {
+          const grades: Record<string, [string, string]> = {
+            "4": ["A", "d"],
+            "5": ["e", "e"],
+            "6": ["f", "f"],
+            "任务一 1": ["F", "F"],
+            "任务二 2": ["Eat less salty food.", "She eats less salt."],
+          };
+          return asked.map((question) => {
+            const first = !seen.has(question.originalNo);
+            seen.add(question.originalNo);
+            return {
+              originalNo: question.originalNo,
+              studentAnswer: grades[question.originalNo]![first ? 0 : 1],
+              correctAnswer: grades[question.originalNo]![1],
+              correct: !first,
+              reason: "合成测试",
+            };
+          });
+        },
+      } as unknown as VlmClient;
+      let verifyCalls = 0;
+
+      const result = await gradePageWithTemplate({
+        photoPath,
+        pdfPath: "unused.pdf",
+        rasterizePdf: async () => clean,
+        client,
+        verifyOne: async (_url: string, question: { originalNo: string }) => {
+          verifyCalls += 1;
+          return { originalNo: question.originalNo, studentAnswer: "x", correctAnswer: "y", correct: true, reason: "单题复核" };
+        },
+      });
+
+      expect(result.map((question) => question.verdict)).toEqual([
+        "unknown",
+        "unknown",
+        "unknown",
+        "wrong",
+        "wrong",
+      ]);
+      expect(result[0]).toMatchObject({
+        studentAnswer: "A",
+        solverAnswer: null,
+        confidence: 0,
+        evidence: { mode: "template", excludedBySubject: true },
+      });
+      expect(String(result[0]?.evidence?.reason)).toContain("选项不在本页");
+      expect(result[3]?.evidence?.excludedBySubject).toBeUndefined();
+      expect(verifyCalls).toBe(0);
     } finally {
       await rm(dir, { recursive: true, force: true });
     }

@@ -139,6 +139,9 @@
    `verdict` 按判定给 right/wrong，`studentAnswer` 照抄，`teacherMark: "none"`，`confidence` 有答案 0.8 /
    没读到答案 0.4 / 无判定 0，`evidence.mode = "template"`（带块号与对齐参数）；`templateSkipReason` 命中的
    听力/作文/语音/纯图片题标 unknown、不进错题——模板管线不复用整页的 `excludeReason`，改写句在这里可以判。
+   另有跨页续题缺选项（#279，`missingOptionsReason`）：同一大题的题干里一个选项标记（A. / b) / C、）都没有、
+   题干带横线、学生答案又是单个 a–f 字母时（对话补全的选项框印在上一页，如 p3 页首 4/5/6），
+   按块判完后标 unknown、不进错题，也不进单题/整块复核；判断题的 F 不算选项字母。
 
 回退条件（只有 `TemplateFallbackError` 才回退；该页记一行日志后改走原来的 `runPage`，不整批失败）：
 PDF 转图失败、清洁页转写/版面分析失败、纵向对齐相关度 < 0.5、横向相关度 < 0.3、块判定失败、照片是并排两页。

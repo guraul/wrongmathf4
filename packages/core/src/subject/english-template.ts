@@ -234,6 +234,34 @@ export function keepsRed(question: RawQuestion): boolean {
   return true;
 }
 
+/** 题干里的选项标记（A. / b) / C、）：整组题干里一个都没有，说明选项框不在本页 */
+const OPTION_MARK = /[a-fA-F]\s*[.、)）]/;
+/** 判断题的样子：学生写的 F 是「错」，不是选项 f */
+const JUDGEMENT_STEM = /\(\s*\)|T\/F|判断|true\s+or\s+false/i;
+
+/**
+ * 跨页续题缺选项（issue #279）：对话补全的选项框印在上一页，本页只剩「4. ____」，
+ * 学生填的单字母对不对只有对着选项框才知道；模型看不到选项只能猜，会把填对的题判错。
+ *
+ * 整页链路靠转写出的 `studentAnswer` 在 `excludeReason` 里排除这类题；模板管线的清洁页没有学生答案，
+ * 所以按块判完、读到答案后才判，命中就标 unknown（不进错题）。
+ *
+ * `hasOptions` 是**整组**（大题）层面有没有选项文本：同一组里只要有题干带了选项就当选项在本页。
+ * 不逐题判是因为转写偶尔漏抄选项，按组判可以少误伤真正的选择题。
+ */
+export function missingOptionsReason(
+  question: RawQuestion,
+  studentAnswer: string | null,
+  hasOptions: boolean,
+): string | null {
+  if (hasOptions || studentAnswer === null) return null;
+  const answer = studentAnswer.trim().replace(/^[（(\s]+|[)）.。,\s]+$/g, "");
+  if (!/^[a-fA-F]$/.test(answer)) return null;
+  if (/^f$/i.test(answer) && JUDGEMENT_STEM.test(question.stem)) return null;
+  if (!/_{2,}|＿{2,}/.test(question.stem)) return null;
+  return "补全对话的选项不在本页，无法自动判定，需人工核对";
+}
+
 /**
  * 一组题按「红笔策略 + 题数」切块：一次判 ≤8 题。
  *
@@ -500,6 +528,13 @@ export async function gradePageWithTemplate(opts: TemplatePageOptions): Promise<
         console.log("  grades:", JSON.stringify(grades.map((g) => ({ no: g.originalNo, ans: g.studentAnswer, ok: g.correct }))));
       }
       const matched = matchGrades(chunk, grades);
+      const hasOptions = group.questions.some((question) => OPTION_MARK.test(question.stem));
+      // 选项不在本页的题，模型的对错与参考答案都是猜的：不再花单题/整块复核（CodeBuddy 单题约 40s），
+      // 产出时统一标 unknown
+      const unjudgeable = (question: RawQuestion): boolean => {
+        const grade = matched.get(question);
+        return grade !== undefined && missingOptionsReason(question, grade.studentAnswer, hasOptions) !== null;
+      };
 
       let zoomUrl: string | null = null;
       const zoomed = async (): Promise<string> => {
@@ -522,7 +557,7 @@ export async function gradePageWithTemplate(opts: TemplatePageOptions): Promise<
         ? []
         : chunk.filter((question) => {
             const grade = matched.get(question);
-            return grade !== undefined && needsVerify(grade);
+            return grade !== undefined && !unjudgeable(question) && needsVerify(grade);
           });
       // 每块最多 3 次：单次约 40s，避免个别页面把复核拖成十几分钟
       const settled = new Set<RawQuestion>();
@@ -561,7 +596,7 @@ export async function gradePageWithTemplate(opts: TemplatePageOptions): Promise<
       // 判断题自己算真假不稳。第二次只看这些题，任一判错就按错处理。
       const rights = chunk.filter((question) => {
         const grade = matched.get(question);
-        return grade !== undefined && grade.correct && grade.studentAnswer !== null && !settled.has(question);
+        return grade !== undefined && grade.correct && grade.studentAnswer !== null && !settled.has(question) && !unjudgeable(question);
       });
       if (!isTfChunk(chunk) && rights.length > 0) {
         try {
@@ -588,7 +623,7 @@ export async function gradePageWithTemplate(opts: TemplatePageOptions): Promise<
       // 判错的题再复核一次：防模型把对的判错（will go 这类）
       const wrongs = chunk.filter((question) => {
         const grade = matched.get(question);
-        return grade !== undefined && !grade.correct && grade.studentAnswer !== null && !settled.has(question);
+        return grade !== undefined && !grade.correct && grade.studentAnswer !== null && !settled.has(question) && !unjudgeable(question);
       });
       if (!isTfChunk(chunk) && wrongs.length > 0) {
         try {
@@ -646,24 +681,28 @@ export async function gradePageWithTemplate(opts: TemplatePageOptions): Promise<
   // 按页面原顺序产出：被排除的题也保留（标 unknown + 理由），但没裁块也没花模型调用
   const result: Question[] = [];
   let sequence = 1;
-  for (const question of groups.flatMap((group) => group.questions)) {
-    const info = graded.get(question);
-    const excludedReason = excluded.get(question);
-    if (info === undefined && excludedReason !== undefined) {
-      result.push(buildExcludedQuestion(question, excludedReason, sequence, profile));
-    } else {
-      result.push(
-        buildQuestion(
-          question,
-          info?.grade,
-          sequence,
-          info?.block ?? 0,
-          info?.align ?? { scale: 0, offset: 0, score: 0 },
-          profile,
-        ),
-      );
+  for (const group of groups) {
+    const hasOptions = group.questions.some((question) => OPTION_MARK.test(question.stem));
+    for (const question of group.questions) {
+      const info = graded.get(question);
+      const excludedReason = excluded.get(question);
+      if (info === undefined && excludedReason !== undefined) {
+        result.push(buildExcludedQuestion(question, excludedReason, sequence, profile));
+      } else {
+        result.push(
+          buildQuestion(
+            question,
+            info?.grade,
+            sequence,
+            info?.block ?? 0,
+            info?.align ?? { scale: 0, offset: 0, score: 0 },
+            profile,
+            hasOptions,
+          ),
+        );
+      }
+      sequence += 1;
     }
-    sequence += 1;
   }
   return result;
 }
@@ -675,7 +714,7 @@ function buildExcludedQuestion(
   sequence: number,
   profile: SubjectProfile,
 ): Question {
-  const question = buildQuestion(raw, undefined, sequence, 0, { scale: 0, offset: 0, score: 0 }, profile);
+  const question = buildQuestion(raw, undefined, sequence, 0, { scale: 0, offset: 0, score: 0 }, profile, true);
   question.verdict = "unknown";
   question.confidence = 0;
   question.solverAnswer = null;
@@ -767,6 +806,8 @@ function buildQuestion(
   blockIndex: number,
   align: { scale: number; offset: number; score: number },
   profile: SubjectProfile,
+  /** 这道题所在的大题里有没有选项文本（见 `missingOptionsReason`） */
+  hasOptions: boolean,
 ): Question {
   const evidence: Record<string, unknown> = {
     mode: "template",
@@ -816,6 +857,19 @@ function buildQuestion(
     question.confidence = 0;
     question.solverAnswer = null;
     question.evidence = { ...question.evidence, reason: excluded, excludedBySubject: true };
+  }
+
+  // 跨页续题缺选项：学生答案照实保留（页面上还能看到），但模型给的对错和参考答案都是猜的，不进错题
+  const missingOptions = missingOptionsReason(raw, grade?.studentAnswer ?? null, hasOptions);
+  if (missingOptions !== null) {
+    question.verdict = "unknown";
+    question.confidence = 0;
+    question.solverAnswer = null;
+    question.evidence = {
+      ...question.evidence,
+      reason: `${missingOptions}（模型读到学生答案「${grade?.studentAnswer ?? ""}」）`,
+      excludedBySubject: true,
+    };
   }
 
   return question;
