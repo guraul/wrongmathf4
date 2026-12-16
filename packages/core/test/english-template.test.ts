@@ -9,6 +9,7 @@ import {
   TemplateFallbackError,
   chunkQuestions,
   dedupeQuestions,
+  ensureUniqueQuestionNos,
   gradePageWithTemplate,
   groupQuestions,
   keepsRed,
@@ -79,6 +80,38 @@ describe("去重", () => {
   it("同题号 + 同题干只留一条，题号写法差异视为同一题号", () => {
     const questions = [raw("1.", "I", "同一道题"), raw("1", "I", "同一道题"), raw("2", "I", "别的题")];
     expect(dedupeQuestions(questions).map((question) => question.originalNo)).toEqual(["1.", "2"]);
+  });
+});
+
+describe("题号兜底（#277）", () => {
+  it("不撞号的裸号与已有前缀原样保留", () => {
+    const questions = [
+      raw("1)", "II. Read and finish the tasks"),
+      raw("2.", "II. Read and finish the tasks"),
+      raw("4", ""),
+      raw("III任务二3", "III. Read and finish the tasks"),
+    ];
+    expect(ensureUniqueQuestionNos(questions).map((question) => question.originalNo)).toEqual([
+      "1)",
+      "2.",
+      "4",
+      "III任务二3",
+    ]);
+  });
+
+  it("跨任务裸号撞号时按 section 补前缀，同前缀再撞加后缀", () => {
+    const questions = [
+      raw("1)", "I. Read and circle", "一1"),
+      raw("1.", "II. Read and finish the tasks", "二任务一1"),
+      raw("1.", "II. Read and finish the tasks", "二任务二1"),
+      raw("2.", "II. Read and finish the tasks", "二任务一2"),
+    ];
+    expect(ensureUniqueQuestionNos(questions).map((question) => question.originalNo)).toEqual([
+      "I-1",
+      "II-1",
+      "II-1·2",
+      "2.",
+    ]);
   });
 });
 
