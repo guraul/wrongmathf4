@@ -1,8 +1,10 @@
 import { join } from "node:path";
+import { readFile } from "node:fs/promises";
 
 import { VlmClient, generateExplanations, getSubjectProfile } from "@wrongmath/core";
 import { TemplateFallbackError, gradePageWithTemplate } from "@wrongmath/core/template";
 import { createCodebuddyVerifyOne } from "@wrongmath/core/codebuddy";
+import { extractManualPage, renumberQuestions } from "@wrongmath/core/manual";
 import { renderBatch, runPage } from "@wrongmath/core/pipeline";
 import { resolveProvider } from "@wrongmath/core";
 
@@ -291,14 +293,15 @@ async function runBatchBody(
 
   // 未批改模式要仲裁；英语 graded 也要（求解兜底判出的错题需要复核，
   // 自由作答「措辞不同」不等于答错）
-  const needsAdjudicator = record.mode === "ungraded" || subjectProfile.verifySolverWrong === true;
+  const needsAdjudicator =
+    record.mode !== "manual" && (record.mode === "ungraded" || subjectProfile.verifySolverWrong === true);
   const adjudicator = needsAdjudicator ? createAdjudicator() : null;
   if (adjudicator !== null) push(record, `仲裁模型：${adjudicator.label}`);
 
   // 可疑单题复核走 CodeBuddy mimo-v2.6-pro：只在「主模型判对但答案串对不上」或
   // 「判错但只差一两个字母」时触发单题逐字复核；首判仍用主模型，失败保持首判。WM_RECHECK=off 可关。
   const verifyOne =
-    subjectProfile.id === "english" && process.env.WM_RECHECK !== "off"
+    record.mode !== "manual" && subjectProfile.id === "english" && process.env.WM_RECHECK !== "off"
       ? createCodebuddyVerifyOne()
       : undefined;
   if (verifyOne !== undefined) push(record, "单题复核：CodeBuddy（mimo-v2.6-pro，可疑题）");
@@ -318,7 +321,8 @@ async function runBatchBody(
       const pdfName = record.pdfPaths?.[index];
       const runOptions = {
         subject,
-        mode: record.mode ?? "graded",
+        // manual 在下面单独分支处理，走到这里的只可能是 graded / ungraded
+        mode: record.mode === "manual" ? ("graded" as const) : (record.mode ?? ("graded" as const)),
         adjudicator: adjudicator?.client,
         // onProgress 是同步回调：先改内存日志，再让节流器按窗口落盘
         onProgress: (message: string) => {
@@ -326,6 +330,49 @@ async function runBatchBody(
           progress.mark();
         },
       } as const;
+
+      if (record.mode === "manual") {
+        const numbers = page.wrongNos ?? [];
+        if (numbers.length === 0) {
+          page.status = "done";
+          page.questions = 0;
+          page.wrong = 0;
+          push(record, `  页 ${index + 1}：没有填写错题号，跳过`);
+          await progress.saveNow({ critical: true });
+          continue;
+        }
+        const image = await readFile(photoPath);
+        const result = await extractManualPage({ image, numbers, client, profile: subjectProfile });
+        if (result.missing.length > 0) {
+          const available = result.available.length > 0 ? result.available.join("、") : "（无）";
+          push(
+            record,
+            `  页 ${index + 1}：未匹配到错题号 ${result.missing.join("、")}（本页可用题号：${available}）`,
+          );
+        }
+        if (result.ambiguous.length > 0) {
+          push(
+            record,
+            `  页 ${index + 1}：错题号有歧义 ${result.ambiguous
+              .map((item) => `${item.query}→${item.candidates.join("/")}`)
+              .join("；")}`,
+          );
+        }
+        if (result.questions.length === 0) {
+          throw new Error(`没有匹配到任何错题号：${numbers.join("、")}`);
+        }
+        page.status = "done";
+        page.questions = result.questions.length;
+        // 每页的 Question 各自从 sequence=1 排起，这里按页序统一重排，
+        // 否则 renderWorksheet 按 sequence 排序会让多页题目交错（#283 审核发现）
+        const numbered = renumberQuestions(result.questions, allWrong.length + 1);
+        allJudged.push(...numbered);
+        page.wrong += numbered.length;
+        allWrong.push(...numbered);
+        push(record, `  页 ${index + 1} 完成：按错题号整理 ${result.questions.length} 道`);
+        await progress.saveNow({ critical: true });
+        continue;
+      }
 
       let questions: import("@wrongmath/core").Question[];
       // pdfName !== undefined 只是给 TS 收窄类型；decideRoute 已经保证 template 才有 pdfPath
@@ -430,25 +477,28 @@ async function runBatchBody(
     const subtitle = new Date().toISOString().slice(0, 10);
     await writeWorksheet(id, renderBatch(allWrong, { subtitle, title: `${subjectProfile.label} 错题`, subject: subjectProfile.id }));
 
-    // 讲解在批次末尾限流并行生成：结果数组与 allWrong 一一对应，原序不变。
-    // 单题失败由 generateExplanations 内部记 null，不会让整批失败；
-    // 所有题跑完后再一次性写回 record.explanations，避免半截数组被保存成最终状态。
-    const explanations = await generateExplanations(client, allWrong, subjectProfile, {
-      onStart: (total) => push(record, `  生成讲解：共 ${total} 道（限流并行）`),
-      onError: (question, _index, error) =>
-        push(
-          record,
-          `  讲解生成失败（${question.originalNo}）：${error instanceof Error ? error.message : String(error)}`,
-        ),
-      // #229 限流并行后讲解阶段可能静默很久：每完成一道就记一行并节流落盘，
-      // 让 3 秒轮询能看到「讲解进度 x/y」，而不是整批结束前一直不动。
-      onProgress: (done, total) => {
-        push(record, `  讲解进度：${done}/${total}`);
-        progress.mark();
-      },
-    });
-    record.explanations = explanations;
-    await progress.saveNow();
+    // 按错题号整理不判对错、也不生成讲解（只出题干卷）；其它模式照旧。
+    if (record.mode !== "manual") {
+      // 讲解在批次末尾限流并行生成：结果数组与 allWrong 一一对应，原序不变。
+      // 单题失败由 generateExplanations 内部记 null，不会让整批失败；
+      // 所有题跑完后再一次性写回 record.explanations，避免半截数组被保存成最终状态。
+      const explanations = await generateExplanations(client, allWrong, subjectProfile, {
+        onStart: (total) => push(record, `  生成讲解：共 ${total} 道（限流并行）`),
+        onError: (question, _index, error) =>
+          push(
+            record,
+            `  讲解生成失败（${question.originalNo}）：${error instanceof Error ? error.message : String(error)}`,
+          ),
+        // #229 限流并行后讲解阶段可能静默很久：每完成一道就记一行并节流落盘，
+        // 让 3 秒轮询能看到「讲解进度 x/y」，而不是整批结束前一直不动。
+        onProgress: (done, total) => {
+          push(record, `  讲解进度：${done}/${total}`);
+          progress.mark();
+        },
+      });
+      record.explanations = explanations;
+      await progress.saveNow();
+    }
     record.status = "done";
     push(record, `批次完成：${donePages} 页，${allWrong.length} 道错题`);
   }

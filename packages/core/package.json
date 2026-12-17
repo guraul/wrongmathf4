@@ -10,6 +10,8 @@
     "./pdf": "./src/pdf/render.ts",
     "./upload": "./src/ingest/upload.ts",
     "./template": "./src/subject/english-template.ts",
+    "./manual": "./src/subject/english-manual.ts",
+    "./pdfingest": "./src/ingest/pdf.ts",
     "./codebuddy": "./src/vlm/codebuddy.ts"
   },
   "scripts": {

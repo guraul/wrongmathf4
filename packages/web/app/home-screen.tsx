@@ -80,7 +80,7 @@ export default function HomeScreen({ initialSubject = "math", fromPaper }: HomeS
     window.history.replaceState(null, "", url);
   }, [subject]);
 
-  const [mode, setMode] = useState<"graded" | "ungraded">("graded");
+  const [mode, setMode] = useState<"graded" | "ungraded" | "manual">("graded");
   const [fileIssue, setFileIssue] = useState("");
   const uploadSeconds = useElapsed(uploading);
   
@@ -115,11 +115,61 @@ export default function HomeScreen({ initialSubject = "math", fromPaper }: HomeS
   function onPickPdfs(event: React.ChangeEvent<HTMLInputElement>) {
     const pdfs = Array.from(event.currentTarget.files ?? []);
     setPdfCount(pdfs.length);
-    setPdfIssue(checkPdfs(pdfs, fileCount));
+    setPdfIssue(mode === "manual" ? checkManualPdfs(pdfs) : checkPdfs(pdfs, fileCount));
+  }
+
+  /** 按错题号整理：只要 PDF，不要求和照片配对 */
+  function checkManualPdfs(pdfs: File[]): string {
+    if (pdfs.length === 0) return "请选择手写擦除 PDF";
+    if (pdfs.length > MAX_PDFS) return `一次最多 ${MAX_PDFS} 个 PDF，现在选了 ${pdfs.length} 个`;
+    const notPdf = pdfs.find((file) => file.type !== "application/pdf");
+    if (notPdf !== undefined) return `只支持 PDF，${notPdf.name} 不是 PDF`;
+    return "";
   }
 
   async function upload(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    const pdfInput = event.currentTarget.elements.namedItem("pdfs") as HTMLInputElement | null;
+    const pdfs = pdfInput?.files ? Array.from(pdfInput.files) : [];
+
+    if (mode === "manual") {
+      const wrongInput = event.currentTarget.elements.namedItem("wrongNos") as HTMLTextAreaElement | null;
+      const wrongNos = (wrongInput?.value ?? "").trim();
+      const pdfProblems = checkManualPdfs(pdfs);
+      if (pdfProblems !== "") {
+        setPdfIssue(pdfProblems);
+        setMessageTone("error");
+        setMessage(pdfProblems);
+        return;
+      }
+      if (wrongNos === "") {
+        setMessageTone("error");
+        setMessage("填一下错题号，每页一行，例如 2: II.1 II.5");
+        return;
+      }
+      setUploading(true);
+      setMessage("");
+      const form = new FormData();
+      form.append("mode", "manual");
+      form.append("subject", subject);
+      for (const pdf of pdfs) form.append("pdfs", pdf);
+      form.append("wrongNos", wrongNos);
+      try {
+        const res = await fetch("/api/batches", { method: "POST", body: form });
+        const data = (await res.json()) as { id?: string; error?: string };
+        if (!res.ok) throw new Error(data.error ?? `上传失败 HTTP ${res.status}`);
+        setMessageTone("info");
+        setMessage(`已提交，批次 ${data.id}。整理题干大约 1–2 分钟。`);
+        await refresh();
+      } catch (error) {
+        setMessageTone("error");
+        setMessage(error instanceof Error ? error.message : String(error));
+      } finally {
+        setUploading(false);
+      }
+      return;
+    }
+
     const input = event.currentTarget.elements.namedItem("images") as HTMLInputElement | null;
     const files = input?.files;
     if (!files || files.length === 0) {
@@ -136,8 +186,6 @@ export default function HomeScreen({ initialSubject = "math", fromPaper }: HomeS
       setMessage(issues);
       return;
     }
-    const pdfInput = event.currentTarget.elements.namedItem("pdfs") as HTMLInputElement | null;
-    const pdfs = pdfInput?.files ? Array.from(pdfInput.files) : [];
     const pdfProblems = checkPdfs(pdfs, files.length);
     if (pdfProblems !== "") {
       setPdfIssue(pdfProblems);
@@ -210,6 +258,7 @@ export default function HomeScreen({ initialSubject = "math", fromPaper }: HomeS
                     checked={active}
                     onChange={() => {
                     setSubject(option.id);
+                    if (option.id !== "english" && mode === "manual") setMode("graded");
                     // 切到数学会卸载 PDF 输入框，已选文件随之丢失，计数与提示一起复位
                     if (option.id !== "english") {
                       setPdfCount(0);
@@ -259,9 +308,26 @@ export default function HomeScreen({ initialSubject = "math", fromPaper }: HomeS
                 <span style={styles.optionHint}>系统先自动批改，再找错题</span>
               </span>
             </label>
+            {subject === "english" && (
+              <label style={{ ...styles.option, ...(mode === "manual" ? styles.optionActive : null) }}>
+                <input
+                  type="radio"
+                  name="mode"
+                  value="manual"
+                  checked={mode === "manual"}
+                  onChange={() => setMode("manual")}
+                  style={styles.radio}
+                />
+                <span>
+                  <span style={styles.optionTitle}>按错题号整理</span>
+                  <span style={styles.optionHint}>上传手写擦除 PDF 并填写错题号，只整理题干，不自动判对错</span>
+                </span>
+              </label>
+            )}
           </div>
         </fieldset>
 
+        {mode !== "manual" && (
         <div>
           <p style={styles.fieldLabel}>卷子照片</p>
           <div style={{ display: "flex", alignItems: "center", gap: tokens.space[3], flexWrap: "wrap" }}>
@@ -282,10 +348,13 @@ export default function HomeScreen({ initialSubject = "math", fromPaper }: HomeS
           </div>
           <p style={styles.hintBelow}>一次最多 {MAX_IMAGES} 张，同一批生成一份复刻卷</p>
         </div>
+        )}
 
         {subject === "english" && (
           <div>
-            <p style={styles.fieldLabel}>擦除 PDF（可选，每页一个）</p>
+            <p style={styles.fieldLabel}>
+              {mode === "manual" ? "手写擦除 PDF（必填，可多页）" : "擦除 PDF（可选，每页一个）"}
+            </p>
             <div style={{ display: "flex", alignItems: "center", gap: tokens.space[3], flexWrap: "wrap" }}>
               <label className="wm-interactive wm-secondary" style={{ ...styles.ghost, position: "relative" }}>
                 选择 PDF
@@ -303,8 +372,39 @@ export default function HomeScreen({ initialSubject = "math", fromPaper }: HomeS
               {pdfIssue !== "" && <span style={styles.errorText}>{pdfIssue}</span>}
             </div>
             <p style={styles.hintBelow}>
-              用豆包爱学「手写擦除」导出，原图 + PDF 合计最多 {MAX_FILES} 个文件；给了 PDF 就必须每页一个
+              {mode === "manual"
+                ? "上传豆包爱学「手写擦除」导出的 PDF；页号按文件顺序从 1 开始"
+                : `用豆包爱学「手写擦除」导出，原图 + PDF 合计最多 ${MAX_FILES} 个文件；给了 PDF 就必须每页一个`}
             </p>
+            {mode === "manual" && (
+              <div style={{ marginTop: tokens.space[5] }}>
+                <label style={styles.fieldLabel} htmlFor="wrongNos">
+                  错题号（每页一行）
+                </label>
+                <textarea
+                  id="wrongNos"
+                  name="wrongNos"
+                  rows={5}
+                  placeholder={"2: II.1 II.5\n3: IV.1 IV.2 IV.6\n4: II任务一1 II任务一2 II任务一4 III任务二3"}
+                  style={{
+                    display: "block",
+                    width: "100%",
+                    boxSizing: "border-box",
+                    padding: tokens.space[3],
+                    border: `1px solid ${tokens.color.borderStrong}`,
+                    borderRadius: tokens.radius.sm,
+                    fontFamily: "inherit",
+                    fontSize: tokens.font.size.base,
+                    lineHeight: tokens.font.lineHeight.normal,
+                    color: tokens.color.text,
+                    background: tokens.color.surface,
+                  }}
+                />
+                <p style={styles.hintBelow}>
+                  格式：页号: 错题号（空格或逗号隔开）；页号是 PDF 的第几页，从 1 开始
+                </p>
+              </div>
+            )}
           </div>
         )}
 

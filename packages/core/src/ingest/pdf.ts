@@ -54,6 +54,38 @@ export async function rasterizePdfToPng(pdfPath: string, pageIndex: number, opts
   }
 }
 
+/** 读取 PDF 页数（`pdfinfo`，poppler 自带）；找不到 poppler 时给出安装提示。 */
+export async function countPdfPages(pdfPath: string, opts: { bin?: string } = {}): Promise<number> {
+  const bin = opts.bin ?? "pdfinfo";
+  const stdout = await new Promise<string>((resolve, reject) => {
+    const child = spawn(bin, [pdfPath], { stdio: ["ignore", "pipe", "pipe"] });
+    const out: Buffer[] = [];
+    const errors: Buffer[] = [];
+    child.stdout?.on("data", (chunk: Buffer) => out.push(chunk));
+    child.stderr?.on("data", (chunk: Buffer) => {
+      errors.push(chunk);
+      if (errors.length > 64) errors.shift();
+    });
+    child.on("error", (error: NodeJS.ErrnoException) => {
+      if (error.code === "ENOENT") {
+        reject(new Error(`找不到 ${bin}：${POPPLER_HINT}`));
+        return;
+      }
+      reject(new Error(`调用 ${bin} 失败：${error.message}`));
+    });
+    child.on("close", (code) => {
+      if (code === 0) {
+        resolve(Buffer.concat(out).toString("utf8"));
+        return;
+      }
+      reject(new Error(`调用 ${bin} 失败（退出码 ${code ?? "null"}）：${Buffer.concat(errors).toString("utf8").trim().slice(0, 200)}`));
+    });
+  });
+  const match = stdout.match(/^Pages:\s+(\d+)/m);
+  if (match === null) throw new Error(`无法从 ${bin} 输出读取 PDF 页数（${pdfPath}）`);
+  return Number(match[1]);
+}
+
 /** 跑 pdftoppm；区分「没装」和「渲染失败」，错误信息都带上 stderr 尾巴 */
 function runPoppler(bin: string, args: string[]): Promise<void> {
   return new Promise((resolve, reject) => {
