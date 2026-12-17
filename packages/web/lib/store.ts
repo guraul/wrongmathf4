@@ -1,4 +1,5 @@
 import { loadEnv } from "@wrongmath/core/env";
+import { rasterizePdfToPng } from "@wrongmath/core/pdfingest";
 import { existsSync } from "node:fs";
 import { mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
@@ -16,6 +17,8 @@ export interface PageRecord {
   status: Status;
   wrong: number;
   questions: number;
+  /** 按错题号整理模式：这一页要整理的题号（用户填写） */
+  wrongNos?: string[];
   error?: string;
 }
 
@@ -23,8 +26,8 @@ import type { Animation, Explanation, Question, SubjectId } from "@wrongmath/cor
 
 export type WrongItem = Question;
 
-/** 批次模式：graded = 老师已批改；ungraded = 学生做完未批改，系统自己判 */
-export type BatchMode = "graded" | "ungraded";
+/** 批次模式：graded = 老师已批改；ungraded = 学生做完未批改，系统自己判；manual = 按用户给的错题号整理题干 */
+export type BatchMode = "graded" | "ungraded" | "manual";
 
 export interface BatchRecord {
   id: string;
@@ -269,6 +272,63 @@ export async function createBatch(
   return record;
 }
 
+/**
+ * 按错题号整理模式的批次：PDF 每页渲染成图片，页面记录该页要整理的题号；
+ * worker 只转写、不判对错。页面顺序按 PDF 文件顺序连续编号（1 起）。
+ */
+export async function createManualBatch(
+  pdfs: Array<{ name: string; buffer: Buffer }>,
+  pageCounts: number[],
+  wrongByPage: Map<number, string[]>,
+  subject: SubjectId = "english",
+): Promise<BatchRecord> {
+  const id = new Date().toISOString().replace(/[-:T]/g, "").slice(0, 14) + "-" + Math.random().toString(36).slice(2, 6);
+  const dir = batchDir(id);
+  await mkdir(join(dir, "images"), { recursive: true });
+  await mkdir(join(dir, "pdfs"), { recursive: true });
+
+  const pdfPaths: string[] = [];
+  const pages: PageRecord[] = [];
+  let pageNo = 1;
+  for (const [index, file] of pdfs.entries()) {
+    const safeName = file.name.replace(/[^\w.\-\u4e00-\u9fa5]/g, "_");
+    const safePdf = `${String(index + 1).padStart(2, "0")}-${safeName}.pdf`;
+    const pdfPath = join(dir, "pdfs", safePdf);
+    await writeFile(pdfPath, file.buffer);
+    pdfPaths.push(safePdf);
+    const count = pageCounts[index] ?? 0;
+    for (let page = 1; page <= count; page += 1) {
+      const png = await rasterizePdfToPng(pdfPath, page);
+      const safeImage = `${String(pageNo).padStart(2, "0")}-${safeName}-p${page}.png`;
+      await writeFile(join(dir, "images", safeImage), png);
+      pages.push({
+        file: safeImage,
+        name: `${file.name} 第${page}页`,
+        status: "queued",
+        wrong: 0,
+        questions: 0,
+        wrongNos: wrongByPage.get(pageNo) ?? [],
+      });
+      pageNo += 1;
+    }
+  }
+  if (pages.length === 0) throw new Error("PDF 没有可处理的页面");
+
+  const record: BatchRecord = {
+    id,
+    createdAt: new Date().toISOString(),
+    status: "queued",
+    subject,
+    mode: "manual",
+    pages,
+    ...(pdfPaths.length === 0 ? {} : { pdfPaths }),
+    wrong: [],
+    log: [`创建批次，共 ${pages.length} 页，模式：按错题号整理（只提取题干，不判对错）`],
+  };
+  await saveBatch(record);
+  return record;
+}
+
 export async function saveBatch(record: BatchRecord, root = dataDir()): Promise<void> {
   await mkdir(batchDir(record.id, root), { recursive: true });
   // 临时文件 + rename：worker 写得频繁，前端又在轮询，不能让它读到半截 JSON
@@ -308,4 +368,3 @@ export async function writeWorksheet(id: string, html: string): Promise<string> 
 export function worksheetPath(id: string): string {
   return join(batchDir(id), "worksheet.html");
 }
-
