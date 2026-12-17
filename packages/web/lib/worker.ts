@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 import { VlmClient, generateExplanations, getSubjectProfile } from "@wrongmath/core";
 import { TemplateFallbackError, gradePageWithTemplate } from "@wrongmath/core/template";
 import { createCodebuddyVerifyOne } from "@wrongmath/core/codebuddy";
-import { extractManualPage } from "@wrongmath/core/manual";
+import { extractManualPage, renumberQuestions } from "@wrongmath/core/manual";
 import { renderBatch, runPage } from "@wrongmath/core/pipeline";
 import { resolveProvider } from "@wrongmath/core";
 
@@ -363,11 +363,12 @@ async function runBatchBody(
         }
         page.status = "done";
         page.questions = result.questions.length;
-        allJudged.push(...result.questions);
-        for (const question of result.questions) {
-          page.wrong += 1;
-          allWrong.push(question);
-        }
+        // 每页的 Question 各自从 sequence=1 排起，这里按页序统一重排，
+        // 否则 renderWorksheet 按 sequence 排序会让多页题目交错（#283 审核发现）
+        const numbered = renumberQuestions(result.questions, allWrong.length + 1);
+        allJudged.push(...numbered);
+        page.wrong += numbered.length;
+        allWrong.push(...numbered);
         push(record, `  页 ${index + 1} 完成：按错题号整理 ${result.questions.length} 道`);
         await progress.saveNow({ critical: true });
         continue;

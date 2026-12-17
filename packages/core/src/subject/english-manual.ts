@@ -138,6 +138,14 @@ export function toManualQuestions(matched: readonly MatchedManualQuestion[]): Qu
   }));
 }
 
+/** 多页批次把各页题目按页序接上时，统一重排 id 与 sequence（renderWorksheet 按 sequence 排序）。 */
+export function renumberQuestions(questions: readonly Question[], startSequence = 1): Question[] {
+  return questions.map((question, index) => {
+    const sequence = startSequence + index;
+    return { ...question, id: `q${sequence}`, sequence };
+  });
+}
+
 /** 一页清洁 PDF：转写一次 → 按错题号挑题；不判对错、不读学生答案。 */
 export async function extractManualPage(opts: {
   image: Buffer;

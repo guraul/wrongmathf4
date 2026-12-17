@@ -6,6 +6,7 @@ import {
   matchManualQuestions,
   normalizeWrongNo,
   parseWrongNumbers,
+  renumberQuestions,
   toManualQuestions,
 } from "../src/subject/english-manual.js";
 import type { RawQuestion } from "../src/vlm/parse.js";
@@ -98,6 +99,17 @@ describe("整理为错题 Question（#283）", () => {
     });
     expect(questions[1]?.sequence).toBe(2);
     expect(questions[1]?.evidence).toMatchObject({ mode: "manual", requestedNo: "II.5" });
+  });
+
+  it("多页合并时按页序重排 id 与 sequence", () => {
+    const page1 = toManualQuestions([{ query: "II.1", raw: raw("II1") }]);
+    const page2 = toManualQuestions([{ query: "IV.1", raw: raw("IV1") }, { query: "IV.6", raw: raw("IV6") }]);
+    const merged = [...renumberQuestions(page1, 1), ...renumberQuestions(page2, page1.length + 1)];
+    expect(merged.map((question) => [question.id, question.sequence])).toEqual([
+      ["q1", 1],
+      ["q2", 2],
+      ["q3", 3],
+    ]);
   });
 
   it("extractManualPage：转写一次后按题号挑题，不判对错", async () => {
