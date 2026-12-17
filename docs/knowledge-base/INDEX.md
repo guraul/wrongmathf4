@@ -1,6 +1,6 @@
 # INDEX.md — 项目知识库索引总览
 
-> 最后更新: 2026-12-16 | commit: `6772dc7`
+> 最后更新: 2026-12-17 | commit: `6a6719a`
 > 覆盖路径: `package.json`, `pnpm-workspace.yaml`, `packages/core/src/schema.ts`, `packages/core/src/ingest/**`, `packages/core/src/vlm/**`, `packages/core/src/subject/**`, `packages/core/src/anim/**`, `packages/core/src/pdf/**`, `packages/web/app/**`, `packages/web/lib/**`
 
 ## 使用说明
@@ -34,7 +34,7 @@
 | 批次/页面/题目/图形契约（含 `polygon` / `panels` / `BatchMode`） | 现行（`packages/core/src/schema.ts`） |
 | 学科配置：提示词 / 判分 / 能力开关按学科隔离（数学与英语两个 profile） | 现行（`packages/core/src/subject/`） |
 | 英语卷：可重做题筛选、去红笔转写、对开切页、求解兜底 + 换模型仲裁、复刻卷英文排版（阅读材料分块、按题型给答题行） | 现行（`packages/core/src/subject/english.ts`、`judge/english.ts`、`render/english.ts`） |
-| 英语「原图 + 擦除 PDF」模板批改：清洁页单轮转写、大题定位 + 局部对齐、按块判定（T/F/选项代码比对、判对/判错均放大 1.6 倍用主模型复核并仅接受与首判读数相差 ≤2 字母的拼写更正，不把老师订正句当学生答案）、可疑单题复核（漏判/编辑距离≤1 触发，CodeBuddy `mimo-v2.6-pro` 逐字复核，失败保持首判，`WM_RECHECK=off` 可关）、不可信按页回退整页识别 | 现行（`packages/core/src/subject/english-template.ts`、`packages/core/src/vlm/codebuddy.ts`、`packages/core/src/ingest/align.ts`、`packages/core/src/ingest/pdf.ts`） |
+| 英语「原图 + 擦除 PDF」模板批改：清洁页单轮转写、大题定位 + 局部对齐、按块判定（T/F/选项代码比对、判对/判错均放大 1.6 倍用主模型复核并仅接受与首判读数相差 ≤2 字母的拼写更正，不把老师订正句当学生答案）、可疑单题复核（漏判/编辑距离≤1 触发，CodeBuddy `mimo-v2.6-pro` 逐字复核，失败保持首判，`WM_RECHECK=off` 可关）、简答亦判语法、转写题号防撞、缺选项跨页对话填空标 unknown 不进错题、不可信按页回退整页识别 | 现行（`packages/core/src/subject/english-template.ts`、`packages/core/src/vlm/codebuddy.ts`、`packages/core/src/ingest/align.ts`、`packages/core/src/ingest/pdf.ts`） |
 | 图片放大、红笔掩膜、去红笔、对开切页、PDF 转清洁页、对齐用墨迹投影 | 现行（`packages/core/src/ingest/`） |
 | 上传校验：原图 1–5 张 + 可选擦除 PDF（每页一个，合计 ≤10 个文件）、单张/PDF ≤30 MiB、整批 ≤80 MiB、≤6000 万像素、真实图片格式、请求体预检 413 | 现行（`packages/core/src/ingest/upload.ts`、`packages/web/app/api/batches/route.ts`） |
 | 模型调用统一小并发（默认 2；429 时新调用降到 1，冷却或连续成功后回升） | 现行（`packages/core/src/util/limit.ts`） |

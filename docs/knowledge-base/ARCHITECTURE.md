@@ -1,6 +1,6 @@
 # ARCHITECTURE.md — 管线与判定
 
-> 最后更新: 2026-12-16 | commit: `6772dc7`
+> 最后更新: 2026-12-17 | commit: `6a6719a`
 > 覆盖路径: `packages/core/src/schema.ts`, `packages/core/src/ingest/**`, `packages/core/src/judge/**`, `packages/core/src/pipeline/**`, `packages/core/src/render/**`, `packages/core/src/vlm/**`, `packages/core/src/subject/**`, `packages/core/src/explain/**`, `packages/web/lib/worker.ts`, `packages/web/lib/bank-*.ts`
 
 ## 五段管线
@@ -66,6 +66,8 @@
   只按「红圈=错」会把圈正确的题也判错（实测第 1 面 5 道音标题误报）。
 - **红笔更正不算学生答案**：转写提示词明确「只抄学生黑笔/铅笔答案，老师的红笔更正写进 markNote」。
   不写死这条时，模型会把老师改好的答案当学生答案，该题就会被判 right（真实批次漏题原因之一）。
+  **学生自己写在旁边/下方的深色整句订正也不算原始作答**：`studentAnswer` 只抄横线/括号里被红笔标记处的原始答案；
+  判块提示词（`gradeBlock`）采用同一口径，判断对错以横线/括号里被红笔圈/叉标记的原始答案为准，不把深色订正句当学生答案。
 
 ### 英语 v1 的范围：只收「可重做题」（2026-12-05 样张 spike 结论）
 
@@ -107,6 +109,8 @@
    提示词按「红笔已擦除」下发，防止模型凭空补勾叉。
 3. 按题号回绕 + `section` 变化分大题（`groupQuestions`）：题号变小/重复即换大题；
    同一 `section` 里的「任务一/任务二」各自从 1 编号不算新大题；section 变了则一定切。
+   转写提示词要求 `originalNo` 带大题/任务前缀并填 `section`；`ensureUniqueQuestionNos` 在撞号时兜底：
+   撞号的裸号按 `section` 补前缀（如 `II-1`），仍重复则在后面追加后缀 `·2`、`·3`，正常题号原样保留。
 4. 大题定位（`locateSections`）：让模型只看清洁页，给出每个大题的纵向范围（归一化 top/bottom）；
    边界再吸附到清洁页最近的文字行（`textBands`），消除模型粗定位的 ±20px 噪声。
    不再用「模型逐题 pageBox」——逐题坐标每次跑都在漂（同一页 II 组窗口实测能差 400px）。
@@ -117,6 +121,7 @@
    判断/选择等答案可能直接写在括号或行首的题保留红笔——括号外字母是老师订正，括号上的红圈 = 老师判错；
    `chunkQuestions` 先按 `keepsRed` 切段，红笔策略不同的题不进同一块。
 6. 逐块调 `VlmClient.gradeBlock`（≤6 题/块；提示词要求同时给 `studentAnswer` 和 `correctAnswer`）。
+   简答/回答问题同样判语法：意思读得懂但时态、第三人称单数、单复数错了判错（如 She eat less salt. 判错）。
    T/F、选项字母与去标点空白后完全一致的答案由代码比对：代码判不同时把模型判对降级为错，判同或无法判断
    则保留模型判定（不把模型因红圈判的错翻回对）。判对的题放大 1.6 倍复核（复核读到答案且判错就改判）；
    判错的题也用同一张放大图再复核一次，只有复核判对且复核答案与 `correctAnswer` 规范化后一致才改判
@@ -139,9 +144,9 @@
    `verdict` 按判定给 right/wrong，`studentAnswer` 照抄，`teacherMark: "none"`，`confidence` 有答案 0.8 /
    没读到答案 0.4 / 无判定 0，`evidence.mode = "template"`（带块号与对齐参数）；`templateSkipReason` 命中的
    听力/作文/语音/纯图片题标 unknown、不进错题——模板管线不复用整页的 `excludeReason`，改写句在这里可以判。
-   另有跨页续题缺选项（#279，`missingOptionsReason`）：同一大题的题干里一个选项标记（A. / b) / C、）都没有、
+   另有缺选项的跨页对话填空（#279，`missingOptionsReason`）：同一大题的题干里一个选项标记（A. / b) / C、）都没有、
    题干带横线、学生答案又是单个 a–f 字母时（对话补全的选项框印在上一页，如 p3 页首 4/5/6），
-   按块判完后标 unknown、不进错题，也不进单题/整块复核；判断题的 F 不算选项字母。
+   按块判完后标 `unknown`、不进错题，也不进单题/整块复核；判断题的 F 不算选项字母。
 
 回退条件（只有 `TemplateFallbackError` 才回退；该页记一行日志后改走原来的 `runPage`，不整批失败）：
 PDF 转图失败、清洁页转写/版面分析失败、纵向对齐相关度 < 0.5、横向相关度 < 0.3、块判定失败、照片是并排两页。
