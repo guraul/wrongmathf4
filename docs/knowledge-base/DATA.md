@@ -1,6 +1,6 @@
 # DATA.md — 数据与文件
 
-> 最后更新: 2026-12-14 | commit: `9500ba9`
+> 最后更新: 2026-12-18 | commit: `6669ce1`
 > 覆盖路径: `packages/core/src/schema.ts`, `packages/web/lib/store.ts`, `packages/web/lib/bank.ts`, `packages/web/lib/bank-paper.ts`, `packages/web/lib/bank-writeback.ts`, `packages/web/lib/include.ts`, `packages/web/app/api/bank/papers/route.ts`
 
 ## 数据模型
@@ -36,7 +36,7 @@
 
 | 对象 | 关键字段 | 说明 |
 |---|---|---|
-| `Batch` | `id, source, createdAt, status, pages, questions, htmlPath` | 一次上传 = 一个批次 = 一份复刻卷；批次记录另带 `mode`（`graded` 默认 / `ungraded`，见下） |
+| `Batch` | `id, source, createdAt, status, pages, questions, htmlPath` | 一次上传 = 一个批次 = 一份复刻卷；批次记录另带 `mode`（`graded` 默认 / `ungraded` / `manual`，见下） |
 | `Page` | `id, index, imagePath, width, height` | 批次里的一页 |
 | `Question` | `originalNo, sequence, kind, stem, figures, teacherMark, studentAnswer, solverAnswer, verdict, confidence, evidence` | 一道题 |
 | `Figure` | `type` + 参数 | 九种：`composite` / `division` / `cards` / `unitTable` / `table` / `image` / `chord` / `polygon` / `panels` |
@@ -46,14 +46,19 @@
 
 - **尺寸是字符串**（`"0.8"`），不用浮点，避免 `0.1+0.2` 这类误差进契约；生成器自己做转换并报错。
 - `originalNo` 保留卷面原印编号（`2(1)`、`3(5)①`），`sequence` 只用于排序。
-- `mode`（`BatchMode`，`schema.ts` 的 `graded` / `ungraded`）存在 Web 侧批次记录（`packages/web/lib/store.ts`），
+- `mode`（`BatchMode`，`graded` / `ungraded` / `manual`）存在 Web 侧批次记录（`packages/web/lib/store.ts`），
   不在 `Batch` 契约里；老批次缺省 `graded`，无数据迁移。决定这一批怎么批改，见 ARCHITECTURE「未批改卷模式」。
+  `manual` = 英语「按错题号整理」（`createManualBatch`）：只转写、按用户填的错题号取题干，不判对错。
 - `subject`（`SubjectId`：`math` / `english`）同样只在 Web 侧批次记录上，不在 `Batch` 契约里；
   老批次缺省 `math`。上传时由 `POST /api/batches` 写入，worker 据此取学科配置（见 ARCHITECTURE「学科是配置」）。
-- `pdfPaths`（`BatchRecord.pdfPaths?: string[]`）：英语「原图 + 擦除 PDF」批次的 PDF 文件名，与 `pages` 同序；
-  没有 PDF 的批次不写该字段，文件落在批次目录 `pdfs/` 下。worker 见到它就逐页走模板管线
+- `pdfPaths`（`BatchRecord.pdfPaths?: string[]`）：英语批次上传的擦除 PDF 文件名，与 `pages` 同序
+  （文件名形如 `01-<safeName>.pdf`，存批次目录 `pdfs/`）；没有 PDF 的批次不写该字段。worker 见到它就逐页走模板管线
   （`gradePageWithTemplate`，见 ARCHITECTURE「英语『原图 + 擦除 PDF』模板管线」）；
   PDF 转图失败或对齐不可信时该页回退整页识别，`pdfPaths` 本身不改。
+- `wrongNos`（`PageRecord.wrongNos?: string[]`）：`mode: "manual"` 时每页要整理的题号，由用户按页填写，
+  随 `pages` 写入 `batch.json`；其他模式不写。`manual` 批次由 `createManualBatch` 落盘：
+  先把 PDF 写入 `pdfs/`，再把每个 PDF 的每页光栅化成 PNG 写入 `images/`（文件名 `<页序>-<safeName>-p<页>.png`），
+  页面跨 PDF 连续编号（1 起），`PageRecord.name` 为 `<原文件名> 第<页>页`，无任何可处理页面时抛错不建批次。
 - `kind`（`"upload"` 缺省 / `"bank-paper"`，见 `buildBankPaper`）、`fromPaper`（本批次批改自哪个组卷批次 id）、
   `passedBankIds`（回写判定做对、可在批次页移出题库的条目 id）也只在 Web 侧批次记录的
   `BatchRecord`（`packages/web/lib/store.ts`）里：`fromPaper` 由上传入口写入，`passedBankIds` 由 worker 回写后写回。
@@ -98,9 +103,9 @@ data/
 ├── bank/
 │   └── bank.json      # 错题库：{ items: BankItem[] }，按学科 + 题干 + 答案去重
 └── batches/<id>/
-    ├── batch.json     # 批次记录：subject / mode / kind / fromPaper / passedBankIds / pages / pdfPaths / wrong / excluded / explanations / animations / log
-    ├── images/        # 原始上传件（每页一张）
-    ├── pdfs/          # 擦除 PDF（英语「原图 + PDF」批次，与 images 同序；没有 PDF 的批次不建）
+    ├── batch.json     # 批次记录：subject / mode / kind / fromPaper / passedBankIds / pages（每页可带 wrongNos）/ pdfPaths / wrong / excluded / explanations / animations / log
+    ├── images/        # 原始上传件（每页一张；manual 批次为各 PDF 页转出的 PNG）
+    ├── pdfs/          # 擦除 PDF（英语批次，与 images 同序；没有 PDF 的批次不建）
     └── worksheet.html # 复刻卷产物（组卷批次也落这份，便于直接打印）
 ```
 

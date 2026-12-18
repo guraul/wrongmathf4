@@ -1,6 +1,6 @@
 # ARCHITECTURE.md — 管线与判定
 
-> 最后更新: 2026-12-17 | commit: `6a6719a`
+> 最后更新: 2026-12-18 | commit: `6669ce1`
 > 覆盖路径: `packages/core/src/schema.ts`, `packages/core/src/ingest/**`, `packages/core/src/judge/**`, `packages/core/src/pipeline/**`, `packages/core/src/render/**`, `packages/core/src/vlm/**`, `packages/core/src/subject/**`, `packages/core/src/explain/**`, `packages/web/lib/worker.ts`, `packages/web/lib/bank-*.ts`
 
 ## 五段管线
@@ -100,11 +100,26 @@
 
 ### 英语「按错题号整理」（#283，`mode=manual`）
 
-不走判对错：家长直接给每页错题号（`2: II.1 II.5`）。上传只收手写擦除 PDF，服务端 `pdfinfo` 读页数后逐页
-渲染成 PNG 存 `images/`，把题号写进 `pages[].wrongNos`；worker 对每页清洁页转写一次，用
-`packages/core/src/subject/english-manual.ts` 的规范化匹配（`II.1`↔`II1`、`IV.1`↔`IV1`、`II任务一1`↔`II任务一 1`，
-用户省略任务号时去任务前缀兜底，多候选报歧义不猜）挑出对应题，产出 `verdict=wrong` 的 Question 继续走
-现有错题卷渲染。不读学生答案、不复核、不生成讲解；匹配不到的题号写日志，一个都没匹配到则该页失败。
+不走判对错：家长直接给每页错题号（`2: II.1 II.5`）。数据流与口径：
+
+- **上传与建批**（`api/batches/route.ts` 的 `handleManual` + `store.ts` 的 `createManualBatch`）：仅英语
+  `mode=manual`；只收擦除 PDF（不收卷子照片）、最多 `UPLOAD_LIMITS.maxPdfs` 个、校验 `%PDF-` 魔数与大小；
+  `parseWrongNumbers` 按「每页一行」解析 `pages[].wrongNos`（支持「第 3 页：」前缀、同页多行合并去重）；
+  `countPdfPages`（`pdfinfo`，`ingest/pdf.ts`）读各 PDF 页数并拒绝超出总页数的题号页；PDF 存 `pdfs/`，
+  按 PDF 顺序连续编号逐页 `rasterizePdfToPng` 成 PNG 存 `images/`，页面记录对应 `wrongNos`（未填为空）。
+- **单页抽取**（`subject/english-manual.ts` 的 `extractManualPage`）：只对清洁页转写一次
+  （`prepareBufferForModel` → `client.transcribe(..., "graded", profile, { redRemoved: true })`），
+  不读学生答案、不求解、不复核；`normalizeWrongNo` 忽略大小写/空白/标点并把「任务N」转成 `tNz`，
+  `matchManualQuestions` 先按规范化题号精确匹配（`II.1`↔`II1`、`II任务一1`↔`II任务一 1`），无命中再
+  去掉任务前缀兜底（用户省略任务号）；一题只认领一次，多候选记 `ambiguous` 不猜，未命中记 `missing`
+  并带本页 `available` 题号；`toManualQuestions` 产出 `verdict: "wrong"`、`teacherMark: "none"`、
+  `studentAnswer: null`、`solverAnswer: null`、`confidence: 1`、`evidence: { mode: "manual", requestedNo }`。
+- **批次执行**（`worker.ts`）：`mode=manual` 不创建仲裁模型、不注入 CodeBuddy 复核；逐页在主路径的
+  `decideRoute` **之前**分流，跳过模板管线与 `runPage` 直接调 `extractManualPage`；未填错题号的页记 `done`
+  跳过，未匹配/歧义题号写日志，一个都没匹配到则抛错使该页 `failed`；多页结果用 `renumberQuestions`
+  按页序统一重排 `id=qN` / `sequence`（避免 `renderWorksheet` 按 sequence 排序时多页题序交错），
+  全部进 `wrong` 后照常走 `renderBatch` 出题干卷；不生成讲解。`decideRoute` 本身仍只负责
+  graded/ungraded 的「英语 + 该页有 `pdfPaths` → 模板管线，否则整页识别」。
 
 ### 英语「原图 + 擦除 PDF」模板管线（#255）
 
@@ -162,7 +177,8 @@ PDF 转图失败、清洁页转写/版面分析失败、纵向对齐相关度 < 
 `failed`，不静默降级，否则排查时看不出根因。
 **没有「整页一块」降级路径**：15–27 题一次判会让模型把答案和大题配错（实测），宁可回退旧链路。
 数学批次、没有 PDF 的英语批次完全走旧路径（按页路由是 `worker.ts` 的纯函数 `decideRoute`：
-`subject === "english"` 且该页 `pdfPaths` 非空才走模板）。
+`subject === "english"` 且该页 `pdfPaths` 非空才走模板）。`mode=manual` 批次在 `decideRoute` **之前**单独分流，
+不进入模板管线也不走整页 `runPage`（见上文「英语按错题号整理」）。
 新增依赖：系统 `pdftoppm`（poppler）与可选的 CodeBuddy CLI（复核，需主机装并登录 CodeBuddy CLI），不引入 npm 包。
 
 实测口径（2026-12-13，第 1–3 页真实卷 + 对应擦除 PDF，`deepseek-v4.1-flash`）：
@@ -328,6 +344,7 @@ PDF 转图失败、清洁页转写/版面分析失败、纵向对齐相关度 < 
   在解析表单前直接 413。MIME 只做预筛，随后用 sharp 读真实元数据并解一次缩略图，只收
   JPEG / PNG / WebP（HEIF 取决于 libvips 构建），伪造 MIME / 损坏 / 超像素一律 400；PDF 只校验
   `%PDF-` 魔数与大小；每页一个、数量与图片一致，不解析 PDF 内部页数（模板管线固定渲染每个 PDF 的第 1 页）。
+  `mode=manual` 例外：只收 PDF（不收原图），用 `countPdfPages` 读页数并逐页渲染（见「英语按错题号整理」）。
 - **PDF 转页**（`ingest/pdf.ts` 的 `rasterizePdfToPng`）：`pdftoppm -png -r 150 -f N -l N -singlefile` 渲到临时目录
   再读回 Buffer，页号从 1 开始，成功失败都清临时目录；找不到 `pdftoppm`（poppler）抛清晰错误，由模板管线回退。
 - **对齐用的墨迹投影**（`ingest/align.ts`，纯函数、不读盘）：`buildInkMask` 按「比 21px 局部均值暗 30」判墨迹
