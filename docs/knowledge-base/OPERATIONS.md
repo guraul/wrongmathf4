@@ -1,6 +1,6 @@
 # OPERATIONS.md — 运行、部署与踩坑
 
-> 最后更新: 2026-12-15 | commit: `c3fda0a`
+> 最后更新: 2026-12-18 | commit: `6669ce1`
 > 覆盖路径: `package.json`, `packages/web/next.config.mjs`, `packages/web/lib/**`, `packages/web/app/**`, `pnpm-workspace.yaml`, `packages/core/src/ingest/**`, `packages/core/src/pipeline/run.ts`, `packages/core/src/pdf/render.ts`, `packages/core/src/util/limit.ts`, `test/setup.ts`
 
 ## 环境变量
@@ -79,15 +79,20 @@ pnpm render test/fixtures/2026-11-17/wrong.json test/screenshots/worksheet.html 
 4. **sharp 是原生模块**（libvips 预编译），`packages/core` 依赖它做解码与缩放；不需要编译工具链，但换平台要重装。
 5. **CLI 用 tsx 跑 TypeScript**（根 devDependency），没有独立构建步骤。
 
-## 外部命令依赖（poppler / pdftoppm）
+## 外部命令依赖（poppler / pdftoppm / pdfinfo）
 
-英语「原图 + 擦除 PDF」模板管线（#255）要把豆包导出的擦除 PDF 按页转成 PNG，调用系统的 `pdftoppm`：
+英语「原图 + 擦除 PDF」模板管线（#255）要把豆包导出的擦除 PDF 按页转成 PNG，调用系统的 `pdftoppm`；
+「按错题号整理」（`manual` 模式，#284）在创建批次时用 `pdfinfo` 计页、再用 `pdftoppm` 把每个 PDF 的每一页渲染成 PNG：
 
 ```bash
 pdftoppm -png -r 150 -f <页号> -l <页号> -singlefile <pdf> <输出前缀>
 ```
 
 - **服务器 / mi6 自带 poppler**，不用装；**macOS 默认没有**，本地验证前先 `brew install poppler`。
+  缺 poppler 时 `countPdfPages` 抛「找不到 pdfinfo：…」，`rasterizePdfToPng` 抛「找不到 pdftoppm：…」。
+- **manual 模式的 poppler 缺失是同步报错**：计页与逐页渲染都在 `createManualBatch`
+  （`packages/web/lib/store.ts`）里、上传请求内完成，缺命令 / 无法读取页数 / 渲染失败直接让上传失败，
+  不会回退整页识别，也不会生成一个待处理的批次。
 - **CodeBuddy CLI**（不新增 npm 包，可选）：只在英语模板管线的「可疑单题复核」调用 `codebuddy`
   （默认 `mimo-v2.6-pro`，`WM_CODEBUDDY_MODEL` / `WM_CODEBUDDY_BIN` 可覆盖），走 `ViewImage` 逐字母照抄。
   触发条件：主模型 `studentAnswer` 与 `correctAnswer` 规范化后不同，且判对（漏判）或判错但编辑距离 ≤1；
@@ -225,6 +230,14 @@ pending 也不在 processing」的批次当卡住——`processing` 集合就是
   原图 + PDF 合计超过 10 个文件、PDF 与图片数量不等、单张图 / 单个 PDF >30 MiB、图片 + PDF 合计
   >80 MiB、解码后 >6000 万像素、MIME 不是 `image/*`、PDF 不是 `application/pdf`、真实内容不是
   JPEG / PNG / WebP（HEIF 取决于 sharp 构建）、PDF 非英语学科或文件头不是 `%PDF-`。
+  **manual 模式同样受这些闸限制**；它的计页与渲染在上传请求内同步执行，PDF 没有页面会抛
+  「PDF 没有可处理的页面」，poppler 缺失/渲染失败也表现为上传接口报错（详见上一节）。
+- **manual（按错题号整理）批次目录**：记录在 `data/batches/<id>/batch.json`，`mode: "manual"`，
+  原 PDF 落在同目录 `pdfs/`（`NN-<安全文件名>.pdf`），渲染图落在 `images/`
+  （`NN-<安全文件名>-p<页号>.png`）；`pages` 按 PDF 文件顺序连续编号（从 1 起），
+  每页带用户填写的 `wrongNos`（该页要整理的题号）。worker 对 manual 页只转写、不判对错，
+  不做仲裁、不做 CodeBuddy 单题复核，也在批次末尾跳过讲解生成；页面结果按页序统一
+  `renumberQuestions`，避免多页 `sequence` 各自从 1 排导致复刻卷题序交错。
 - **英语「原图 + PDF」模板管线回退不是批次失败**：日志出现「PDF 模板管线回退整页识别（原因）」
   表示这一页改走整页转写，批次继续；成功时是「PDF 模板管线完成（N 题）」。常见原因：没装
   `pdftoppm`、PDF 转图 / 清洁页转写 / 版面分析失败、照片是并排两页、纵向对齐相关度 <0.5、
@@ -232,6 +245,12 @@ pending 也不在 processing」的批次当卡住——`processing` 集合就是
   且 PDF 每个只用第 1 页。设 `WM_TEMPLATE_DEBUG=<已存在的可写目录>` 可落裁块图与定位原文；
   非 `TemplateFallbackError` 的异常只把该页标 `failed`（异常上抛给按页 catch）；所有页都失败才把批次
   标 `failed`。页面处理异常之外，`createClient` 失败或关键进度写失败也会让批次 `failed`，按日志正文查根因。
+- **manual 批次排障先看日志里的错题号匹配结果**：创建批次首条日志「创建批次，共 N 页，模式：按错题号整理（只提取题干，不判对错）」；
+  「页 X：没有填写错题号，跳过」表示该页 `wrongNos` 为空、直接置 `done`；
+  「页 X：未匹配到错题号 A、B（本页可用题号：…）」是模型没在该页找到对应题号，
+  「页 X：错题号有歧义 A→1/2」是用「1」这类前缀匹配到多个候选，需在页面上改写完整题号；
+  一个都没匹配到会抛「没有匹配到任何错题号：…」使该页 `failed`。正常完成记「页 X 完成：按错题号整理 M 道」，
+  批次末尾仍可能因没有题目而显示「本批没有错题，未生成复刻卷」。manual 不生成讲解，没有「生成讲解」进度行属正常。
 - **429 是提供方限流，不是批次坏了**：转写、裁图复核、讲解、表格抽取各自一个限流器，默认并发 2；
   新调用撞 429 / rate limit 后该限流器把并发临时降到 1（冷却 10s，窗口内连续成功 3 次提前恢复），
   已在跑的调用不中断，重试与退避仍由 `VlmClient` 负责。持续 429 时先保证一次只跑一个批次，必要时

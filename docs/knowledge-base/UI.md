@@ -1,6 +1,6 @@
 # UI.md — 界面设计规范
 
-> 最后更新: 2026-12-14 | commit: `9500ba9`
+> 最后更新: 2026-12-18 | commit: `6669ce1`
 > 覆盖路径: `packages/web/lib/ui.ts`, `packages/web/app/**`, `packages/web/lib/subject.ts`, `packages/web/lib/use-elapsed.ts`, `packages/web/lib/polling.ts`, `packages/web/lib/use-polling.ts`, `packages/web/lib/bank-ids.ts`, `packages/core/src/render/html.ts`
 
 本文是界面样式的**唯一规范**；代码里的唯一真源是 `packages/web/lib/ui.ts` 的 `tokens`。
@@ -233,7 +233,8 @@
 
 ### 7.10 单选项行（卷子类型）
 
-- **场景**：表单里的互斥选择，当前用于「老师已批改 / 未批改」。
+- **场景**：表单里的互斥选择，当前用于「老师已批改 / 未批改 / 按错题号整理」；前两项所有学科都有，
+  「按错题号整理」只在英语批次渲染（`subject === "english"`），三种选项同款单选项行。
 - **视觉**：整行可点，**一行一项**（420px 下不并排压缩）；最小高 56、内边距 12/16，1px `#dcdcd8` 描边，圆角 8；
   左侧 20px 原生 radio（`accent-color` 取主色），右侧标题 14px / 600 + 说明 13px 灰色，两行之间 4px。
 - **选中态**：描边转主色、底转 `#f4f4f1`；不加勾选图标、不加阴影。选中以 radio 本身为第一信号，不能只靠颜色区分。
@@ -288,18 +289,35 @@
 - **刷新口径**：父页轮询会不断传新的 `ids` 数组，组件按 ids 内容生成 key（`bank-ids.ts` 的 `bankIdsKey`）：
   内容不变就不重拉题库，避免每次 3s 轮询把整个题库再取一遍。
 
-### 7.15 上传表单：原图 + 擦除 PDF
+### 7.15 上传表单：原图 + 擦除 PDF（含英语「按错题号整理」）
 
-- **场景**：首页上传区。原图 1–5 张必选；「擦除 PDF」只在英语批次渲染（`subject === "english"`），
-  可选，给了就必须每页一个、与照片数量一致；原图 + PDF 合计最多 10 个文件（每个 ≤30 MiB、合计 ≤80 MiB）。
-- **视觉**：PDF 区沿用表单节奏——`styles.fieldLabel`「擦除 PDF（可选，每页一个）」；选择控件是
-  `styles.ghost` 的 44px label 包隐藏的 `styles.fileInput`（`accept="application/pdf"`、`multiple`），
-  右侧 `styles.muted` 显示「已选 N 个 / 还没有选择」，错误用 `styles.errorText`；下方 `styles.hintBelow`
-  写明导出方式与配对规则。行内 `gap` 取 `tokens.space[3]`、允许 `flexWrap`，窄屏不挤成一团。
-- **交互**：选照片后按当前已选 PDF 重算配对提示，选 PDF 后按当前照片数重算，避免旧文案滞留；
-  切回数学会卸载 PDF 输入框，计数与提示一起复位。上传中只禁用提交按钮（文件输入框本身未禁用），
-  由按钮挡住重复提交。
-- **规则**：字段错误贴在该字段正下方；数量不等文案必须同时给出两个数（「照片 N 张，PDF M 个」）。
+- **场景**：首页上传区。
+  - 常规模式（`graded` / `ungraded`）：原图 1–5 张必选；「擦除 PDF」只在英语批次渲染（`subject === "english"`），
+    可选，给了就必须每页一个、与照片数量一致；原图 + PDF 合计最多 10 个文件（每个 ≤30 MiB、合计 ≤80 MiB）。
+  - 英语批次多一个卷子类型「按错题号整理」（`mode === "manual"`）：只要手写擦除 PDF（必填、可多页，最多 5 个），
+    不要卷子照片；另填「错题号（每页一行）」，只整理题干、不自动判对错。
+- **视觉**：
+  - 常规模式 PDF 区沿用表单节奏——`styles.fieldLabel`「擦除 PDF（可选，每页一个）」；选择控件是
+    `styles.ghost` 的 44px label 包隐藏的 `styles.fileInput`（`accept="application/pdf"`、`multiple`），
+    右侧 `styles.muted` 显示「已选 N 个 / 还没有选择」，错误用 `styles.errorText`；下方 `styles.hintBelow`
+    写明导出方式与配对规则。行内 `gap` 取 `tokens.space[3]`、允许 `flexWrap`，窄屏不挤成一团。
+  - `manual` 模式隐藏整个「卷子照片」块；PDF 区标题换 `styles.fieldLabel`「手写擦除 PDF（必填，可多页）」，
+    `styles.hintBelow` 换「上传豆包爱学「手写擦除」导出的 PDF；页号按文件顺序从 1 开始」。
+    下方 `marginTop` 取 `tokens.space[5]` 放错题号区：`styles.fieldLabel`「错题号（每页一行）」
+    （`htmlFor="wrongNos"`）+ 原生 `textarea`（`id`/`name="wrongNos"`、`rows={5}`，宽 100%、
+    `padding` 取 `tokens.space[3]`、1px `color.borderStrong` 描边、`radius.sm`、字号 `font.size.base`、
+    行高 `font.lineHeight.normal`、字色 `color.text`、底色 `color.surface`、`fontFamily: inherit`；
+    placeholder 是多行「页号: 错题号」示例），下方 `styles.hintBelow`
+    「格式：页号: 错题号（空格或逗号隔开）；页号是 PDF 的第几页，从 1 开始」。
+- **交互**：
+  - 常规：选照片后按当前已选 PDF 重算配对提示，选 PDF 后按当前照片数重算，避免旧文案滞留；
+    切回数学会卸载 PDF 输入框，计数与提示一起复位。
+  - `manual`：选 PDF 走「只要 PDF、不要求和照片配对」的校验（`checkManualPdfs`）；提交时不带 `images`，
+    表单字段为 `mode=manual`、`subject`、`pdfs`、`wrongNos`；成功后按钮下方 `styles.notice` 提示
+    「已提交，批次 `<id>`。整理题干大约 1–2 分钟。」；切到数学时若 `mode === "manual"` 自动回到 `graded`。
+  - 上传中只禁用提交按钮（文件输入框本身未禁用），由按钮挡住重复提交。
+- **规则**：字段错误贴在该字段正下方；数量不等文案必须同时给出两个数（「照片 N 张，PDF M 个」）；
+  `manual` 模式下错题号为空时在提交按钮下方提示「填一下错题号，每页一行，例如 2: II.1 II.5」。
 
 ## 8. 交互规则
 
@@ -315,7 +333,8 @@
 - **空状态**：一句话说明 + 一个下一步动作（例：「还没有批次。」旁边就是上传区），不画插画、不加表情。
 - **错误提示位置**：
   - 字段级错误 → 字段正下方，13px 红字；
-  - 表单级错误（没选文件、原图超过 5 张、PDF 超过 5 个、PDF 与照片数不等）→ 提交按钮下方 `styles.errorText`；
+  - 表单级错误（没选文件、原图超过 5 张、PDF 超过 5 个、PDF 与照片数不等；按错题号整理下未选 PDF 或错题号为空）
+    → 提交按钮下方 `styles.errorText`；
   - 上传接口返回的 **400 / 413** 同样落在提交按钮下方，原样展示服务端文案（含具体超限项与上限），
     不弹窗、不加前缀；
   - 页面级错误（批次失败）→ 状态行下方，红字 + 「失败原因：…」，不要用 `window.alert`；
@@ -323,10 +342,14 @@
 - **错误文案**：写「发生了什么 + 怎么办」，不带感叹号，不甩堆栈；批次失败加「失败原因：」前缀原样展示，
   上传错误直接展示接口文案。
 - **表单即时校验**：选完文件立刻校验「未选文件」「原图超过 5 张」「非图片」，选完 PDF 校验
-  「超过 5 个」「非 PDF」「与照片数不等」（仅英语），错误贴在对应字段正下方；
+  「超过 5 个」「非 PDF」「与照片数不等」（仅英语常规模式）；「按错题号整理」只校验 PDF 的
+  「请选择手写擦除 PDF」「超过 5 个」「非 PDF」，不校验与照片配对，提交时再校验错题号非空；
+  错误贴在对应字段正下方（manual 下 PDF 问题同时写进提交按钮下方的 `message`）；
   服务端 `POST /api/batches` 再拦一道，且更严：单张图 / 单个 PDF >30 MiB、原图 + PDF 合计 >80 MiB、
   解码后 >6000 万像素、真实内容不是 JPEG / PNG / WebP、PDF 不是 `%PDF-`、非英语批次带 PDF、
-  请求体 >81 MiB（413）都只由服务端判，提示走提交按钮下方那一行。
+  请求体 >81 MiB（413）都只由服务端判，提示走提交按钮下方那一行；manual 分支还拦非英语、
+  带了卷子照片、未传 PDF、PDF 超 5 个、非 PDF、错题号格式错误、PDF 总大小超 80 MiB、
+  错题号里的页号超过 PDF 总页数（均 400）。
 - **等待预期**：耗时操作要写清楚大概多久（「一页大约 5–9 分钟」「动画 12–20 秒」），并说明可以关掉页面。
 - **文案语气**：结论先行、句子短、不用感叹号、不用「噢」「啦」这类口吻；技术上不确定就写「不确定」。
 
@@ -526,6 +549,10 @@ pnpm typecheck && pnpm test && pnpm build
 - **批次摘要与按需轮询**（2026-12-11）：首页列表改用摘要接口，卡片仍三行，错题数改读 `wrongCount`；
   列表与批次详情页只在 `queued` / `processing` 时每 3 秒轮询，完成/失败停表，失败与待确认按 10 秒慢速重试，
   旧响应丢弃；详情页 404 终止。回写区按 ids 内容 key，父页轮询不再重复拉整个题库（§7.14）。
+- **英语按错题号整理**（2026-12-18，commit `6669ce1`）：英语批次在卷子类型里新增第三项「按错题号整理」
+  （`mode === "manual"`，规格见 §7.10 / §7.15）——隐藏卷子照片，只要求手写擦除 PDF（必填、可多页）+
+  「错题号（每页一行）」多行文本框，提交 `mode=manual` + `pdfs` + `wrongNos`，只整理题干、不自动判对错；
+  服务端 manual 分支校验后走 `createManualBatch` 入队。
 - **仍待后续**（已知未落地，别当成已做）：
   - `AnimPlayer` 进度点之间的 `gap: 6` 与舞台 `minHeight` 仍是像素（属布局尺寸，暂不强制）。
   - 错题库页与回写区仍有少量布局字面量：勾选框 18×18、行内 `gap: 6` / `marginTop: 2–4`、
