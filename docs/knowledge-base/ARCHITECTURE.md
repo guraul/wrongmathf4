@@ -98,7 +98,14 @@
 - 排除 100% 听力/图片/写作题，判错从 20 道降到只剩老师真打叉的题
 - 提示词要求 section 与题干分离、红笔逐题记录、学生答案必读
 
-### 英语「按错题号整理」（#283，`mode=manual`）
+### 批次保存全部识别题目，供补录进错题库（#287）
+
+worker 每页处理完把 `questions` 整组写入 `batch.allQuestions`（`{ page, name, questions }[]`，含判对与判错的题；
+旧批次没有该字段）。批次页据此列出 `verdict !== "wrong"` 的题，勾选后通过 `POST /api/bank` 的
+`extra: [{ page, index }]` 补进错题库（`lib/bank.ts` 的 `resolveExtraQuestions` 校验引用），不改本批 `wrong`
+与复刻卷。旧批次缺 `allQuestions` 时接口返回 400 并提示重新跑批次。
+
+
 
 不走判对错：家长直接给每页错题号（`2: II.1 II.5`）。数据流与口径：
 

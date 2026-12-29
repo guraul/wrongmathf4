@@ -17,6 +17,18 @@ interface Question {
   evidence: Record<string, unknown>;
 }
 
+interface AllQuestionsGroup {
+  page: number;
+  name: string;
+  questions: Array<{
+    originalNo: string;
+    stem: string;
+    verdict: string;
+    studentAnswer?: string | null;
+    evidence?: Record<string, unknown>;
+  }>;
+}
+
 interface Batch {
   id: string;
   status: string;
@@ -28,6 +40,8 @@ interface Batch {
   subject?: "math" | "english";
   createdAt: string;
   pages: Array<{ name: string; status: string; wrong: number; questions: number; error?: string }>;
+  /** 每页识别出的全部题目（含判对/判错的）；旧批次没有 */
+  allQuestions?: AllQuestionsGroup[];
   wrong: Question[];
   /** 老师有标记、但复核认为没错，所以没进复刻卷的题 */
   excluded?: Array<{
@@ -56,6 +70,10 @@ export default function BatchPage({ params }: { params: { id: string } }) {
   const [bankNotice, setBankNotice] = useState("");
   /** 逐题勾选加入错题库 */
   const [bankPicked, setBankPicked] = useState<number[]>([]);
+  /** 补录未判错的题（引用 allQuestions 的 page + 页内下标） */
+  const [extraPicked, setExtraPicked] = useState<Array<{ page: number; index: number }>>([]);
+  const [extraBanking, setExtraBanking] = useState(false);
+  const [extraNotice, setExtraNotice] = useState("");
 
   const load = useCallback(async (isCurrent: () => boolean) => {
     const res = await fetch(`/api/batches/${params.id}`, { cache: "no-store" });
@@ -159,6 +177,38 @@ export default function BatchPage({ params }: { params: { id: string } }) {
       setBanking(false);
     }
   }, [bankPicked, batch]);
+
+  /** 把勾选的未判错题补录进错题库（不动本批复刻卷） */
+  const addExtraToBank = useCallback(async () => {
+    if (extraPicked.length === 0 || batch === null) return;
+    setExtraBanking(true);
+    setExtraNotice("");
+    try {
+      const res = await fetch("/api/bank", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ batchId: batch.id, indices: [], extra: extraPicked }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        added?: number;
+        skipped?: number;
+        restored?: number;
+        total?: number;
+        error?: string;
+      };
+      if (!res.ok) throw new Error(data.error ?? `补录失败（HTTP ${res.status}）`);
+      const parts = [`新增 ${data.added ?? 0} 道`];
+      if ((data.skipped ?? 0) > 0) parts.push(`已在题库 ${data.skipped} 道`);
+      if ((data.restored ?? 0) > 0) parts.push(`恢复 ${data.restored} 道`);
+      parts.push(`题库共 ${data.total ?? 0} 道`);
+      setExtraNotice(`已补录进错题库：${parts.join("，")}`);
+      setExtraPicked([]);
+    } catch (error) {
+      setExtraNotice(`补录失败：${(error as Error).message}`);
+    } finally {
+      setExtraBanking(false);
+    }
+  }, [extraPicked, batch]);
 
   /** 删除批次：先二次确认，再删（原图、复刻卷、讲解一起没） */
   const remove = useCallback(async () => {
@@ -484,6 +534,86 @@ export default function BatchPage({ params }: { params: { id: string } }) {
           </div>
         </>
       )}
+
+      {batch.status === "done" && batch.allQuestions === undefined && (
+        <p style={styles.muted}>
+          这个批次是旧版本跑的，没有保存全部识别题目；重新跑一次批次后，可以把系统漏判的题补进错题库。
+        </p>
+      )}
+      {batch.status === "done" &&
+        (batch.allQuestions ?? []).some((group) =>
+          group.questions.some(
+            (q) => q.verdict !== "wrong" && q.evidence?.excludedBySubject !== true,
+          ),
+        ) && (
+          <>
+            <h2 style={styles.h2}>补录未判错的题</h2>
+            <p style={styles.muted}>
+              下面这些题系统没有判错，没进错题清单。如果你确认它是错题，可以勾选后补进错题库（只进错题库，不改本批复刻卷）。
+            </p>
+            <div style={styles.actionRow}>
+              <button
+                type="button"
+                className="wm-interactive wm-secondary"
+                style={{ ...styles.ghost, opacity: extraBanking || extraPicked.length === 0 ? 0.5 : 1 }}
+                disabled={extraBanking || extraPicked.length === 0}
+                onClick={() => void addExtraToBank()}
+              >
+                {extraBanking ? "补录中…" : `加入选中的 ${extraPicked.length} 道`}
+              </button>
+            </div>
+            {extraNotice !== "" && <p style={styles.noticeBlock}>{extraNotice}</p>}
+            <div style={styles.card}>
+              {(batch.allQuestions ?? []).flatMap((group) =>
+                group.questions
+                  .map((q, index) => ({ ...q, page: group.page, name: group.name, index }))
+                  .filter((q) => q.verdict !== "wrong" && q.evidence?.excludedBySubject !== true),
+              ).length === 0 ? (
+                <p style={styles.muted}>没有可补录的题目。</p>
+              ) : (
+                (batch.allQuestions ?? []).flatMap((group) =>
+                  group.questions
+                    .map((q, index) => ({ ...q, page: group.page, name: group.name, index }))
+                    .filter((q) => q.verdict !== "wrong" && q.evidence?.excludedBySubject !== true),
+                ).map((q, itemIndex, allItems) => {
+                  const checked = extraPicked.some((item) => item.page === q.page && item.index === q.index);
+                  return (
+                    <label
+                      key={`${q.page}-${q.index}`}
+                      style={{
+                        ...styles.listItem,
+                        ...(itemIndex === allItems.length - 1 ? styles.listItemLast : null),
+                        display: "flex",
+                        gap: tokens.space[2],
+                        alignItems: "flex-start",
+                        cursor: "pointer",
+                      }}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() =>
+                          setExtraPicked((current) =>
+                            checked
+                              ? current.filter((item) => !(item.page === q.page && item.index === q.index))
+                              : [...current, { page: q.page, index: q.index }],
+                          )
+                        }
+                        style={{ width: 18, height: 18, marginTop: 2, flexShrink: 0 }}
+                      />
+                      <span style={{ flex: 1 }}>
+                        <span style={styles.itemTitle}>
+                          第 {q.page} 页 · {q.originalNo}
+                        </span>
+                        <div style={styles.itemBody}>{q.stem}</div>
+                      </span>
+                    </label>
+                  );
+                })
+              )}
+            </div>
+          </>
+        )}
 
       <h2 style={styles.h2}>处理日志</h2>
       <div style={styles.log}>{batch.log.join("\n")}</div>

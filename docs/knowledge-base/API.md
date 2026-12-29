@@ -24,7 +24,7 @@ Next.js App Router 的 API 路由共 12 个文件（`packages/web/app/api/` 下�
 | GET | `/api/batches/:id/animations/:index/view` | — | 弦图动画 HTML；该题没有 `chord` 图形 → 404（前端退回分镜版） |
 | POST | `/api/batches/:id/chat` | `{ index: number, messages: [{role, content}] }` | `{ reply: string }` |
 | GET | `/api/bank` | 可选 `?subject=math\|english`（按学科过滤）、`?include=all`（连软删的 `removed` 一起给，复原用）；未知学科 → 400 | `{ items: BankItem[] }`；缺省只给 `active` |
-| POST | `/api/bank` | JSON `{ batchId: string, indices?: number[] }`；`batchId` 须匹配 `[\w-]{1,64}`，`indices` 缺省 = 该批次全部错题，元素必须是 `batch.wrong` 的整数下标 | `{ added, skipped, restored, total }`；无效 JSON / 批次 id / indices 非数组或下标非法 → 400，批次不存在 → 404，批次无错题 → 400 |
+| POST | `/api/bank` | JSON `{ batchId: string, indices?: number[], extra?: Array<{ page: number, index: number }> }`；`batchId` 须匹配 `[\w-]{1,64}`；`indices` 缺省 = 该批次全部错题（带 `extra` 时缺省为空，不会顺带全量错题），元素必须是 `batch.wrong` 的整数下标；`extra` 引用 `batch.allQuestions` 里的页号 + 页内下标（系统未判错、但家长确认的题；旧批次没有 `allQuestions` → 400 提示重新跑一次） | `{ added, skipped, restored, total }`；无效 JSON / 批次 id / indices 非数组或下标非法 / extra 引用非法 → 400，批次不存在 → 404 |
 | PATCH | `/api/bank/:id` | JSON `{ action: "remove" \| "restore" }`（软删 / 复原，只影响题库副本） | `{ ok: true }`；未知 action → 400，条目不存在 → 404 |
 | DELETE | `/api/bank/:id` | — | `{ ok: true }`，从题库彻底删除；条目不存在 → 404 |
 | POST | `/api/bank/papers` | JSON `{ subject, ids: string[] }`（1–60 个 id，元素须是字符串，且都须是 `active` 同科条目） | `{ batchId, count }`：新建 `kind=bank-paper` 批次并写复刻卷；学科不合法 / ids 非数组或为空 / 超 60 / 含非字符串 / 一道都不可用 → 400，仅部分条目不可用 → 409 |
@@ -80,6 +80,7 @@ Next.js App Router 的 API 路由共 12 个文件（`packages/web/app/api/` 下�
   待确认时，按 10s 慢速受控重试，直到成功拿到稳定状态才停（`createPollMachine`）。404 视为终止态不再重试。
   上传成功、手动动作、页面重新可见会补一次。同一时刻只保留一个在飞请求，慢的旧响应按 token 丢弃，
   不能覆盖新状态。
+- **补录未判错的题**（2026-12-29 起）：批次处理时 worker 把每页识别出的全部题目写进 `batch.allQuestions`（含判对、判错；旧批次没有）。批次页的「补录未判错的题」列表展示 `verdict !== "wrong"` 的题（排除 `evidence.excludedBySubject`），勾选后用 `POST /api/bank` 的 `extra: [{page, index}]` 直接补进错题库；只进题库，不改本批 `wrong` 与复刻卷。
 - **疑似错题候选清单**（`POST .../include`）：老师有标记但系统复核没判错的题进 `batch.excluded`，
   批次页勾选确认后并入 `wrong`（纯函数 `packages/web/lib/include.ts` 的 `applyIncluded` 负责校验下标、
   给 `explanations` / `animations` 补 `null` 占位，路由再重出 `worksheet.html`）。

@@ -310,6 +310,7 @@ async function runBatchBody(
   const allExcluded: BatchRecord["excluded"] = [];
   /** 本批次所有判定过的题（含做对的），题库回写要按题干匹配 */
   const allJudged: import("@wrongmath/core").Question[] = [];
+  record.allQuestions = [];
 
   for (const [index, page] of record.pages.entries()) {
     page.status = "processing";
@@ -337,6 +338,7 @@ async function runBatchBody(
           page.status = "done";
           page.questions = 0;
           page.wrong = 0;
+          record.allQuestions.push({ page: index + 1, name: page.name, questions: [] });
           push(record, `  页 ${index + 1}：没有填写错题号，跳过`);
           await progress.saveNow({ critical: true });
           continue;
@@ -366,6 +368,7 @@ async function runBatchBody(
         // 每页的 Question 各自从 sequence=1 排起，这里按页序统一重排，
         // 否则 renderWorksheet 按 sequence 排序会让多页题目交错（#283 审核发现）
         const numbered = renumberQuestions(result.questions, allWrong.length + 1);
+        record.allQuestions.push({ page: index + 1, name: page.name, questions: numbered });
         allJudged.push(...numbered);
         page.wrong += numbered.length;
         allWrong.push(...numbered);
@@ -405,6 +408,7 @@ async function runBatchBody(
       page.status = "done";
       page.questions = questions.length;
       allJudged.push(...questions);
+      record.allQuestions.push({ page: index + 1, name: page.name, questions });
 
       for (const q of questions) {
         if (q.verdict !== "wrong") {
