@@ -26,6 +26,13 @@ import type { Animation, Explanation, Question, SubjectId } from "@wrongmath/cor
 
 export type WrongItem = Question;
 
+/** 批次处理时每页识别出的全部题目（含判对/判错的），供批次页手动补录到错题库 */
+export interface BatchAllQuestions {
+  page: number;
+  name: string;
+  questions: Question[];
+}
+
 /** 批次模式：graded = 老师已批改；ungraded = 学生做完未批改，系统自己判；manual = 按用户给的错题号整理题干 */
 export type BatchMode = "graded" | "ungraded" | "manual";
 
@@ -44,6 +51,8 @@ export interface BatchRecord {
   /** 回写题库时判定为做对的题库条目 id（页面提供「移出题库」） */
   passedBankIds?: string[];
   pages: PageRecord[];
+  /** 每页识别出的全部题目；旧批次没有这个字段 */
+  allQuestions?: BatchAllQuestions[];
   /** 擦除 PDF 的文件名，与 pages 同序；没有 PDF 的批次不写 */
   pdfPaths?: string[];
   wrong: WrongItem[];

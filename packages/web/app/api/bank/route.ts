@@ -2,8 +2,8 @@ import { NextResponse } from "next/server";
 
 import { ensureRecovered } from "../../../lib/worker";
 import { getBatch } from "../../../lib/store";
-import { addToBank, loadBank, saveBank, toBankItem, withBankLock } from "../../../lib/bank";
-import { getSubjectProfile, isSubjectId } from "@wrongmath/core";
+import { addToBank, loadBank, resolveExtraQuestions, saveBank, toBankItem, withBankLock } from "../../../lib/bank";
+import { getSubjectProfile, isSubjectId, type Question } from "@wrongmath/core";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -34,9 +34,9 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   await ensureRecovered();
 
-  let body: { batchId?: unknown; indices?: unknown };
+  let body: { batchId?: unknown; indices?: unknown; extra?: unknown };
   try {
-    body = (await request.json()) as { batchId?: unknown; indices?: unknown };
+    body = (await request.json()) as { batchId?: unknown; indices?: unknown; extra?: unknown };
   } catch {
     return NextResponse.json({ error: "请求体不是合法 JSON" }, { status: 400 });
   }
@@ -48,25 +48,39 @@ export async function POST(request: Request) {
 
   const batch = await getBatch(batchId);
   if (batch === null) return NextResponse.json({ error: "批次不存在" }, { status: 404 });
-  if (batch.wrong.length === 0) return NextResponse.json({ error: "这个批次没有错题可加入" }, { status: 400 });
+
+  const hasExtra = body.extra !== undefined;
+  let extraQuestions: Question[] = [];
+  if (hasExtra) {
+    const resolved = resolveExtraQuestions(batch.allQuestions, body.extra);
+    if (!resolved.ok) return NextResponse.json({ error: resolved.error }, { status: 400 });
+    extraQuestions = resolved.questions;
+  }
 
   const rawIndices = body.indices;
   if (rawIndices !== undefined && !Array.isArray(rawIndices)) {
     return NextResponse.json({ error: "indices 必须是数组" }, { status: 400 });
   }
-  const indices: number[] = rawIndices === undefined ? batch.wrong.map((_, index) => index) : rawIndices;
+  const indices: number[] =
+    rawIndices === undefined ? (hasExtra ? [] : batch.wrong.map((_, index) => index)) : rawIndices;
   for (const index of indices) {
     if (typeof index !== "number" || !Number.isInteger(index) || index < 0 || index >= batch.wrong.length) {
       return NextResponse.json({ error: "题目下标不合法" }, { status: 400 });
     }
   }
+  if (indices.length === 0 && extraQuestions.length === 0) {
+    return NextResponse.json({ error: "没有可加入题库的题目" }, { status: 400 });
+  }
 
   const now = new Date().toISOString();
   const subject = getSubjectProfile(batch.subject).id;
-  const incoming = indices.map((index) => {
-    const question = batch.wrong[index] as (typeof batch.wrong)[number];
-    return toBankItem(question, { subject, batchId, now });
-  });
+  const incoming = [
+    ...indices.map((index) => {
+      const question = batch.wrong[index] as (typeof batch.wrong)[number];
+      return toBankItem(question, { subject, batchId, now });
+    }),
+    ...extraQuestions.map((question) => toBankItem(question, { subject, batchId, now })),
+  ];
 
   const result = await withBankLock(async () => {
     const current = await loadBank();

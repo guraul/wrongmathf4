@@ -7,6 +7,7 @@ import type { Figure, Question, SubjectId } from "@wrongmath/core";
 import { writeFileAtomic } from "./atomic";
 import { withLock } from "./locks";
 import { dataDir } from "./store";
+import type { BatchAllQuestions } from "./store";
 
 /**
  * 错题库（需求 2）。
@@ -36,6 +37,46 @@ export interface BankItem {
   removedAt?: string;
   /** 进过几次卷子 */
   askedCount: number;
+}
+
+/** 批次页「补录未判错题」选中的题目引用（`batch.allQuestions` 的页号 + 页内下标） */
+export interface ExtraQuestionRef {
+  page: number;
+  index: number;
+}
+
+/** 校验补录的题目引用并取出对应题目；旧批次没有 allQuestions 时明确报错 */
+export function resolveExtraQuestions(
+  allQuestions: BatchAllQuestions[] | undefined,
+  raw: unknown,
+): { ok: true; questions: Question[] } | { ok: false; error: string } {
+  if (!Array.isArray(raw)) return { ok: false, error: "extra 必须是数组" };
+  if (allQuestions === undefined) {
+    return { ok: false, error: "这个批次没有保存全部识别题目（旧批次），重新跑一次批次后再补录" };
+  }
+  const questions: Question[] = [];
+  const seen = new Set<string>();
+  for (const entry of raw) {
+    if (typeof entry !== "object" || entry === null) {
+      return { ok: false, error: "extra 的每一项必须是 { page, index }" };
+    }
+    const { page, index } = entry as { page?: unknown; index?: unknown };
+    if (typeof page !== "number" || !Number.isInteger(page) || page < 1) {
+      return { ok: false, error: "extra 的 page 不合法" };
+    }
+    if (typeof index !== "number" || !Number.isInteger(index) || index < 0) {
+      return { ok: false, error: "extra 的 index 不合法" };
+    }
+    const group = allQuestions.find((item) => item.page === page);
+    if (group === undefined) return { ok: false, error: `批次里没有第 ${page} 页的题目` };
+    const question = group.questions[index];
+    if (question === undefined) return { ok: false, error: `第 ${page} 页没有下标为 ${index} 的题目` };
+    const key = `${page}:${index}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    questions.push(question);
+  }
+  return { ok: true, questions };
 }
 
 /** 归一化：去空白、标点、大小写；保留中英文数字内容 */
